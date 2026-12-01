@@ -60,17 +60,14 @@ class MagicOverlayPage<T> extends Page<T> {
     final MaterialLocalizations localizations = MaterialLocalizations.of(
       context,
     );
-    final Color? modalBarrierColor = Theme.of(context)
-        .bottomSheetTheme
-        .modalBarrierColor;
+    final Color modalBarrierColor = _modalBarrierColor(Theme.of(context));
 
     if (presentation?.call(context) == MagicOverlayPresentation.dialog) {
       return _MagicOverlayDialogRoute<T>(
         context: context,
         page: this,
-        // `DialogRoute` paints no scrim for a null colour, where the sheet
-        // falls back to black54; match the sheet.
-        barrierColor: modalBarrierColor ?? Colors.black54,
+        // `DialogRoute` paints no scrim for a null colour; match the sheet.
+        barrierColor: modalBarrierColor,
         barrierLabel: localizations.scrimLabel,
       );
     }
@@ -83,6 +80,23 @@ class MagicOverlayPage<T> extends Page<T> {
       ),
       modalBarrierColor: modalBarrierColor,
     );
+  }
+
+  /// The scrim `showModalBottomSheet` paints, so a routed sheet and an
+  /// imperative one look the same: the theme's sheet barrier, else the
+  /// scheme's scrim at 32% under Material 3 (quantised to 8 bits, as
+  /// material_ui's `withOpacity(0.32)` does) and `black54` under Material 2.
+  static Color _modalBarrierColor(ThemeData theme) {
+    final Color? themed = theme.bottomSheetTheme.modalBarrierColor;
+    if (themed != null) {
+      return themed;
+    }
+
+    if (!theme.useMaterial3) {
+      return Colors.black54;
+    }
+
+    return theme.colorScheme.scrim.withAlpha((255 * 0.32).round());
   }
 }
 
