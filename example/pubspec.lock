@@ -765,10 +765,10 @@ packages:
     dependency: transitive
     description:
       name: wind_kit
-      sha256: "7de57e12273314ab00a504e23549f86b50787769ca26dfba36d68cc677747c22"
+      sha256: "2a53e1a198ffe99a6677151228afc0492c6a6d7d617414e0ad917ebee80ad453"
       url: "https://pub.dev"
     source: hosted
-    version: "1.14.0"
+    version: "1.12.0"
   wind_kit_diagnostics_contracts:
     dependency: transitive
     description:
