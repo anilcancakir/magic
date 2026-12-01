@@ -127,7 +127,7 @@ void main() {
 
       expect(detected, isNull);
       expect(asked, 0);
-      expect(DateManager.instance.detectTimezone(), isNot('Pacific/Auckland'));
+      expect(DateManager.instance.detectTimezone(), isNull);
     });
 
     test('logs no error for the missing plugin', () async {
@@ -150,11 +150,7 @@ void main() {
       await DateManager.instance.boot();
 
       expect(DateManager.instance.isBooted, isTrue);
-      expect(
-        DateManager.instance.timezoneName,
-        anyOf('Asia/Tokyo', DateTime.now().timeZoneName),
-      );
-      expect(DateManager.instance.timezoneName, isNot('Pacific/Auckland'));
+      expect(DateManager.instance.timezoneName, 'Asia/Tokyo');
     });
   });
 

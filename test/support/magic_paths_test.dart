@@ -17,6 +17,8 @@ void main() {
   late List<String> asked;
 
   setUp(() {
+    MagicApp.reset();
+    Magic.flush();
     documentsDir = Directory.systemTemp.createTempSync('magic_paths_docs_');
     cacheDir = Directory.systemTemp.createTempSync('magic_paths_cache_');
     asked = <String>[];
@@ -64,6 +66,20 @@ void main() {
       expect(dir.path, p.join(cacheDir.path, 'app_data'));
       expect(asked, <String>['getApplicationCacheDirectory']);
     });
+
+    test(
+      'creates the documents directory off tvOS when it is missing',
+      () async {
+        MagicPlatform.debugTvOSOverride = false;
+        documentsDir.deleteSync(recursive: true);
+        expect(documentsDir.existsSync(), isFalse);
+
+        final Directory dir = await MagicPaths.appData();
+
+        expect(dir.path, documentsDir.path);
+        expect(dir.existsSync(), isTrue);
+      },
+    );
 
     test('creates the tvOS directory when it is missing', () async {
       MagicPlatform.debugTvOSOverride = true;

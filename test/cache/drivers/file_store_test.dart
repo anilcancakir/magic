@@ -4,32 +4,33 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/src/cache/drivers/file_store.dart';
 import 'package:magic/src/facades/config.dart';
+import 'package:magic/src/foundation/application.dart';
+import 'package:magic/src/foundation/magic.dart';
 import 'package:magic/src/support/magic_platform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  // Set up temporary directory for file tests
-  late Directory tempDir;
-
-  setUpAll(() async {
-    // Mock path_provider
-    const channel = MethodChannel('plugins.flutter.io/path_provider');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
-          tempDir = Directory.systemTemp.createTempSync('magic_test_');
-          return tempDir.path;
-        });
-  });
-
-  tearDownAll(() {
-    if (tempDir.existsSync()) {
-      tempDir.deleteSync(recursive: true);
-    }
-  });
-
   group('FileStore Driver', () {
+    // Set up temporary directory for file tests
+    late Directory tempDir;
     late FileStore store;
+
+    setUpAll(() async {
+      // Mock path_provider
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+            tempDir = Directory.systemTemp.createTempSync('magic_test_');
+            return tempDir.path;
+          });
+    });
+
+    tearDownAll(() {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
 
     setUp(() async {
       Config.set('cache.ttl', 3600); // 1 hour default
@@ -93,6 +94,8 @@ void main() {
     late Directory cacheDir;
 
     setUp(() {
+      MagicApp.reset();
+      Magic.flush();
       documentsDir = Directory.systemTemp.createTempSync('magic_fs_docs_');
       cacheDir = Directory.systemTemp.createTempSync('magic_fs_cache_');
       Config.set('cache.ttl', 3600);

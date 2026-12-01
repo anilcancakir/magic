@@ -16,9 +16,7 @@ import 'magic_platform_io.dart'
 ///   return;
 /// }
 /// ```
-class MagicPlatform {
-  MagicPlatform._();
-
+abstract final class MagicPlatform {
   /// Replaces the platform answer in tests. `null` reads the platform.
   ///
   /// Restore it in the test's teardown:

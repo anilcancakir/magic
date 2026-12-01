@@ -6,9 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'magic_platform.dart';
 
 /// Where an app keeps its files on disk (IO implementation).
-class MagicPaths {
-  MagicPaths._();
-
+abstract final class MagicPaths {
   /// The directory the app keeps its own data in, created when missing.
   ///
   /// The documents directory everywhere except tvOS. An Apple TV denies writes
@@ -18,7 +16,9 @@ class MagicPaths {
   /// rebuildable.
   static Future<Directory> appData() async {
     if (!MagicPlatform.isTvOS) {
-      return getApplicationDocumentsDirectory();
+      final Directory documents = await getApplicationDocumentsDirectory();
+
+      return documents.create(recursive: true);
     }
 
     final Directory cache = await getApplicationCacheDirectory();

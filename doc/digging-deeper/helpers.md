@@ -265,7 +265,9 @@ if (MagicPlatform.isTvOS) {
 }
 ```
 
-`MagicPaths.appData()` answers the directory an app keeps its own files in. It is the documents directory everywhere except tvOS, where only `Library/Caches` and `tmp` are writable: there it is `app_data` under the cache directory, created when missing. The system may purge the cache directory when storage runs low, so keep only what the app can rebuild. `MagicPaths.appData()` is not available on the web and throws an `UnsupportedError` there; the web drivers use `localStorage`.
+`MagicPaths.appData()` answers the directory an app keeps its own files in, created when missing on every platform. It is the documents directory everywhere except tvOS, where only `Library/Caches` and `tmp` are writable: there it is `app_data` under the cache directory. On tvOS the system may purge that directory when storage runs low and never backs it up, so keep only data the app can rebuild.
+
+flutter-tvos loads only the native plugins that declare a tvOS platform, and `path_provider` declares none. A tvOS app adds `path_provider_tvos` to its own `pubspec.yaml` (and `flutter_secure_storage_tvos` when it uses the vault or any other secure storage), or `MagicPaths.appData()` throws a `MissingPluginException`. `MagicPaths.appData()` is not available on the web and throws an `UnsupportedError` there; the web drivers use `localStorage`.
 
 <a name="related-documentation"></a>
 ## Related Documentation
