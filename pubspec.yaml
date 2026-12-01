@@ -43,7 +43,9 @@ dependencies:
   dowel: ^1.0.0
   flutter_test:
     sdk: flutter
-  material_ui: ^1.11.0
+  # 1.12.0 moved the modal barrier default to the scheme scrim; the routed
+  # sheet and dialog mirror that fallback.
+  material_ui: ^1.12.0
 
 dev_dependencies:
   cupertino_ui: ^1.1.6

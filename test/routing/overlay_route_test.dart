@@ -794,6 +794,32 @@ void main() {
       expect(TitleManager.instance.currentTitle, 'New item');
     });
 
+    testWidgets('the dialog scrim is the one showModalBottomSheet paints', (
+      tester,
+    ) async {
+      registerDialog();
+      presentAsDialog();
+      await pumpRouter(tester);
+
+      // The reference: the scrim material_ui picks for an imperative sheet.
+      showModalBottomSheet<void>(
+        context: tester.element(find.byType(_StockPage)),
+        builder: (_) => const Text('reference'),
+      );
+      await tester.pumpAndSettle();
+      final reference =
+          ModalRoute.of(tester.element(find.text('reference')))!
+              as ModalBottomSheetRoute<dynamic>;
+      Navigator.of(tester.element(find.text('reference'))).pop();
+      await tester.pumpAndSettle();
+
+      MagicRoute.to('/items/new');
+      await tester.pumpAndSettle();
+
+      expect(reference.modalBarrierColor, isNotNull);
+      expect(dialogRoute(tester).barrierColor, reference.modalBarrierColor);
+    });
+
     testWidgets('the resolver is asked once per open with a MediaQuery', (
       tester,
     ) async {

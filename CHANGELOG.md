@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A routed overlay paints the same scrim as `showModalBottomSheet` again.** material_ui 1.12.0 moved the modal barrier default to the colour scheme's `scrim` at 32% under Material 3, while the overlay route still passed the bare sheet theme colour, so a routed sheet lost its scrim colour and a routed dialog kept `black54`. Both now resolve the theme's sheet barrier, then the scheme scrim at 32% under Material 3, then `black54` under Material 2. The `material_ui` floor rises to `^1.12.0`. (`lib/src/routing/magic_overlay_page.dart`, `pubspec.yaml`)
+
 ## [1.2.0] - 2026-11-26
 
 ### Added
