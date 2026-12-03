@@ -213,7 +213,7 @@ class EnsureAuthenticated extends MagicMiddleware {
 }
 ```
 
-A redirect guard overrides `redirectTarget`, which runs in the router's `redirect` callback before the route builds, so the destination mounts once. `handle(next)` is for async, non-redirecting work; a `MagicRoute.to()` from inside it runs after the route has mounted and remounts the destination. See [Middleware](../basics/middleware.md).
+A redirect guard overrides `redirectTarget`, which runs in the router's `redirect` callback before the route builds, so the destination mounts once; a guard that needs the query string overrides `redirectTargetFor(uri, location)` instead. `handle(next)` is for async, non-redirecting work; a `MagicRoute.to()` from inside it runs after the route has mounted and remounts the destination. See [Middleware](../basics/middleware.md).
 
 ### Middleware Execution Order
 

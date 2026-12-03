@@ -491,7 +491,7 @@ class EnsureAuthenticated extends MagicMiddleware {
 }
 ```
 
-The `handle()` hook must call `next()` to proceed; if it doesn't, the pipeline halts and the route is blocked. Redirect-style guards (the example above) instead override `redirectTarget`, which resolves before the route builds and never interacts with `next()`.
+The `handle()` hook must call `next()` to proceed; if it doesn't, the pipeline halts and the route is blocked. Redirect-style guards (the example above) instead override `redirectTarget`, which resolves before the route builds and never interacts with `next()`. The router actually calls `redirectTargetFor(Uri uri, String location)`, whose default returns `redirectTarget(location)`; override it when the guard needs the query string (see Redirect After Login below).
 
 ## RouteServiceProvider Pattern
 
@@ -563,16 +563,16 @@ void main() async {
 
 **Redirect After Login**
 
+`redirectTarget` gets the matched location, which has no query string; override `redirectTargetFor(uri, location)` to record the full URI so `/approve?code=ABC` survives the login.
+
 ```dart
 // Middleware
 class EnsureAuthenticated extends MagicMiddleware {
   @override
-  String? redirectTarget(String location) {
-    if (!Auth.check() && location != '/login') {
-      MagicRouter.instance.setIntendedUrl(location);
-      return '/login';
-    }
-    return null;
+  String? redirectTargetFor(Uri uri, String location) {
+    if (Auth.check() || uri.path == '/login') return null;
+    MagicRouter.instance.setIntendedUrl(uri.toString());
+    return '/login';
   }
 }
 

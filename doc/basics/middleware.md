@@ -5,6 +5,7 @@ Middleware lets you inspect and filter navigation requests before they reach a r
 - [Introduction](#introduction)
 - [Generating Middleware](#generating-middleware)
 - [Defining Middleware](#defining-middleware)
+    - [Keeping the query](#keeping-the-query)
 - [Registering Middleware](#registering-middleware)
     - [Global Middleware](#global-middleware)
     - [Assigning Middleware To Routes](#assigning-middleware-to-routes)
@@ -55,10 +56,27 @@ As you can see, if the user is not authenticated, the middleware returns the log
 Middleware has two hooks, and you pick the one that matches the intent:
 
 - **`redirectTarget(String location)`** for redirect-style guards (auth, guest, role gates). It is evaluated synchronously in the router's `redirect` callback BEFORE the route builds, so the destination view mounts exactly once. Return a path to redirect to, or `null` to allow. Always return `null` when `location` already equals the target, otherwise the redirect loops.
+- **`redirectTargetFor(Uri uri, String location)`** for a redirect guard that needs the query string. The router calls it for every guard with the full navigated URI and the matched location; the default returns `redirectTarget(location)`, so override it only when the path is not enough (see [Keeping the query](#keeping-the-query)).
 - **`handle(void Function() next)`** for async, non-redirecting concerns (logging, a blocked-state screen). Call `next()` to allow, skip it to block. Both hooks default to allow, so override only the one you need.
 
 > [!IMPORTANT]
 > Prefer `redirectTarget` for redirects. Redirecting with an imperative `MagicRoute.to()` from inside `handle()` runs after the route has already mounted, so it remounts the destination view and recreates its state.
+
+<a name="keeping-the-query"></a>
+### Keeping the query
+
+`redirectTarget` receives the matched location, which carries no query string, so an auth guard that records it as the intended URL sends the user back to `/approve` instead of `/approve?code=ABC`. Override `redirectTargetFor` instead: compare paths with `uri.path` and record `uri.toString()`.
+
+```dart
+class EnsureAuthenticated extends MagicMiddleware {
+  @override
+  String? redirectTargetFor(Uri uri, String location) {
+    if (Auth.check() || uri.path == '/login') return null;
+    MagicRouter.instance.setIntendedUrl(uri.toString());
+    return '/login';
+  }
+}
+```
 
 ### Async Operations
 
@@ -265,6 +283,7 @@ See the [Authorization documentation](../security/authorization.md) for more on 
 | Mistake | Fix |
 |:---|:---|
 | A `redirectTarget` that does not return `null` when `location` already equals the target | Return `null` for the target itself, otherwise the redirect loops |
+| Recording `location` from `redirectTarget` as the intended URL | The query is lost; override `redirectTargetFor` and record `uri.toString()` |
 | Redirecting with `MagicRoute.to()` from inside `handle()` | Use `redirectTarget`: it runs before the route builds, so the destination mounts once instead of remounting |
 | Using a route alias nobody registered | `Magic.init` stops with a `StateError` naming the route and the alias; register it with `Kernel.register` or `Kernel.registerAll` |
 | Passing an instance to `Kernel.register` | It takes a factory: `Kernel.register('auth', () => EnsureAuthenticated())` |

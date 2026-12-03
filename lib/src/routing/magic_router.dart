@@ -886,8 +886,10 @@ class MagicRouter {
   /// Handle global redirects (sync only).
   ///
   /// Runs before any page builds. Redirect-style guards drive it: every
-  /// global + route middleware's [MagicMiddleware.redirectTarget] is
-  /// evaluated for the matched location and the first non-null target wins.
+  /// global + route middleware's [MagicMiddleware.redirectTargetFor] is
+  /// evaluated with the full URI and the matched location (which the default
+  /// hands to [MagicMiddleware.redirectTarget]), and the first non-null
+  /// target that differs from the matched location wins.
   /// Resolving redirects here (pre-build) instead of imperatively from a
   /// guard widget keeps the destination view mounting exactly once.
   String? _handleRedirect(BuildContext context, GoRouterState state) {
@@ -899,7 +901,7 @@ class MagicRouter {
       if (route != null) ...Kernel.resolveAll(route.middlewares),
     ];
     for (final middleware in middlewares) {
-      final target = middleware.redirectTarget(location);
+      final target = middleware.redirectTargetFor(state.uri, location);
       if (target != null && target != location) {
         return target;
       }
