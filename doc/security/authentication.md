@@ -362,6 +362,22 @@ MagicRoute.group(
 );
 ```
 
+To send the user back to the link they opened after login, query included, override `redirectTargetFor`, which also receives the full URI, and record it as the intended URL:
+
+```dart
+class EnsureAuthenticated extends MagicMiddleware {
+  @override
+  String? redirectTargetFor(Uri uri, String location) {
+    if (Auth.check() || uri.path == '/login') return null;
+    MagicRouter.instance.setIntendedUrl(uri.toString());
+    return '/login';
+  }
+}
+
+// After a successful login
+MagicRoute.to(MagicRouter.instance.pullIntendedUrl() ?? '/dashboard');
+```
+
 Write a `guest` middleware the same way to redirect authenticated users:
 
 ```dart

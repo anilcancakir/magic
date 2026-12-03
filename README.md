@@ -203,6 +203,7 @@ void registerKernel() {
 | `MagicRoute.group`, `layout`, `resource` | Prefixes and middleware, a persistent shell, the CRUD routes of a controller |
 | `MagicRoute.to`, `toNamed`, `push`, `back`, `replace` | Navigation from anywhere |
 | `MagicMiddleware.redirectTarget(location)`, `handle(next)` | A redirect decided before the route builds; async work that calls `next()` to allow |
+| `MagicMiddleware.redirectTargetFor(uri, location)` | The same redirect hook with the full URI, for a guard that must keep the query (an intended URL) |
 | `Kernel.register(name, factory)`, `Kernel.global(factories)` | Middleware aliases and global middleware |
 
 Fails when: a route, layout or observer is added after the router is built (the first read of `MagicRoute.config`, which `Magic.init()` does last) and it throws `StateError`; a route names a middleware alias nothing registered (`Magic.init` throws, naming the route); a drill-down route expects a swipe back after `to()` (it replaces the page list, mark the route `.stacked()`).

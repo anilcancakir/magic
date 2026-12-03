@@ -333,14 +333,13 @@ import 'package:magic/magic.dart';
 
 class EnsureAuthenticated extends MagicMiddleware {
     @override
-    String? redirectTarget(String location) {
+    String? redirectTargetFor(Uri uri, String location) {
         // Evaluated pre-build in the router redirect; the destination
-        // view mounts exactly once. Return null to allow navigation.
-        if (!Auth.check() && location != '/login') {
-            MagicRouter.instance.setIntendedUrl(location);
-            return '/login';
-        }
-        return null;
+        // view mounts exactly once. The full uri keeps the query in the
+        // intended url. Return null to allow navigation.
+        if (Auth.check() || uri.path == '/login') return null;
+        MagicRouter.instance.setIntendedUrl(uri.toString());
+        return '/login';
     }
 }
 ```

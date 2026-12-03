@@ -126,6 +126,106 @@ void main() {
     });
   });
 
+  group('redirectTargetFor sees the full uri', () {
+    testWidgets(
+      'a guard overriding only redirectTarget receives the matched location',
+      (tester) async {
+        final guard = _LocationRecordingGuard();
+        Kernel.register('auth', () => guard);
+
+        MagicRoute.page('/', () => const Text('home'));
+        MagicRoute.page(
+          '/approve',
+          () => const _DashboardProbe(),
+        ).middleware(['auth']);
+        MagicRoute.page('/login', () => const _LoginProbe());
+
+        await tester.pumpWidget(
+          MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+        );
+        await tester.pumpAndSettle();
+
+        MagicRouter.instance.to('/approve?code=ABC');
+        await tester.pumpAndSettle();
+
+        expect(guard.locations, contains('/approve'));
+        expect(guard.locations.where((l) => l.contains('?')), isEmpty);
+        expect(MagicRouter.instance.currentPath, '/login');
+        expect(_DashboardProbe.mountCount, 0);
+      },
+    );
+
+    test('the default redirectTargetFor delegates to redirectTarget', () {
+      final guard = _LocationRecordingGuard();
+
+      final target = guard.redirectTargetFor(
+        Uri.parse('/approve?code=ABC'),
+        '/approve',
+      );
+
+      expect(target, '/login');
+      expect(guard.locations, ['/approve']);
+    });
+
+    testWidgets('a guard overriding redirectTargetFor receives the query', (
+      tester,
+    ) async {
+      final guard = _UriAuthGuard();
+      Kernel.register('auth', () => guard);
+
+      MagicRoute.page('/', () => const Text('home'));
+      MagicRoute.page(
+        '/approve',
+        () => const _DashboardProbe(),
+      ).middleware(['auth']);
+      MagicRoute.page('/login', () => const _LoginProbe());
+
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+
+      MagicRouter.instance.to('/approve?code=ABC');
+      await tester.pumpAndSettle();
+
+      final seen = guard.uris.firstWhere((uri) => uri.path == '/approve');
+      expect(seen.queryParameters, {'code': 'ABC'});
+      expect(MagicRouter.instance.currentPath, '/login');
+    });
+
+    testWidgets('the intended url round trip keeps the query', (tester) async {
+      final guard = _UriAuthGuard();
+      Kernel.register('auth', () => guard);
+
+      MagicRoute.page('/', () => const Text('home'));
+      MagicRoute.page(
+        '/approve',
+        () => const _DashboardProbe(),
+      ).middleware(['auth']);
+      MagicRoute.page('/login', () => const _LoginProbe());
+
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+
+      MagicRouter.instance.to('/approve?code=ABC');
+      await tester.pumpAndSettle();
+      expect(MagicRouter.instance.currentPath, '/login');
+
+      guard.authenticated = true;
+      final intended = MagicRouter.instance.pullIntendedUrl();
+      expect(intended, '/approve?code=ABC');
+
+      MagicRouter.instance.to(intended!);
+      await tester.pumpAndSettle();
+
+      expect(MagicRouter.instance.currentPath, '/approve');
+      expect(MagicRouter.instance.queryParameters, {'code': 'ABC'});
+      expect(_DashboardProbe.mountCount, 1);
+    });
+  });
+
   group('AuthorizeMiddleware (can:) pre-build gating', () {
     testWidgets('denied ability redirects to /unauthorized before build', (
       tester,
@@ -219,6 +319,35 @@ class _GuestGuard extends MagicMiddleware {
 
   @override
   Future<void> handle(void Function() next) async => next();
+}
+
+/// Location-only guard: records every location it is asked about and sends
+/// everything but `/login` there.
+class _LocationRecordingGuard extends MagicMiddleware {
+  final List<String> locations = [];
+
+  @override
+  String? redirectTarget(String location) {
+    locations.add(location);
+    if (location != '/login') return '/login';
+    return null;
+  }
+}
+
+/// Uri-aware auth guard: records the full uri as the intended url, the way a
+/// login redirect that must keep the query does.
+class _UriAuthGuard extends MagicMiddleware {
+  final List<Uri> uris = [];
+
+  bool authenticated = false;
+
+  @override
+  String? redirectTargetFor(Uri uri, String location) {
+    uris.add(uri);
+    if (authenticated || uri.path == '/login') return null;
+    MagicRouter.instance.setIntendedUrl(uri.toString());
+    return '/login';
+  }
 }
 
 class _LoginProbe extends StatefulWidget {

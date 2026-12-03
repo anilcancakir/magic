@@ -18,6 +18,9 @@
 /// }
 /// ```
 ///
+/// A guard that needs the query string overrides [redirectTargetFor], which
+/// receives the full navigated URI as well.
+///
 /// ## Blocking / async guards
 ///
 /// Override [handle] for async, non-redirecting concerns. Call `next()` to
@@ -69,6 +72,31 @@ abstract class MagicMiddleware {
   /// The default returns `null` (no redirect), so non-redirecting middleware
   /// only need to implement [handle].
   String? redirectTarget(String location) => null;
+
+  /// Resolve a redirect target from the full [uri] of the navigation.
+  ///
+  /// The router calls this, not [redirectTarget], for every guard. [uri] is
+  /// the whole navigated URI, path and query (`/approve?code=ABC`); [location]
+  /// is the matched location [redirectTarget] receives (`/approve`). The
+  /// default returns `redirectTarget(location)`, so a guard that needs only
+  /// the path keeps overriding [redirectTarget].
+  ///
+  /// Override this when the decision or a side effect needs the query, such
+  /// as an auth guard that must send the reader back to the exact link after
+  /// login. The loop rule is the same: return `null` on the target itself.
+  ///
+  /// ```dart
+  /// class EnsureAuthenticated extends MagicMiddleware {
+  ///   @override
+  ///   String? redirectTargetFor(Uri uri, String location) {
+  ///     if (Auth.check() || uri.path == '/login') return null;
+  ///     MagicRouter.instance.setIntendedUrl(uri.toString());
+  ///     return '/login';
+  ///   }
+  /// }
+  /// ```
+  String? redirectTargetFor(Uri uri, String location) =>
+      redirectTarget(location);
 
   /// Handle the navigation request.
   ///

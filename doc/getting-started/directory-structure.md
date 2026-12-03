@@ -82,7 +82,7 @@ class AuthMiddleware extends MagicMiddleware {
 }
 ```
 
-A redirect belongs in `redirectTarget`, which runs before the route builds, so the destination mounts once. Redirecting from `handle()` with `MagicRoute.to()` runs after the view has mounted and remounts the destination.
+A redirect belongs in `redirectTarget` (or `redirectTargetFor` when the guard needs the query string), which runs before the route builds, so the destination mounts once. Redirecting from `handle()` with `MagicRoute.to()` runs after the view has mounted and remounts the destination.
 
 ### The Models Directory
 
