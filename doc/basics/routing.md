@@ -97,6 +97,8 @@ MagicRoute.page('/posts/:postId/comments/:commentId', (postId, commentId) {
 > [!NOTE]
 > Magic uses `:param` syntax instead of Laravel's `{param}` syntax.
 
+A change of path parameter mounts the page again. Going from `/user/1` to `/user/2` gives the screen a fresh `State`: `initState` runs, `RefetchesOnMount` refetches, and the route's middleware runs again before the page shows. Magic keys each page by its matched location (the path with its parameters, without the query string), because go_router on its own keys a page by its route and would keep user 1's state under user 2's address. A query-only change on the same path (`/user/2` to `/user/2?tab=posts`) keeps the same instance; see [Reading Query Parameters](#reading-query-parameters).
+
 ### Reading Parameters From a Widget
 
 `MagicRouter.instance.pathParameter()` answers from the page whose builder ran last, which is not always the page on screen. When a page is pushed across layout shells, go_router builds it before the shell underneath, so the static reader hands the pushed page the parameters of the page beneath it. A widget that has a `BuildContext` should ask the page it sits in instead:
@@ -871,6 +873,7 @@ Widget build(BuildContext context) {
 | Mistake | Fix |
 |:---|:---|
 | Reading `Request.query()` once in `initState()` | A query change does not remount the screen; read it in `build()` (or through `queryParameterOf(context, key)`) |
+| Loading a screen's data by hand when only a path parameter changes | Not needed: a new path parameter mounts the page again, runs its middleware and fires `initState` and `RefetchesOnMount`; only a query-only change keeps the instance |
 | A `const` page widget in `MagicRoute.page('/search', () => const SearchPage())` | It hands back one identical instance, so nothing rebuilds on a query change; take a path parameter or read the query in `build()` |
 | Using `MagicRouter.instance.pathParameter()` from a widget | It answers for the page that built last, which may sit beneath the one on screen; use `pathParameterOf(context, key)` from `didChangeDependencies` or `build` |
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
