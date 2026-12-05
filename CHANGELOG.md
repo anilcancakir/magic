@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-06
+
 ### Fixed
 
 - **A page mounts again when only its path parameters change.** go_router keys a page by its route, so going from `/items/1` to `/items/2` updated the same element and kept its state: `initState` did not run again, `RefetchesOnMount` did not refetch, and the page went on showing item 1 under item 2's address. The router now keys each page's middleware guard by the matched location, path parameters included and the query string excluded, so a new path parameter mounts the page (and runs its middleware) again while a query change on the same path keeps it. (`lib/src/routing/magic_router.dart`)
