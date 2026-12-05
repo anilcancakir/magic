@@ -667,8 +667,13 @@ class MagicRouter {
           TitleManager.instance.setRouteTitle(route.routeTitle);
         }
 
-        // Wrap widget with middleware guard
+        // Wrap widget with middleware guard. go_router keys the page by its
+        // route, so `/items/1` to `/items/2` would update the same element and
+        // keep the page's state, and a view that loads on mount would go on
+        // showing item 1. Keying the guard by the matched location (path
+        // parameters included, query excluded) mounts the page again.
         final widget = _MiddlewareGuard(
+          key: ValueKey<String>(state.matchedLocation),
           route: route,
           pathParameters: state.pathParameters,
         );
@@ -1867,7 +1872,11 @@ class _MiddlewareGuard extends StatefulWidget {
   final RouteDefinition route;
   final Map<String, String> pathParameters;
 
-  const _MiddlewareGuard({required this.route, required this.pathParameters});
+  const _MiddlewareGuard({
+    super.key,
+    required this.route,
+    required this.pathParameters,
+  });
 
   @override
   State<_MiddlewareGuard> createState() => _MiddlewareGuardState();
