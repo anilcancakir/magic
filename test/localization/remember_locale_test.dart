@@ -1,7 +1,8 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:magic/magic.dart' show Lang, Magic, MagicApp;
+import 'package:magic/magic.dart'
+    show Lang, Log, Magic, MagicApp, MagicVaultException;
 import 'package:magic/src/facades/config.dart';
 import 'package:magic/src/localization/localization_service_provider.dart';
 import 'package:magic/src/localization/translator.dart';
@@ -112,6 +113,49 @@ void main() {
       vault.assertContains('user_locale');
       vault.assertMissing('magic_locale');
     });
+
+    test(
+      'logs an unreadable vault and boots as with nothing remembered',
+      () async {
+        final log = Log.fake();
+        await vault.put('magic_locale', 'tr');
+        vault.throwOnGet(MagicVaultException('keychain locked'));
+
+        await reboot();
+
+        expect(Lang.current.languageCode, 'en');
+        expect(
+          log.entries.where(
+            (entry) =>
+                entry.level == 'warning' &&
+                entry.message.contains('keychain locked'),
+          ),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'logs a vault failure other than MagicVaultException and boots as with '
+      'nothing remembered',
+      () async {
+        final log = Log.fake();
+        await vault.put('magic_locale', 'tr');
+        vault.throwOnGet(const FormatException('corrupt entry'));
+
+        await reboot();
+
+        expect(Lang.current.languageCode, 'en');
+        expect(
+          log.entries.where(
+            (entry) =>
+                entry.level == 'warning' &&
+                entry.message.contains('corrupt entry'),
+          ),
+          hasLength(1),
+        );
+      },
+    );
 
     test('boots without a vault bound', () async {
       Vault.unfake();

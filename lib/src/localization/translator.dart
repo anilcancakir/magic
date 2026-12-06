@@ -456,6 +456,11 @@ class Translator extends ChangeNotifier {
     } on MagicVaultException catch (e) {
       Log.warning('Could not read the remembered locale: ${e.message}');
       return null;
+    } on Exception catch (e) {
+      // A custom vault driver, or a platform channel error the vault did not
+      // wrap, must not stop the boot either.
+      Log.warning('Could not read the remembered locale: $e');
+      return null;
     }
   }
 
