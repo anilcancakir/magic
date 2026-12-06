@@ -269,7 +269,8 @@ Resolves `Translator.instance`.
 | `Lang.get(String key, [Map<String, dynamic>? replace])` | `String` | Translate key with optional `:placeholder` replacements. |
 | `Lang.choice(String key, int number, [Map<String, dynamic>? replace])` | `String` | Pluralize a pipe-separated line by the CURRENT locale's rules, not English's. `:count` is filled from `number`. |
 | `Lang.has(String key)` | `bool` | Check if translation key exists. |
-| `Lang.setLocale(Locale locale, {bool reload = true})` | `Future<void>` | Change active locale; triggers `Magic.reload()` by default. |
+| `Lang.setLocale(Locale locale, {bool reload = true, bool remember = false})` | `Future<void>` | Change active locale; triggers `Magic.reload()` by default. `remember: true` stores the locale in the `Vault` (`localization.remember_key`, default `magic_locale`) so the next boot applies it before auto-detection; a switch a newer one superseded is not stored, and a failed write still reloads the app, then rethrows. Needs `VaultServiceProvider`. |
+| `Lang.forgetLocale()` | `Future<void>` | Clear the remembered locale; the current locale stays, the next boot auto-detects or uses `localization.locale` again. |
 | `Lang.detectLocale()` | `Locale` | Best-match from device locale without changing active locale. |
 | `Lang.detectAndSetLocale()` | `Future<Locale>` | Detect and apply best-match locale. |
 | `Lang.setSupportedLocales(List<Locale> locales)` | `void` | Register supported locales. |
@@ -290,6 +291,8 @@ final msg = Lang.get('greeting', {'name': 'Alice'}); // "Hello, Alice!"
 final msg = trans('auth.failed');
 
 await Lang.setLocale(Locale('tr'));
+await Lang.setLocale(Locale('tr'), remember: true); // survives a restart
+await Lang.forgetLocale();                           // back to auto-detect next boot
 await Lang.detectAndSetLocale();
 ```
 

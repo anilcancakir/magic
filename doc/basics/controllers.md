@@ -10,6 +10,7 @@ Controllers extend `MagicController` (a `ChangeNotifier`) to hold reactive state
     - [The MagicStateMixin](#the-magicstatemixin)
     - [Rendering State](#rendering-state)
     - [Fetch Helpers](#fetch-helpers)
+        - [Load Failure Message](#load-failure-message)
 - [Validation Handling](#validation-handling)
 - [Running Writes, Timers, and Broadcasts](#running-writes-timers-and-broadcasts)
 - [Controller Lifecycle](#controller-lifecycle)
@@ -168,7 +169,7 @@ State transitions:
 | Condition | Resulting State |
 |:---|:---|
 | Request fails (4xx/5xx) | `isError` with `response.errorMessage` |
-| Transport failure (status `0`: no connection, timeout) | `isError` with the transport exception's message when the driver has one, otherwise `'Failed to load'` |
+| Transport failure (status `0`: no connection, timeout) | `isError` with the transport exception's message when the driver has one, otherwise the [load failure message](#load-failure-message) |
 | Body is not a JSON object | `isEmpty` |
 | `dataKey` list is null or empty | `isEmpty` |
 | List has items | `isSuccess` with `List<E>` cast to `T` |
@@ -206,13 +207,26 @@ State transitions:
 | Condition | Resulting State |
 |:---|:---|
 | Request fails (4xx/5xx) | `isError` with `response.errorMessage` |
-| Transport failure (status `0`: no connection, timeout) | `isError` with the transport exception's message when the driver has one, otherwise `'Failed to load'` |
+| Transport failure (status `0`: no connection, timeout) | `isError` with the transport exception's message when the driver has one, otherwise the [load failure message](#load-failure-message) |
 | Body is not a JSON object | `isError` with `'Invalid response format'` |
 | `dataKey` value is null | `isError` with `'Resource not found'` |
 | Data present | `isSuccess` with parsed `T` |
 
 > [!TIP]
 > Both helpers accept optional `query` and `headers` parameters, forwarded directly to `Http.get()`. Use `query` for pagination or filtering parameters.
+
+<a name="load-failure-message"></a>
+#### Load failure message
+
+A failed load whose response carries no message of its own (`fetchList`, `fetchOne` and `MagicPaginator.error`) reads the catalogue key `magic.load_failed` in the current locale. While no loaded catalogue has the key, or the app has no localization, it is the English `'Failed to load'`. Add the key to each catalogue to word it in the user's language:
+
+```json
+{
+  "magic": {
+    "load_failed": "Yüklenemedi. Tekrar dene."
+  }
+}
+```
 
 <a name="rendering-state"></a>
 ### Rendering State

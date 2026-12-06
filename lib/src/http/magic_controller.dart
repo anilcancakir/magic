@@ -5,6 +5,7 @@ import '../facades/gate.dart';
 import '../facades/http.dart';
 import '../perf/magic_perf_hooks.dart';
 import '../validation/exceptions/authorization_exception.dart';
+import 'load_failure.dart';
 import 'rx_status.dart';
 
 /// The Base Controller for Magic MVC.
@@ -252,7 +253,7 @@ mixin MagicStateMixin<T> on MagicController {
     final response = await Http.get(url, query: query, headers: headers);
 
     if (response.failed) {
-      setError(response.errorMessage ?? 'Failed to load');
+      setError(response.errorMessage ?? loadFailedMessage());
       return;
     }
 
@@ -297,7 +298,7 @@ mixin MagicStateMixin<T> on MagicController {
     final response = await Http.get(url, query: query, headers: headers);
 
     if (response.failed) {
-      setError(response.errorMessage ?? 'Failed to load');
+      setError(response.errorMessage ?? loadFailedMessage());
       return;
     }
 

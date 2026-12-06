@@ -17,6 +17,7 @@ Magic provides a Laravel-style localisation system that lets you retrieve and sw
 - [Changing Locale](#changing-locale)
     - [Setting the Locale](#setting-the-locale)
     - [Auto-Detecting Locale](#auto-detecting-locale)
+    - [Remembering the Locale](#remembering-the-locale)
     - [Setting Supported Locales at Runtime](#setting-supported-locales-at-runtime)
 - [Reacting to Locale Changes](#reacting-to-locale-changes)
 - [Flutter Integration (Delegate)](#flutter-integration-delegate)
@@ -74,6 +75,7 @@ Map<String, dynamic> get localizationConfig => {
 | `fallback_locale` | `'en'` | Fallback when translation is missing |
 | `supported_locales` | `['en']` | Supported locale codes |
 | `auto_detect_locale` | `false` | Auto-detect from device on boot |
+| `remember_key` | `'magic_locale'` | Vault key a [remembered locale](#remembering-the-locale) is stored under |
 | `path` | `'assets/lang'` | Translation JSON files path |
 
 ### Register Assets
@@ -382,6 +384,23 @@ print(locale); // e.g., Locale('tr')
 ```
 
 You can also use `auto_detect_locale: true` in the localisation config to have `LocalizationServiceProvider` call this automatically during boot.
+
+<a name="remembering-the-locale"></a>
+### Remembering the Locale
+
+With `auto_detect_locale: true`, every boot picks the device language again, so a language the user chose in a menu would be overwritten on the next launch. Pass `remember: true` to keep the choice:
+
+```dart
+await Lang.setLocale(Locale('tr'), remember: true);
+```
+
+The locale is stored in the [Vault](../security/vault.md) under `localization.remember_key` (default `magic_locale`), so `VaultServiceProvider` has to be registered. On the next boot `LocalizationServiceProvider` applies a remembered locale first; only without one does it auto-detect or use `localization.locale`. A stored value that is no longer in `supported_locales` is ignored and cleared, and `remember` defaults to `false`, so nothing is stored unless you ask.
+
+`Lang.forgetLocale` clears the stored choice. The current locale stays as it is; the next boot auto-detects (or uses `localization.locale`) again:
+
+```dart
+await Lang.forgetLocale();
+```
 
 <a name="setting-supported-locales-at-runtime"></a>
 ### Setting Supported Locales at Runtime

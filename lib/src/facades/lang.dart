@@ -99,12 +99,47 @@ class Lang {
   ///
   /// // Without app reload (just load translations)
   /// await Lang.setLocale(Locale('tr'), reload: false);
+  ///
+  /// // Remember the choice, so the next boot applies it before auto-detection
+  /// await Lang.setLocale(Locale('tr'), remember: true);
   /// ```
-  static Future<void> setLocale(Locale locale, {bool reload = true}) async {
-    await _translator.setLocale(locale);
-    if (reload) {
-      Magic.reload();
+  ///
+  /// [remember] stores the locale in the [Vault] under
+  /// `localization.remember_key` (default `magic_locale`), so it needs
+  /// `VaultServiceProvider`. [forgetLocale] clears it.
+  ///
+  /// Only a switch that took effect is remembered: when a newer switch
+  /// superseded this one while it loaded, even one to the same [locale], and
+  /// the stored value is left alone. A Vault write that fails still switches the
+  /// locale and still reloads the app, then the failure reaches the caller.
+  static Future<void> setLocale(
+    Locale locale, {
+    bool reload = true,
+    bool remember = false,
+  }) async {
+    final applied = await _translator.setLocale(locale);
+
+    try {
+      if (remember && applied) {
+        await _translator.rememberLocale(locale);
+      }
+    } finally {
+      if (reload) {
+        Magic.reload();
+      }
     }
+  }
+
+  /// Forget the locale [setLocale] stored with `remember: true`.
+  ///
+  /// The current locale stays as it is; the next boot auto-detects or uses
+  /// `localization.locale` again.
+  ///
+  /// ```dart
+  /// await Lang.forgetLocale();
+  /// ```
+  static Future<void> forgetLocale() {
+    return _translator.forgetLocale();
   }
 
   /// Detect the best matching locale from device/browser.

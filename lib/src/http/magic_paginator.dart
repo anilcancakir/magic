@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../facades/http.dart';
+import 'load_failure.dart';
 
 /// How the server addresses the page after this one.
 ///
@@ -419,7 +420,7 @@ class MagicPaginator<E> extends ChangeNotifier {
       // The rows already on screen stay there. A page that failed to arrive is
       // a reason to offer a retry, not a reason to empty the list the reader
       // was looking at, and `hasMore` is left alone so the retry has a target.
-      _error = response.errorMessage ?? 'Failed to load';
+      _error = response.errorMessage ?? loadFailedMessage();
 
       return;
     }

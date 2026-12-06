@@ -313,7 +313,8 @@ Multi-language translation system with JSON-based message files and runtime loca
 |:-------|:-----------|:------------|:------------|
 | `Lang.get(key, [replace])` | `String key`, `Map<String, dynamic>? replace` | `String` | Get a translated string with optional `:placeholder` replacements. Falls back PER KEY to `fallback_locale`, so a key missing from the current catalogue is served from the fallback's rather than rendering as its own dotted path. Answers the key itself only when neither defines it. |
 | `Lang.has(key)` | `String key` | `bool` | Check if a translation key exists in the current catalogue OR the fallback's, since both are merged at load. |
-| `Lang.setLocale(locale, {reload})` | `Locale locale`, `bool reload` | `Future<void>` | Switch app locale at runtime (reload rebuilds widgets). |
+| `Lang.setLocale(locale, {reload, remember})` | `Locale locale`, `bool reload`, `bool remember` | `Future<void>` | Switch app locale at runtime (reload rebuilds widgets). `remember: true` (default `false`) stores the locale in the `Vault` under `localization.remember_key` (default `magic_locale`), and the next boot applies it before auto-detection or `localization.locale`. A stored value that is no longer in `supported_locales` is ignored and cleared. A switch a newer one superseded is not stored, and a failed write still reloads the app, then rethrows. Needs `VaultServiceProvider`. |
+| `Lang.forgetLocale()` | - | `Future<void>` | Clear the remembered locale; the current locale stays, the next boot auto-detects or uses `localization.locale` again. |
 | `Lang.detectLocale()` | - | `Locale` | Detect best-matching locale from device/browser settings. |
 | `Lang.detectAndSetLocale()` | - | `Future<Locale>` | Detect and apply the best-matching locale. |
 | `Lang.setSupportedLocales(locales)` | `List<Locale> locales` | `void` | Set list of supported locales. |
@@ -353,7 +354,7 @@ Inline conditions are supported and win over the positional segments: `"{0} Noth
 ```dart
 import 'package:magic/magic.dart';
 
-// JSON file: assets/lang/en/messages.json
+// JSON file: assets/lang/en.json (one flat file per language code)
 // {
 //   "welcome": "Hello, :name!",
 //   "auth": {
@@ -375,6 +376,10 @@ Text(trans('welcome', {'name': 'Bob'}))
 // Runtime locale switching
 await Lang.setLocale(Locale('tr'));  // Switch to Turkish
 Text(trans('welcome'))  // Uses Turkish translations
+
+// Keep the choice across restarts (stored in the Vault)
+await Lang.setLocale(Locale('tr'), remember: true);
+await Lang.forgetLocale();  // back to auto-detect on the next boot
 
 // Check translation existence
 if (Lang.has('premium_feature')) {

@@ -1,5 +1,26 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
+
+/// Serves one catalogue from a map.
+class _MapLoader implements TranslationLoader {
+  _MapLoader(this._sentences);
+
+  final Map<String, dynamic> _sentences;
+
+  @override
+  Future<Map<String, dynamic>> load(Locale locale) async =>
+      Map<String, dynamic>.from(_sentences);
+}
+
+/// Loads [sentences] as the English catalogue for one test.
+Future<void> _loadCatalogue(Map<String, dynamic> sentences) async {
+  addTearDown(Translator.reset);
+  Translator.reset();
+  Translator.instance.setLoader(_MapLoader(sentences));
+  await Translator.instance.load(const Locale('en'));
+}
 
 // Test controller with MagicStateMixin
 /// A controller with the validation mixin, so the five sites that used to call
@@ -184,6 +205,20 @@ void main() {
       expect(controller.rxStatus.message, equals('Failed to load'));
     });
 
+    test(
+      'transport failure reads magic.load_failed from the catalogue',
+      () async {
+        await _loadCatalogue(<String, dynamic>{
+          'magic.load_failed': 'Yüklenemedi',
+        });
+        Http.fake({'items': Http.response(null, 0)});
+
+        await controller.fetchList<Map<String, dynamic>>('items', (m) => m);
+
+        expect(controller.rxStatus.message, equals('Yüklenemedi'));
+      },
+    );
+
     test('custom dataKey: reads list from specified key', () async {
       Http.fake({
         'items': Http.response({
@@ -310,6 +345,20 @@ void main() {
       expect(controller.isError, isTrue);
       expect(controller.rxStatus.message, equals('Failed to load'));
     });
+
+    test(
+      'transport failure reads magic.load_failed from the catalogue',
+      () async {
+        await _loadCatalogue(<String, dynamic>{
+          'magic.load_failed': 'Yüklenemedi',
+        });
+        Http.fake({'user': Http.response(null, 0)});
+
+        await controller.fetchOne('user', (m) => m);
+
+        expect(controller.rxStatus.message, equals('Yüklenemedi'));
+      },
+    );
 
     test('custom dataKey: reads object from specified key', () async {
       Http.fake({

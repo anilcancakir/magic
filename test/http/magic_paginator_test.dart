@@ -1,7 +1,19 @@
 import 'dart:async';
+import 'dart:ui' show Locale;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
+
+/// Serves one catalogue from a map.
+class _MapLoader implements TranslationLoader {
+  _MapLoader(this._sentences);
+
+  final Map<String, dynamic> _sentences;
+
+  @override
+  Future<Map<String, dynamic>> load(Locale locale) async =>
+      Map<String, dynamic>.from(_sentences);
+}
 
 /// One row of the fake collection, mapped the way a consumer maps its own model.
 class _Row {
@@ -669,6 +681,29 @@ void main() {
         isFalse,
         reason: '"no rows" and "no answer" are different screens',
       );
+    });
+
+    test('a transport failure reads magic.load_failed from the catalogue, '
+        'else says Failed to load', () async {
+      Http.fake((_) => Http.response(<String, dynamic>{}, 0));
+      final english = MagicPaginator<_Row>(
+        url: 'checks',
+        fromMap: _Row.fromMap,
+      );
+      await english.loadFirst();
+      expect(english.error, 'Failed to load');
+
+      addTearDown(Translator.reset);
+      Translator.instance.setLoader(
+        _MapLoader(<String, dynamic>{'magic.load_failed': 'Yüklenemedi'}),
+      );
+      await Translator.instance.load(const Locale('tr'));
+      final turkish = MagicPaginator<_Row>(
+        url: 'checks',
+        fromMap: _Row.fromMap,
+      );
+      await turkish.loadFirst();
+      expect(turkish.error, 'Yüklenemedi');
     });
 
     test('refresh during an in-flight loadMore still refreshes', () async {

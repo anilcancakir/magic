@@ -6,7 +6,10 @@ import '../support/date_manager.dart';
 import 'contracts/translation_loader.dart';
 import 'loaders/json_asset_loader.dart';
 import 'message_selector.dart';
+import '../facades/config.dart';
 import '../facades/log.dart';
+import '../facades/vault.dart';
+import '../security/magic_vault_service.dart';
 import '../foundation/magic.dart';
 import '../facades/event.dart';
 import '../foundation/events/app_events.dart';
@@ -160,13 +163,21 @@ class Translator extends ChangeNotifier {
   /// its fallback file, which then stands in as the host's [locale] layer, so
   /// give each supported locale a host file (`{}` will do).
   Future<void> load(Locale locale) async {
+    await _load(locale);
+  }
+
+  /// [load], answering whether this call's catalogue is the one in place.
+  ///
+  /// `false` means a load that began later owns the catalogue and this one was
+  /// discarded without publishing.
+  Future<bool> _load(Locale locale) async {
     if (_loaded &&
         _mergedSourcesVersion == _sourcesVersion &&
         _locale == locale) {
       // This request is already satisfied, so a load of another locale that is
       // still pending is stale and must not replace it when it lands.
       _loadGeneration++;
-      return;
+      return true;
     }
 
     // Taken before the reads start and stored only once the merge lands: a
@@ -196,7 +207,7 @@ class Translator extends ChangeNotifier {
 
     // A load that began after this one owns the catalogue: writing now would
     // put an older merge, one that may lack a source registered since, over it.
-    if (generation != _loadGeneration) return;
+    if (generation != _loadGeneration) return false;
 
     final data = <String, dynamic>{
       ...layers[0],
@@ -217,7 +228,7 @@ class Translator extends ChangeNotifier {
 
     // A callback above may have started a load that now owns the catalogue;
     // do not touch the date locale for a load that has lost it.
-    if (generation != _loadGeneration) return;
+    if (generation != _loadGeneration) return false;
 
     // Sync DateManager locale for date formatting (Carbon)
     await _syncDateManagerLocale(locale);
@@ -226,7 +237,7 @@ class Translator extends ChangeNotifier {
       // This sync may have landed after the load that owns the catalogue ran
       // its own, so put the date locale back in step with the catalogue.
       if (_loaded) await _syncDateManagerLocale(_locale);
-      return;
+      return false;
     }
 
     // Publish in one synchronous step.
@@ -236,6 +247,8 @@ class Translator extends ChangeNotifier {
     _loaded = true;
     notifyListeners();
     await Event.dispatch(LocaleChanged(locale));
+
+    return true;
   }
 
   /// The fallback catalogue to layer [locale]'s own strings over.
@@ -363,10 +376,13 @@ class Translator extends ChangeNotifier {
   /// ```dart
   /// await Translator.instance.setLocale(Locale('tr'));
   /// ```
-  Future<void> setLocale(Locale locale) async {
+  ///
+  /// Completes with `false` when a switch that began later took over while
+  /// this one loaded, so the catalogue in place is not [locale]'s.
+  Future<bool> setLocale(Locale locale) async {
     // Force reload even if already loaded
     _loaded = false;
-    await load(locale);
+    return _load(locale);
   }
 
   /// Detect and set the best matching locale from device/browser.
@@ -410,6 +426,62 @@ class Translator extends ChangeNotifier {
     return _supportedLocales.isNotEmpty
         ? _supportedLocales.first
         : const Locale('en');
+  }
+
+  /// The vault key a remembered locale is stored under.
+  String get _rememberKey =>
+      Config.get<String>('localization.remember_key', 'magic_locale') ??
+      'magic_locale';
+
+  /// Store [locale] so the next boot applies it before auto-detection.
+  ///
+  /// Written to the vault, so `VaultServiceProvider` has to be registered.
+  Future<void> rememberLocale(Locale locale) {
+    return Vault.put(_rememberKey, locale.toString());
+  }
+
+  /// Clear the remembered locale; the next boot detects or uses the configured
+  /// one again. A no-op when no vault is bound, since nothing could be stored.
+  Future<void> forgetLocale() async {
+    if (!Magic.bound('vault')) return;
+
+    await Vault.delete(_rememberKey);
+  }
+
+  /// The remembered locale, or `null` when none is stored.
+  ///
+  /// A stored value that is no longer in the supported locales is cleared and
+  /// ignored. An unreadable vault is logged and treated as nothing remembered,
+  /// because a keychain failure must not stop the application from booting.
+  Future<Locale?> rememberedLocale() async {
+    if (!Magic.bound('vault')) return null;
+
+    try {
+      final stored = await Vault.get(_rememberKey);
+      if (stored == null) return null;
+
+      for (final supported in _supportedLocales) {
+        if (supported.toString() == stored) return supported;
+      }
+
+      await Vault.delete(_rememberKey);
+      return null;
+    } on MagicVaultException catch (e) {
+      // Guarded for the reason `_loadFallbackFor` records.
+      if (Magic.bound('log')) {
+        Log.warning('Could not read the remembered locale: ${e.message}');
+      }
+
+      return null;
+    } on Exception catch (e) {
+      // A custom vault driver, or a platform channel error the vault did not
+      // wrap, must not stop the boot either.
+      if (Magic.bound('log')) {
+        Log.warning('Could not read the remembered locale: $e');
+      }
+
+      return null;
+    }
   }
 
   /// Sync DateManager locale for Carbon date formatting.
