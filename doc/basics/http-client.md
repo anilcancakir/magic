@@ -247,7 +247,7 @@ checks.loadedPages;   // how many pages are held
 checks.isLoading;     // a request is in flight
 checks.isRefreshing;  // ...rebuilding page one under rows already on screen
 checks.isLoadingMore; // ...fetching the page after the last one
-checks.error;         // the last failure, cleared by the next success
+checks.error;         // the last failure, cleared by the next success; magic.load_failed when the answer has no message
 checks.isEmpty;       // a first page arrived and held nothing
 checks.mode;          // cursor, offset or single, read from the response
 checks.generation;    // bumps on every landed reset

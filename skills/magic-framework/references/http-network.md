@@ -431,7 +431,7 @@ State transition table (both helpers):
 
 | Condition | State |
 |-----------|-------|
-| Response `failed` (>= 400) | `setError(response.errorMessage ?? 'Failed to load')` |
+| Response `failed` (>= 400, or status `0`) | `setError(response.errorMessage ?? trans('magic.load_failed'))`, English `'Failed to load'` while no catalogue has the key |
 | Response body is not a JSON object (`Map`) | `fetchList`: `setEmpty()` / `fetchOne`: `setError('Invalid response format')` |
 | `fetchList`: `dataKey` value is not a `List`, is empty, or contains no valid `Map` elements | `setEmpty()` |
 | `fetchOne`: `dataKey` value is `null` | `setError('Resource not found')` |
