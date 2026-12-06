@@ -206,6 +206,28 @@ void main() {
       expect(await vault.get('magic_locale'), 'en');
     });
 
+    test(
+      'does not remember a switch a newer one to the same locale superseded',
+      () async {
+        final loader = _GatedLoader(const Locale('tr'));
+        Translator.instance.setLoader(loader);
+
+        final slow = Lang.setLocale(
+          const Locale('tr'),
+          reload: false,
+          remember: true,
+        );
+        await Lang.setLocale(const Locale('en'), reload: false, remember: true);
+        await Lang.setLocale(const Locale('tr'), reload: false);
+
+        loader.release();
+        await slow;
+
+        expect(Lang.current.languageCode, 'tr');
+        expect(await vault.get('magic_locale'), 'en');
+      },
+    );
+
     testWidgets('reloads the app and rethrows when the remember write fails', (
       tester,
     ) async {
@@ -268,12 +290,18 @@ class _GatedLoader implements TranslationLoader {
 
   final Locale? _held;
   final Completer<void> _gate = Completer<void>();
+  bool _gateTaken = false;
 
   void release() => _gate.complete();
 
+  /// Only the first read of the held locale waits, so a later switch to the
+  /// same locale can overtake it.
   @override
   Future<Map<String, dynamic>> load(Locale locale) async {
-    if (locale == _held) await _gate.future;
+    if (locale == _held && !_gateTaken) {
+      _gateTaken = true;
+      await _gate.future;
+    }
 
     return const <String, dynamic>{};
   }

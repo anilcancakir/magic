@@ -109,18 +109,18 @@ class Lang {
   /// `VaultServiceProvider`. [forgetLocale] clears it.
   ///
   /// Only a switch that took effect is remembered: when a newer switch
-  /// superseded this one while it loaded, [current] is not [locale] and the
-  /// stored value is left alone. A Vault write that fails still switches the
+  /// superseded this one while it loaded, even one to the same [locale], and
+  /// the stored value is left alone. A Vault write that fails still switches the
   /// locale and still reloads the app, then the failure reaches the caller.
   static Future<void> setLocale(
     Locale locale, {
     bool reload = true,
     bool remember = false,
   }) async {
-    await _translator.setLocale(locale);
+    final applied = await _translator.setLocale(locale);
 
     try {
-      if (remember && _translator.locale == locale) {
+      if (remember && applied) {
         await _translator.rememberLocale(locale);
       }
     } finally {
