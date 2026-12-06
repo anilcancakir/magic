@@ -6,7 +6,10 @@ import '../support/date_manager.dart';
 import 'contracts/translation_loader.dart';
 import 'loaders/json_asset_loader.dart';
 import 'message_selector.dart';
+import '../facades/config.dart';
 import '../facades/log.dart';
+import '../facades/vault.dart';
+import '../security/magic_vault_service.dart';
 import '../foundation/magic.dart';
 import '../facades/event.dart';
 import '../foundation/events/app_events.dart';
@@ -410,6 +413,50 @@ class Translator extends ChangeNotifier {
     return _supportedLocales.isNotEmpty
         ? _supportedLocales.first
         : const Locale('en');
+  }
+
+  /// The vault key a remembered locale is stored under.
+  String get _rememberKey =>
+      Config.get<String>('localization.remember_key', 'magic_locale') ??
+      'magic_locale';
+
+  /// Store [locale] so the next boot applies it before auto-detection.
+  ///
+  /// Written to the vault, so `VaultServiceProvider` has to be registered.
+  Future<void> rememberLocale(Locale locale) {
+    return Vault.put(_rememberKey, locale.toString());
+  }
+
+  /// Clear the remembered locale; the next boot detects or uses the configured
+  /// one again. A no-op when no vault is bound, since nothing could be stored.
+  Future<void> forgetLocale() async {
+    if (!Magic.bound('vault')) return;
+
+    await Vault.delete(_rememberKey);
+  }
+
+  /// The remembered locale, or `null` when none is stored.
+  ///
+  /// A stored value that is no longer in the supported locales is cleared and
+  /// ignored. An unreadable vault is logged and treated as nothing remembered,
+  /// because a keychain failure must not stop the application from booting.
+  Future<Locale?> rememberedLocale() async {
+    if (!Magic.bound('vault')) return null;
+
+    try {
+      final stored = await Vault.get(_rememberKey);
+      if (stored == null) return null;
+
+      for (final supported in _supportedLocales) {
+        if (supported.toString() == stored) return supported;
+      }
+
+      await Vault.delete(_rememberKey);
+      return null;
+    } on MagicVaultException catch (e) {
+      Log.warning('Could not read the remembered locale: ${e.message}');
+      return null;
+    }
   }
 
   /// Sync DateManager locale for Carbon date formatting.

@@ -99,12 +99,38 @@ class Lang {
   ///
   /// // Without app reload (just load translations)
   /// await Lang.setLocale(Locale('tr'), reload: false);
+  ///
+  /// // Remember the choice, so the next boot applies it before auto-detection
+  /// await Lang.setLocale(Locale('tr'), remember: true);
   /// ```
-  static Future<void> setLocale(Locale locale, {bool reload = true}) async {
+  ///
+  /// [remember] stores the locale in the [Vault] under
+  /// `localization.remember_key` (default `magic_locale`), so it needs
+  /// `VaultServiceProvider`. [forgetLocale] clears it.
+  static Future<void> setLocale(
+    Locale locale, {
+    bool reload = true,
+    bool remember = false,
+  }) async {
     await _translator.setLocale(locale);
+    if (remember) {
+      await _translator.rememberLocale(locale);
+    }
     if (reload) {
       Magic.reload();
     }
+  }
+
+  /// Forget the locale [setLocale] stored with `remember: true`.
+  ///
+  /// The current locale stays as it is; the next boot auto-detects or uses
+  /// `localization.locale` again.
+  ///
+  /// ```dart
+  /// await Lang.forgetLocale();
+  /// ```
+  static Future<void> forgetLocale() {
+    return _translator.forgetLocale();
   }
 
   /// Detect the best matching locale from device/browser.

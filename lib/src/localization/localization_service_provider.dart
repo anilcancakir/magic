@@ -68,11 +68,16 @@ class LocalizationServiceProvider extends ServiceProvider {
         Config.get<String>('localization.fallback_locale', 'en') ?? 'en';
     translator.setFallbackLocale(Locale(fallbackLocale));
 
-    // Determine initial locale
+    // Determine initial locale: the user's remembered choice wins, then
+    // auto-detection, then the configured locale.
     final autoDetect =
         Config.get<bool>('localization.auto_detect_locale', false) ?? false;
+    final remembered = await translator.rememberedLocale();
 
-    if (autoDetect) {
+    if (remembered != null) {
+      await translator.setLocale(remembered);
+      Log.info('Locale restored [${remembered.languageCode}]');
+    } else if (autoDetect) {
       // Auto-detect from device/browser
       final detected = await translator.detectAndSetLocale();
       Log.info('Locale auto-detected [${detected.languageCode}]');

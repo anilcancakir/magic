@@ -9,6 +9,7 @@
 /// - `fallback_locale`: Fallback when translation is missing (e.g., 'en')
 /// - `supported_locales`: List of supported locale codes
 /// - `auto_detect_locale`: Auto-detect from device/browser (default: false)
+/// - `remember_key`: Vault key a remembered locale is stored under (default: 'magic_locale')
 /// - `path`: Path to translation files (default: 'assets/lang')
 /// - `timezone`: Default IANA timezone (e.g., 'UTC', 'America/New_York')
 /// - `auto_detect_timezone`: Auto-detect timezone from device (default: false)
@@ -26,6 +27,9 @@ final defaultLocalizationConfig = <String, dynamic>{
 
     /// Auto-detect locale from device/browser on app start.
     'auto_detect_locale': false,
+
+    /// Vault key a locale stored by `Lang.setLocale(remember: true)` lives under.
+    'remember_key': 'magic_locale',
 
     /// Path to translation JSON files.
     'path': 'assets/lang',
