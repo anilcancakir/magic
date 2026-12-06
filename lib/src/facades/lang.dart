@@ -107,17 +107,26 @@ class Lang {
   /// [remember] stores the locale in the [Vault] under
   /// `localization.remember_key` (default `magic_locale`), so it needs
   /// `VaultServiceProvider`. [forgetLocale] clears it.
+  ///
+  /// Only a switch that took effect is remembered: when a newer switch
+  /// superseded this one while it loaded, [current] is not [locale] and the
+  /// stored value is left alone. A Vault write that fails still switches the
+  /// locale and still reloads the app, then the failure reaches the caller.
   static Future<void> setLocale(
     Locale locale, {
     bool reload = true,
     bool remember = false,
   }) async {
     await _translator.setLocale(locale);
-    if (remember) {
-      await _translator.rememberLocale(locale);
-    }
-    if (reload) {
-      Magic.reload();
+
+    try {
+      if (remember && _translator.locale == locale) {
+        await _translator.rememberLocale(locale);
+      }
+    } finally {
+      if (reload) {
+        Magic.reload();
+      }
     }
   }
 

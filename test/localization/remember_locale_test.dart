@@ -1,27 +1,34 @@
-import 'dart:ui';
+import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart'
-    show Lang, Log, Magic, MagicApp, MagicVaultException;
+    show
+        Lang,
+        Log,
+        Magic,
+        MagicApplication,
+        MagicRoute,
+        MagicRouter,
+        MagicVaultException;
 import 'package:magic/src/facades/config.dart';
+import 'package:magic/src/localization/contracts/translation_loader.dart';
 import 'package:magic/src/localization/localization_service_provider.dart';
 import 'package:magic/src/localization/translator.dart';
-import 'package:magic/src/support/date_manager.dart';
 import 'package:magic/src/testing/fake_vault_service.dart';
 import 'package:magic/src/testing/magic_test.dart';
 import 'package:magic/src/facades/vault.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  MagicTest.init();
 
   group('Remembered locale', () {
     late FakeVaultService vault;
 
-    setUp(() async {
-      await MagicTest.boot(configs: const []);
+    setUp(() {
+      Config.flush();
       vault = Vault.fake();
-      DateManager.reset();
-      Translator.reset();
+      Log.fake();
 
       // The test host reports en_US, so auto-detection always lands on `en`.
       Config.set('localization.supported_locales', ['tr', 'en']);
@@ -29,20 +36,13 @@ void main() {
       Config.set('localization.locale', 'en');
     });
 
-    tearDown(() {
-      Magic.flush();
-      MagicApp.reset();
-      Translator.reset();
-      DateManager.reset();
-    });
+    tearDown(MagicTest.disposeBooted);
 
     /// Boot a fresh translator the way a cold start does, against the vault
     /// the previous "run" left behind.
     Future<void> reboot() async {
       Translator.reset();
-      final provider = LocalizationServiceProvider(MagicApp.instance);
-      provider.register();
-      await provider.boot();
+      await MagicTest.bootProviders([LocalizationServiceProvider(Magic.app)]);
     }
 
     test(
@@ -165,5 +165,116 @@ void main() {
 
       expect(Lang.current.languageCode, 'en');
     });
+
+    test(
+      'reads nothing remembered from an unreadable vault with no log bound',
+      () async {
+        Log.unfake();
+        expect(Magic.bound('log'), isFalse);
+        vault.throwOnGet(MagicVaultException('keychain locked'));
+
+        expect(await Translator.instance.rememberedLocale(), isNull);
+      },
+    );
+
+    test(
+      'reads nothing remembered from a failing vault driver with no log bound',
+      () async {
+        Log.unfake();
+        expect(Magic.bound('log'), isFalse);
+        vault.throwOnGet(const FormatException('corrupt entry'));
+
+        expect(await Translator.instance.rememberedLocale(), isNull);
+      },
+    );
+
+    test('does not remember a switch a newer one superseded', () async {
+      final loader = _GatedLoader(const Locale('tr'));
+      Translator.instance.setLoader(loader);
+
+      final slow = Lang.setLocale(
+        const Locale('tr'),
+        reload: false,
+        remember: true,
+      );
+      await Lang.setLocale(const Locale('en'), reload: false, remember: true);
+
+      loader.release();
+      await slow;
+
+      expect(Lang.current.languageCode, 'en');
+      expect(await vault.get('magic_locale'), 'en');
+    });
+
+    testWidgets('reloads the app and rethrows when the remember write fails', (
+      tester,
+    ) async {
+      Translator.instance.setLoader(_GatedLoader.open());
+      MagicRouter.reset();
+      var mounts = 0;
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'App',
+          onInit: () => MagicRoute.page('/', () => const SizedBox()),
+          builder: (context, child) =>
+              _MountProbe(onMount: () => mounts++, child: child!),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(mounts, 1);
+
+      vault.throwOnPut(MagicVaultException('keychain locked'));
+
+      await expectLater(
+        Lang.setLocale(const Locale('tr'), remember: true),
+        throwsA(isA<MagicVaultException>()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(Lang.current.languageCode, 'tr');
+      expect(mounts, 2);
+    });
   });
+}
+
+/// Reports each time it is mounted, which `Magic.reload()` causes again.
+class _MountProbe extends StatefulWidget {
+  const _MountProbe({required this.onMount, required this.child});
+
+  final VoidCallback onMount;
+  final Widget child;
+
+  @override
+  State<_MountProbe> createState() => _MountProbeState();
+}
+
+class _MountProbeState extends State<_MountProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// A loader that answers every locale at once, except the one it was told to
+/// hold back until [release] is called.
+class _GatedLoader implements TranslationLoader {
+  _GatedLoader(Locale this._held);
+
+  _GatedLoader.open() : _held = null;
+
+  final Locale? _held;
+  final Completer<void> _gate = Completer<void>();
+
+  void release() => _gate.complete();
+
+  @override
+  Future<Map<String, dynamic>> load(Locale locale) async {
+    if (locale == _held) await _gate.future;
+
+    return const <String, dynamic>{};
+  }
 }

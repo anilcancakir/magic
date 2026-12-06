@@ -227,6 +227,8 @@ Gate.denies('ability', model);
 trans('key', {'param': 'value'});  // Global helper
 Lang.current;                       // Current locale
 await Lang.setLocale(Locale('tr'));
+await Lang.setLocale(Locale('tr'), remember: true); // survives a restart
+await Lang.forgetLocale();                           // back to auto-detect next boot
 Lang.supportedLocales;              // Locales the app declares
 
 // A package's own catalogue, merged under the host's (call from register())
