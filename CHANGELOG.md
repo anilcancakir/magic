@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
 ### Added
 
 - **`Lang.setLocale(locale, remember: true)` and `Lang.forgetLocale()` make a user's language choice survive a restart.** With `auto_detect_locale: true` every boot detected the device language again, so a locale the user picked in a menu was overwritten on the next launch and an app had to persist and re-apply it by hand. `remember: true` (default `false`) stores the locale in the `Vault` under the new `localization.remember_key` (default `magic_locale`), and `LocalizationServiceProvider` now applies a remembered, still-supported locale first, falling back to auto-detection or `localization.locale` only without one. A stored value outside `supported_locales` is ignored and cleared, an unreadable vault (a `MagicVaultException` or any other `Exception` a vault driver throws) is logged as a warning and treated as nothing remembered, and an app without `VaultServiceProvider` boots as before. `forgetLocale()` clears the stored value and leaves the current locale alone. Only a switch that took effect is stored: one a newer `setLocale` superseded while it loaded leaves the stored value alone, and a failed Vault write still switches the locale and reloads the app before the failure reaches the caller. The Lang skill reference also described the catalogue as `assets/lang/en/messages.json`; `JsonAssetLoader` reads the flat `assets/lang/<code>.json`, which is what it says now. (`lib/src/facades/lang.dart`, `lib/src/localization/translator.dart`, `lib/src/localization/localization_service_provider.dart`, `lib/config/localization.dart`, `doc/digging-deeper/localization.md`, `skills/magic-framework/references/secondary-systems.md`)
