@@ -10,6 +10,7 @@ Controllers extend `MagicController` (a `ChangeNotifier`) to hold reactive state
     - [The MagicStateMixin](#the-magicstatemixin)
     - [Rendering State](#rendering-state)
     - [Fetch Helpers](#fetch-helpers)
+        - [Load Failure Message](#load-failure-message)
 - [Validation Handling](#validation-handling)
 - [Running Writes, Timers, and Broadcasts](#running-writes-timers-and-broadcasts)
 - [Controller Lifecycle](#controller-lifecycle)
