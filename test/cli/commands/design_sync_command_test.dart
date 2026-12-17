@@ -821,8 +821,9 @@ void main() {
       await expectFormatClean();
     });
 
-    test('leaves out a value too large for a double', () async {
+    test('leaves out a length too large for a safe integer', () async {
       final huge = '1${'0' * 400}';
+      const big = '600000000000000000';
       final generated = await run(
         '---\n'
         'name: Huge\n'
@@ -832,6 +833,13 @@ void main() {
         '  probe:\n'
         '    fontFamily: Inter\n'
         '    fontSize: ${huge}rem\n'
+        '  probe-px:\n'
+        '    fontFamily: Inter\n'
+        '    fontSize: ${huge}px\n'
+        '  probe-big:\n'
+        '    fontFamily: Inter\n'
+        '    fontSize: ${big}rem\n'
+        '    letterSpacing: ${huge}em\n'
         'rounded:\n'
         '  sm: 4px\n'
         '  huge: ${huge}px\n'
@@ -839,9 +847,34 @@ void main() {
       );
 
       expect(generated, isNot(contains('Infinity')));
+      expect(generated, isNot(contains('9223372036854775807')));
+      expect(generated, isNot(contains('text-[$huge')));
+      expect(generated, isNot(contains('tracking-[$huge')));
       expect(generated, contains("  'sm': 4.0,\n"));
-      expect(generated, contains('// rounded huge: "${huge}px" not finite'));
+      expect(generated, contains('// rounded huge: "${huge}px" out of range'));
       expect(generated, contains('// type-probe: fontSize "${huge}rem"'));
+      expect(generated, contains('// type-probe-px: fontSize "${huge}px"'));
+      expect(generated, contains('// type-probe-big: fontSize "${big}rem"'));
+      expect(
+        generated,
+        contains('// type-probe-big: letterSpacing "${huge}em"'),
+      );
+      await expectFormatClean();
+    });
+
+    test('names a radius out of range when it is the only one', () async {
+      final huge = '1${'0' * 400}';
+      final generated = await run(
+        '---\n'
+        'name: Huge\n'
+        'colors:\n'
+        '  primary: "#112233"\n'
+        'rounded:\n'
+        '  huge: ${huge}px\n'
+        '---\n',
+      );
+
+      expect(generated, contains('// rounded huge: "${huge}px" out of range'));
       await expectFormatClean();
     });
 

@@ -120,6 +120,20 @@ class DesignSyncCommand extends DowelCommand {
   /// A `tracking-[...]` value: wind reads `px` and `em`, signed.
   static final RegExp _trackingPattern = RegExp(r'^-?\d*\.?\d+(px|em)$');
 
+  /// The largest magnitude a length is written with: beyond it a double no
+  /// longer holds every integer, wind may read the value as `Infinity`, and
+  /// `truncate()` clamps or throws.
+  static const double _maxLength = 9007199254740991;
+
+  /// Whether [value] is a length design:sync can write as given.
+  static bool _inRange(double value) =>
+      value.isFinite && value.abs() <= _maxLength;
+
+  /// Whether the number leading [value] (`-0.02em`, `24px`) is [_inRange].
+  static bool _numberInRange(String value) => _inRange(
+    double.parse(RegExp(r'^-?\d*\.?\d+').firstMatch(value)!.group(0)!),
+  );
+
   /// A `rounded` value, in logical pixels.
   static final RegExp _radiusPattern = RegExp(r'^(\d*\.?\d+)px$');
 
@@ -255,8 +269,8 @@ class DesignSyncCommand extends DowelCommand {
   }
 
   /// Writes `designBorderRadius`; nothing when no `rounded` value is in `px`.
-  /// A value too large for a double is left out and named in a comment, since
-  /// `Infinity` is no Dart literal.
+  /// A value out of [_inRange] is left out and named in a comment; a block
+  /// with only such values emits a map holding just the comments.
   void _writeBorderRadius(StringBuffer buf, Map<String, String> rounded) {
     final radii = <String, double>{};
     final notes = <String>[];
@@ -265,16 +279,16 @@ class DesignSyncCommand extends DowelCommand {
       if (match == null) continue;
 
       final radius = double.parse(match.group(1)!);
-      if (radius.isFinite) {
+      if (_inRange(radius)) {
         radii[entry.key] = radius;
       } else {
         notes.add(
           '  // rounded ${_showLineBreaks(entry.key)}: '
-          '"${entry.value.trim()}" not finite',
+          '"${entry.value.trim()}" out of range',
         );
       }
     }
-    if (radii.isEmpty) return;
+    if (radii.isEmpty && notes.isEmpty) return;
 
     buf
       ..writeln()
@@ -444,7 +458,9 @@ class DesignSyncCommand extends DowelCommand {
     express('fontWeight', (v) => _weightClasses[int.tryParse(v)]);
     express(
       'letterSpacing',
-      (v) => _trackingPattern.hasMatch(v) ? 'tracking-[$v]' : null,
+      (v) => _trackingPattern.hasMatch(v) && _numberInRange(v)
+          ? 'tracking-[$v]'
+          : null,
     );
 
     final family = style['fontFamily']?.trim();
@@ -475,15 +491,17 @@ class DesignSyncCommand extends DowelCommand {
   }
 
   /// The `<prefix>-[<px>]` utility for a `px` or `rem` [value] (`1.5rem` is
-  /// `24px`), or null for any other unit and for a `rem` value too large for a
-  /// double.
+  /// `24px`), or null for any other unit and for a length out of
+  /// [_inRange].
   String? _lengthClass(String prefix, String value) {
     final match = _lengthPattern.firstMatch(value);
     if (match == null) return null;
-    if (match.group(2) == 'px') return '$prefix-[$value]';
+    if (match.group(2) == 'px') {
+      return _numberInRange(value) ? '$prefix-[$value]' : null;
+    }
 
     final pixels = double.parse(match.group(1)!) * _pixelsPerRem;
-    if (!pixels.isFinite) return null;
+    if (!_inRange(pixels)) return null;
 
     final text = pixels == pixels.truncateToDouble()
         ? pixels.truncate().toString()
