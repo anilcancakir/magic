@@ -520,6 +520,16 @@ dart run magic:dowel design:sync --input=DESIGN.md --output=lib/config/wind_them
 
 **Output:** a Dart source file exposing a `Map<String, String> designAliases` and a `Map<String, MaterialColor> designColors`. The aliases map carries the property-prefixed semantic keys (`bg-surface`, `text-fg`, `border-color-border`, ...) with arbitrary-hex light + `dark:` pairs (`'bg-surface': 'bg-[#f9f9ff] dark:bg-[#0f1419]'`), drop-in for `WindThemeData(aliases: designAliases)`. The brand `primary` `MaterialColor` carries a generated 50-900 ramp (seeded from the DESIGN.md `primary` light hex) for `WindThemeData.toThemeData()` Material interop.
 
+A DESIGN.md that carries a `rounded:` or `typography:` block also gets three more declarations; a block that is absent emits nothing, so a colour-only DESIGN.md generates the same file it always did:
+
+| Declaration | From | Shape |
+|:------------|:-----|:------|
+| `Map<String, double> designBorderRadius` | `rounded:` | `px` values only, keyed like `WindThemeData.borderRadius` (`sm`, `DEFAULT`, `2xl`, `full`): `sm: 4px` is `'sm': 4.0`; a value above 2^53 - 1 px is left out with a comment, as is a size or line height that large, or a letter spacing above 2^53 - 1 in its own unit. Drop-in for `WindThemeData(borderRadius: ...)`. |
+| `Map<String, String> designFontFamilies` | `fontFamily` of each `typography:` style | One family is `'sans'`. With several, the family of the `body-*` styles (else of the first style) is `'sans'` and each other one is keyed by its lowercase, hyphenated name (`'playfair-display'`). Drop-in for `WindThemeData(fontFamilies: ...)`. |
+| `Map<String, String> designTypographyAliases` | each `typography:` style | One alias per style, keyed `type-<style>`, valued with utilities wind's parser reads: `'type-headline-md': 'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]'`. Merge into `WindThemeData(aliases: ...)`. |
+
+In an alias, size and line height are `px` (kept as written) or `rem` (converted at 16px per rem, because wind reads a bare number as pixels: `1.5rem` is `leading-[24px]`), the weight is one of 100 to 900 (named: `font-semibold`), and letter spacing keeps its `px` or `em` unit. `fontFeature: tnum` becomes `tabular-nums`, which wind accepts as an inert token. A family other than `sans` adds `font-<key>`, which wind reads with letters only, so a hyphenated key such as `playfair-display` gets no class, and neither does a key that is a weight name (`black`, `bold`, `light`), which wind reads as a weight before a family. A value wind cannot express (a unitless line height, an `em` size, a weight such as 450, another font feature) is left out of the alias and named in a `// type-<style>: <property> "<value>" not expressible in wind` comment beside it. A family whose key would be `sans`, empty (a name with no Latin letters) or already taken by another family is left out of `designFontFamilies` and named in a `// font family "<name>": no free key` comment, because a duplicate key would not compile in a `const` map. `spacing:` and `components:` emit nothing: named spacing tokens have no `WindThemeData` field.
+
 The command is idempotent (byte-identical output on re-run for an unchanged DESIGN.md) and writes atomically via `.tmp` + rename. Do not hand-edit the generated file; re-run `design:sync` instead.
 
 #### Options
