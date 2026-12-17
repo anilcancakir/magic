@@ -125,6 +125,13 @@ class DesignSyncCommand extends DowelCommand {
   /// The only family keys wind's `font-<key>` utility can address.
   static final RegExp _classFamilyKey = RegExp(r'^[a-z]+$');
 
+  /// The weight names behind `_weightClasses` (`font-black` is `black`): wind
+  /// reads `font-<name>` as a weight before it reads it as a family.
+  static final Set<String> _weightNames = <String>{
+    for (final utility in _weightClasses.values)
+      utility.substring('font-'.length),
+  };
+
   @override
   String get signature =>
       'design:sync '
@@ -341,7 +348,9 @@ class DesignSyncCommand extends DowelCommand {
     for (final entry in familyKeys.entries) {
       final key = entry.value;
       if (key == null) {
-        buf.writeln('  // font family "${entry.key}": no free key');
+        buf.writeln(
+          '  // font family "${_showLineBreaks(entry.key)}": no free key',
+        );
         continue;
       }
       buf.writeln(_stringEntry(_escape(key), _escape(entry.key)));
@@ -359,7 +368,10 @@ class DesignSyncCommand extends DowelCommand {
     for (final entry in typography.entries) {
       final (:classes, :notes) = _typographyClasses(entry.value, familyKeys);
       for (final note in notes) {
-        body.writeln('  // type-${entry.key}: $note');
+        body.writeln(
+          '  // type-${_showLineBreaks(entry.key)}: '
+          '${_showLineBreaks(note)}',
+        );
       }
       if (classes.isEmpty) continue;
       body.writeln(
@@ -426,7 +438,12 @@ class DesignSyncCommand extends DowelCommand {
       if (familyKey == null) {
         notes.add('no font class for "$family": it has no free family key.');
       } else if (familyKey != 'sans') {
-        if (_classFamilyKey.hasMatch(familyKey)) {
+        if (_weightNames.contains(familyKey)) {
+          notes.add(
+            'no font class for "$family": wind reads font-$familyKey as a '
+            'weight.',
+          );
+        } else if (_classFamilyKey.hasMatch(familyKey)) {
           classes.add('font-$familyKey');
         } else {
           notes.add(
@@ -467,10 +484,17 @@ class DesignSyncCommand extends DowelCommand {
   }
 
   /// Escapes [value] for a single-quoted Dart string literal.
-  String _escape(String value) => value
-      .replaceAll(r'\', r'\\')
-      .replaceAll("'", r"\'")
-      .replaceAll(r'$', r'\$');
+  String _escape(String value) => _showLineBreaks(
+    value
+        .replaceAll(r'\', r'\\')
+        .replaceAll("'", r"\'")
+        .replaceAll(r'$', r'\$'),
+  );
+
+  /// Writes each CR and LF of [text] as `\r` and `\n`, so the value stays on
+  /// the one line of a string literal or a `//` comment that carries it.
+  String _showLineBreaks(String text) =>
+      text.replaceAll('\r', r'\r').replaceAll('\n', r'\n');
 
   /// Renders a [MaterialColor] literal with a 50-900 ramp generated from the
   /// seed [hex], mirroring the ramp shape used by the starter install command.

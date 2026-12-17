@@ -771,5 +771,81 @@ void main() {
         ),
       );
     });
+
+    Future<void> expectFormatClean() async {
+      final result = await Process.run('dart', <String>[
+        'format',
+        '--output=none',
+        '--set-exit-if-changed',
+        outputPath,
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    }
+
+    test('escapes a line break inside a generated string literal', () async {
+      final generated = await run(
+        _designWithFamilies(<String>[r'Lora\nSerif']),
+      );
+
+      expect(generated, contains("  'lora-serif': 'Lora\\nSerif',\n"));
+      await expectFormatClean();
+    });
+
+    test('keeps a line break in a note inside its comment', () async {
+      final generated = await run(
+        '---\n'
+        'name: Breaks\n'
+        'colors:\n'
+        '  primary: "#112233"\n'
+        'typography:\n'
+        '  probe:\n'
+        '    fontFamily: Inter\n'
+        '    fontSize: 15px\n'
+        r'    fontFeature: "ss01\ncv01"'
+        '\n'
+        '---\n',
+      );
+
+      expect(
+        generated,
+        contains(
+          '  // type-probe: fontFeature "ss01\\ncv01" not expressible in wind\n',
+        ),
+      );
+      await expectFormatClean();
+    });
+
+    test(
+      'keeps a line break in an omitted family inside its comment',
+      () async {
+        final generated = await run(_designWithFamilies(<String>[r'Sans\n!']));
+
+        expect(
+          generated,
+          contains('  // font family "Sans\\n!": no free key\n'),
+        );
+        expect(
+          generated,
+          contains('  // type-extra-0: no font class for "Sans\\n!"'),
+        );
+        await expectFormatClean();
+      },
+    );
+
+    test('names a family whose key wind reads as a font weight', () async {
+      final generated = await run(_designWithFamilies(<String>['Black']));
+
+      expect(generated, contains("  'black': 'Black',\n"));
+      expect(generated, contains("  'type-extra-0': 'text-[20px]',\n"));
+      expect(generated, isNot(contains('text-[20px] font-black')));
+      expect(
+        generated,
+        contains(
+          '  // type-extra-0: no font class for "Black": wind reads '
+          'font-black as a weight.\n',
+        ),
+      );
+    });
   });
 }
