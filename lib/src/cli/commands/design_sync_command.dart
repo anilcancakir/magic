@@ -48,7 +48,8 @@ import '../helpers/design_md_parser.dart';
 ///
 /// The generated file is written atomically (`.tmp` + rename) and is a pure
 /// function of the DESIGN.md, so re-running on an unchanged input is
-/// byte-identical (idempotent).
+/// byte-identical (idempotent). It is emitted in the shape `dart format`
+/// produces, so a consumer's format check leaves it unchanged.
 class DesignSyncCommand extends DowelCommand {
   /// Creates a [DesignSyncCommand].
   ///
@@ -206,7 +207,7 @@ class DesignSyncCommand extends DowelCommand {
 
       final light = '${mapping.prefix}-[${color.light}]';
       final dark = 'dark:${mapping.prefix}-[${color.dark}]';
-      buf.writeln("  '${mapping.aliasKey}': '$light $dark',");
+      buf.writeln(_stringEntry(mapping.aliasKey, '$light $dark'));
     }
     buf
       ..writeln('};')
@@ -217,11 +218,13 @@ class DesignSyncCommand extends DowelCommand {
         '/// Seeded from the DESIGN.md `primary` light hex; consumed by',
       )
       ..writeln('/// `WindThemeData.toThemeData()` Material interop.')
-      ..writeln('final Map<String, MaterialColor> designColors =');
+      ..writeln(
+        'final Map<String, MaterialColor> designColors = '
+        '<String, MaterialColor>{',
+      );
 
     final primary = spec.colors['primary']!.light;
     buf
-      ..writeln('    <String, MaterialColor>{')
       ..writeln("  'primary': ${_renderMaterialColor(primary)},")
       ..writeln('};');
 
@@ -319,7 +322,7 @@ class DesignSyncCommand extends DowelCommand {
         'const Map<String, String> designFontFamilies = <String, String>{',
       );
     for (final entry in familyKeys.entries) {
-      buf.writeln("  '${_escape(entry.value)}': '${_escape(entry.key)}',");
+      buf.writeln(_stringEntry(_escape(entry.value), _escape(entry.key)));
     }
     buf.writeln('};');
   }
@@ -338,7 +341,7 @@ class DesignSyncCommand extends DowelCommand {
       }
       if (classes.isEmpty) continue;
       body.writeln(
-        "  '${_escape('type-${entry.key}')}': '${classes.join(' ')}',",
+        _stringEntry(_escape('type-${entry.key}'), classes.join(' ')),
       );
     }
     if (body.isEmpty) return;
@@ -414,6 +417,15 @@ class DesignSyncCommand extends DowelCommand {
     return (classes: classes, notes: notes);
   }
 
+  /// One `'key': 'value',` map entry, wrapped after the colon when it would
+  /// pass 80 columns: the shape `dart format` leaves unchanged.
+  String _stringEntry(String key, String value) {
+    final line = "  '$key': '$value',";
+    if (line.length <= 80) return line;
+
+    return "  '$key':\n      '$value',";
+  }
+
   /// Escapes [value] for a single-quoted Dart string literal.
   String _escape(String value) => value
       .replaceAll(r'\', r'\\')
@@ -443,19 +455,18 @@ class DesignSyncCommand extends DowelCommand {
     };
 
     final buf = StringBuffer()
-      ..writeln('MaterialColor(')
       ..writeln(
-        '    0x${seed.toRadixString(16).toUpperCase().padLeft(8, '0')},',
-      )
-      ..writeln('    <int, Color>{');
+        'MaterialColor(0x${seed.toRadixString(16).toUpperCase().padLeft(8, '0')}, '
+        '<int, Color>{',
+      );
     for (final entry in ramp.entries) {
       final shade = _applyTint(rgb, entry.value);
       final argb = 0xFF000000 | (shade[0] << 16) | (shade[1] << 8) | shade[2];
       buf.writeln(
-        '      ${entry.key}: Color(0x${argb.toRadixString(16).toUpperCase().padLeft(8, '0')}),',
+        '    ${entry.key}: Color(0x${argb.toRadixString(16).toUpperCase().padLeft(8, '0')}),',
       );
     }
-    buf.write('    })');
+    buf.write('  })');
     return buf.toString();
   }
 

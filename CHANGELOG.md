@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **`design:sync` emits radii, font families and typography, not only colours.** An app whose DESIGN.md is the single source of truth had to hand-copy its corner radii and fonts into the Wind theme and let them drift. The generated file now also carries `designBorderRadius` (`Map<String, double>` from `rounded:`, `px` values, keyed like `WindThemeData.borderRadius`: `'DEFAULT': 8.0`), `designFontFamilies` (`Map<String, String>` from `typography:`: one family is `'sans'`; with several, the `body-*` family is `'sans'` and each other one takes a lowercase, hyphenated key) and `designTypographyAliases` (`Map<String, String>`, one `type-<style>` alias per style such as `'type-headline-md': 'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]'`, built only from utilities wind's parser reads; a font feature or a hyphenated family key it cannot express is skipped with a comment). A DESIGN.md without one of the blocks emits nothing for it, so an existing colour-only file generates exactly what it did. `spacing:` stays out: wind's spacing is a numeric scale and named tokens have no `WindThemeData` field. (`lib/src/cli/commands/design_sync_command.dart`, `doc/packages/magic-cli.md`, `skills/magic-framework/SKILL.md`, `skills/magic-framework/references/cli-commands.md`)
 
+### Fixed
+
+- **The file `design:sync` writes is now `dart format` stable.** `designColors` was emitted as `final Map<String, MaterialColor> designColors =` with the map and the `MaterialColor` arguments on lines of their own, and a map entry longer than 80 columns stayed on one line, so a consumer whose CI runs `dart format --set-exit-if-changed` had to format the generated file by hand after every sync. The command now emits the shape the formatter produces (`designColors = <String, MaterialColor>{`, `MaterialColor(0x..., <int, Color>{`, a long entry wrapped after its colon), so a format check leaves it unchanged. Only the layout changes: every value is the same. (`lib/src/cli/commands/design_sync_command.dart`)
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

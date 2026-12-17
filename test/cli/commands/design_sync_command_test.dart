@@ -390,18 +390,21 @@ void main() {
       expect(File('$outputPath.tmp').existsSync(), isFalse);
     });
 
-    test('a colour-only DESIGN.md generates the file it always did', () async {
-      final generated = await run();
+    test(
+      'a colour-only DESIGN.md generates only the colour declarations',
+      () async {
+        final generated = await run();
 
-      expect(
-        generated,
-        File('test/fixtures/design_sync/colour_only_theme.txt')
-            .readAsStringSync(),
-      );
-      expect(generated, isNot(contains('designBorderRadius')));
-      expect(generated, isNot(contains('designFontFamilies')));
-      expect(generated, isNot(contains('designTypographyAliases')));
-    });
+        expect(
+          generated,
+          File('test/fixtures/design_sync/colour_only_theme.txt')
+              .readAsStringSync(),
+        );
+        expect(generated, isNot(contains('designBorderRadius')));
+        expect(generated, isNot(contains('designFontFamilies')));
+        expect(generated, isNot(contains('designTypographyAliases')));
+      },
+    );
   });
 
   group('DesignSyncCommand.handle() token families', () {
@@ -468,8 +471,8 @@ void main() {
       expect(
         generated,
         contains(
-          "  'type-headline-md': "
-          "'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]',\n",
+          "  'type-headline-md':\n"
+          "      'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]',\n",
         ),
       );
       expect(
@@ -515,6 +518,52 @@ void main() {
         expect(generated, contains('0xFF0B0B0D'));
       },
     );
+
+    test('wraps a map entry past 80 columns after its colon', () async {
+      final generated = await run(_watchoolsDesign);
+
+      expect(
+        generated,
+        contains(
+          "  'type-headline-lg':\n"
+          "      'text-[32px] leading-[40px] font-bold tracking-[-0.025em]',\n",
+        ),
+      );
+    });
+
+    test('emits designColors in the shape dart format keeps', () async {
+      final generated = await run(_watchoolsDesign);
+
+      expect(
+        generated,
+        contains(
+          'final Map<String, MaterialColor> designColors = '
+          '<String, MaterialColor>{\n'
+          "  'primary': MaterialColor(0xFF0B0B0D, <int, Color>{\n"
+          '    50: Color(0xFFEBEBEC),\n',
+        ),
+      );
+      expect(generated, contains('    900: Color(0xFF060607),\n  }),\n};\n'));
+    });
+
+    for (final (name, design) in <(String, String)>[
+      ('a colour-only DESIGN.md', _design),
+      ('the Watchools DESIGN.md', _watchoolsDesign),
+      ('a multi-family DESIGN.md', _multiFamilyDesign),
+    ]) {
+      test('dart format leaves the output of $name unchanged', () async {
+        await run(design);
+
+        final result = await Process.run('dart', <String>[
+          'format',
+          '--output=none',
+          '--set-exit-if-changed',
+          outputPath,
+        ]);
+
+        expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      });
+    }
 
     test('is idempotent with every token family', () async {
       final first = await run(_watchoolsDesign);
