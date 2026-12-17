@@ -31,16 +31,21 @@ import '../helpers/design_md_parser.dart';
 ///   `fontFamily` values of `typography:`. A single family takes the `sans`
 ///   key. With several, the family of the `body-*` styles (else of the first
 ///   style) takes `sans` and every other one is keyed by its lowercase,
-///   hyphenated name (`Playfair Display` is `playfair-display`).
+///   hyphenated name (`Playfair Display` is `playfair-display`). A family
+///   whose key would be `sans`, empty or already taken is left out and named
+///   in a comment, since a duplicate key would not compile in a `const` map.
 /// - `designTypographyAliases` (`Map<String, String>`), one alias per style
 ///   keyed `type-<style>`. The value uses only utilities wind's parser reads:
-///   `text-[26px]`, `leading-[32px]` (`px` or `rem` values; a unitless line
-///   height is skipped), a named weight (`font-semibold`, 100 to 900 only),
-///   `tracking-[-0.02em]` (wind reads the em unit, so it is kept as written),
-///   `tabular-nums` for `fontFeature: tnum` and `font-<key>` for a family that
-///   is not `sans`. Wind reads `font-<key>` with letters only, so a hyphenated
-///   or numbered key gets no class. What cannot be expressed is left out and
-///   named in a comment beside the alias (a font feature, a family class).
+///   `text-[26px]` and `leading-[32px]` (wind reads a bare number as logical
+///   pixels, so a `rem` value is converted at 16px per rem and any other unit,
+///   a unitless line height included, is not expressible), a named weight
+///   (`font-semibold`, 100 to 900 only), `tracking-[-0.02em]` (wind reads the
+///   em unit, so it is kept as written), `tabular-nums` for
+///   `fontFeature: tnum` and `font-<key>` for a family that is not `sans`.
+///   Wind reads `font-<key>` with letters only, so a hyphenated or numbered
+///   key gets no class. Every value that cannot be expressed is left out and
+///   named in a comment beside the alias, as
+///   `// type-<style>: <property> "<value>" not expressible in wind`.
 ///
 /// The emission keys are property-prefixed (`bg-surface`, `text-fg`,
 /// `border-color-border`) and NOT bare role names: wind's alias expander only
@@ -104,8 +109,12 @@ class DesignSyncCommand extends DowelCommand {
     'tnum': 'tabular-nums',
   };
 
-  /// A `text-[...]` / `leading-[...]` value: wind reads `px` and `rem`.
-  static final RegExp _lengthPattern = RegExp(r'^\d*\.?\d+(px|rem)$');
+  /// A `text-[...]` / `leading-[...]` source value in `px` or `rem`.
+  static final RegExp _lengthPattern = RegExp(r'^(\d*\.?\d+)(px|rem)$');
+
+  /// Logical pixels per `rem`: wind strips the unit and reads the number as
+  /// pixels, so a `rem` value has to be converted before it is emitted.
+  static const double _pixelsPerRem = 16;
 
   /// A `tracking-[...]` value: wind reads `px` and `em`, signed.
   static final RegExp _trackingPattern = RegExp(r'^-?\d*\.?\d+(px|em)$');
@@ -271,8 +280,10 @@ class DesignSyncCommand extends DowelCommand {
   ///
   /// A single family is `sans`. With several, the family of the first `body-*`
   /// style (else the first style's) is `sans` and the others take a lowercase,
-  /// hyphenated slug of their name.
-  Map<String, String> _resolveFamilyKeys(
+  /// hyphenated slug of their name. A family whose slug is `sans`, empty or
+  /// already taken maps to null: it gets no key, because a duplicate key is a
+  /// compile error in a `const` map.
+  Map<String, String?> _resolveFamilyKeys(
     Map<String, Map<String, String>> typography,
   ) {
     final families = <String>{
@@ -280,7 +291,7 @@ class DesignSyncCommand extends DowelCommand {
         if (style['fontFamily']?.trim().isNotEmpty ?? false)
           style['fontFamily']!.trim(),
     }.toList();
-    if (families.isEmpty) return const <String, String>{};
+    if (families.isEmpty) return const <String, String?>{};
 
     final bodyStyle = typography.entries
         .where(
@@ -291,11 +302,16 @@ class DesignSyncCommand extends DowelCommand {
         .firstOrNull;
     final sans = bodyStyle?.value['fontFamily']!.trim() ?? families.first;
 
-    return <String, String>{
-      sans: 'sans',
-      for (final family in families)
-        if (family != sans) family: _slug(family),
-    };
+    final keys = <String, String?>{sans: 'sans'};
+    final taken = <String>{'sans'};
+    for (final family in families) {
+      if (family == sans) continue;
+
+      final slug = _slug(family);
+      keys[family] = slug.isEmpty || !taken.add(slug) ? null : slug;
+    }
+
+    return keys;
   }
 
   /// Lowercases [family] and hyphenates every run of non-alphanumerics.
@@ -305,7 +321,7 @@ class DesignSyncCommand extends DowelCommand {
       .replaceAll(RegExp(r'^-+|-+$'), '');
 
   /// Writes `designFontFamilies`; nothing when [familyKeys] is empty.
-  void _writeFontFamilies(StringBuffer buf, Map<String, String> familyKeys) {
+  void _writeFontFamilies(StringBuffer buf, Map<String, String?> familyKeys) {
     if (familyKeys.isEmpty) return;
 
     buf
@@ -316,13 +332,19 @@ class DesignSyncCommand extends DowelCommand {
         '/// The body family (the `body-*` styles, else the first style)',
       )
       ..writeln('/// takes the `sans` key; every other family is keyed by its')
-      ..writeln('/// lowercase, hyphenated name. Drop-in for')
+      ..writeln('/// lowercase, hyphenated name; a family with no free key is')
+      ..writeln('/// named in a comment. Drop-in for')
       ..writeln('/// `WindThemeData(fontFamilies: designFontFamilies)`.')
       ..writeln(
         'const Map<String, String> designFontFamilies = <String, String>{',
       );
     for (final entry in familyKeys.entries) {
-      buf.writeln(_stringEntry(_escape(entry.value), _escape(entry.key)));
+      final key = entry.value;
+      if (key == null) {
+        buf.writeln('  // font family "${entry.key}": no free key');
+        continue;
+      }
+      buf.writeln(_stringEntry(_escape(key), _escape(entry.key)));
     }
     buf.writeln('};');
   }
@@ -331,7 +353,7 @@ class DesignSyncCommand extends DowelCommand {
   void _writeTypographyAliases(
     StringBuffer buf,
     Map<String, Map<String, String>> typography,
-    Map<String, String> familyKeys,
+    Map<String, String?> familyKeys,
   ) {
     final body = StringBuffer();
     for (final entry in typography.entries) {
@@ -371,50 +393,68 @@ class DesignSyncCommand extends DowelCommand {
   /// wind cannot express (left out of the classes).
   ({List<String> classes, List<String> notes}) _typographyClasses(
     Map<String, String> style,
-    Map<String, String> familyKeys,
+    Map<String, String?> familyKeys,
   ) {
     final classes = <String>[];
     final notes = <String>[];
 
-    final size = style['fontSize']?.trim();
-    if (size != null && _lengthPattern.hasMatch(size)) {
-      classes.add('text-[$size]');
+    // Adds the utility [toClass] derives from the style's [property], or a
+    // note when the property is present and [toClass] has none for it.
+    void express(String property, String? Function(String value) toClass) {
+      final value = style[property]?.trim();
+      if (value == null) return;
+
+      final utility = toClass(value);
+      if (utility == null) {
+        notes.add('$property "$value" not expressible in wind');
+      } else {
+        classes.add(utility);
+      }
     }
-    final leading = style['lineHeight']?.trim();
-    if (leading != null && _lengthPattern.hasMatch(leading)) {
-      classes.add('leading-[$leading]');
-    }
-    final weight = _weightClasses[int.tryParse(style['fontWeight'] ?? '')];
-    if (weight != null) classes.add(weight);
-    final tracking = style['letterSpacing']?.trim();
-    if (tracking != null && _trackingPattern.hasMatch(tracking)) {
-      classes.add('tracking-[$tracking]');
-    }
+
+    express('fontSize', (v) => _lengthClass('text', v));
+    express('lineHeight', (v) => _lengthClass('leading', v));
+    express('fontWeight', (v) => _weightClasses[int.tryParse(v)]);
+    express(
+      'letterSpacing',
+      (v) => _trackingPattern.hasMatch(v) ? 'tracking-[$v]' : null,
+    );
 
     final family = style['fontFamily']?.trim();
-    final familyKey = family == null ? null : familyKeys[family];
-    if (familyKey != null && familyKey != 'sans') {
-      if (_classFamilyKey.hasMatch(familyKey)) {
-        classes.add('font-$familyKey');
-      } else {
-        notes.add(
-          'no font class for "$family": wind reads font-<key> with letters '
-          'only.',
-        );
+    if (family != null && family.isNotEmpty) {
+      final familyKey = familyKeys[family];
+      if (familyKey == null) {
+        notes.add('no font class for "$family": it has no free family key.');
+      } else if (familyKey != 'sans') {
+        if (_classFamilyKey.hasMatch(familyKey)) {
+          classes.add('font-$familyKey');
+        } else {
+          notes.add(
+            'no font class for "$family": wind reads font-<key> with letters '
+            'only.',
+          );
+        }
       }
     }
 
-    final feature = style['fontFeature']?.trim();
-    if (feature != null) {
-      final featureClass = _featureClasses[feature];
-      if (featureClass != null) {
-        classes.add(featureClass);
-      } else {
-        notes.add('fontFeature "$feature" has no wind class; skipped.');
-      }
-    }
+    express('fontFeature', (v) => _featureClasses[v]);
 
     return (classes: classes, notes: notes);
+  }
+
+  /// The `<prefix>-[<px>]` utility for a `px` or `rem` [value] (`1.5rem` is
+  /// `24px`), or null for any other unit.
+  String? _lengthClass(String prefix, String value) {
+    final match = _lengthPattern.firstMatch(value);
+    if (match == null) return null;
+    if (match.group(2) == 'px') return '$prefix-[$value]';
+
+    final pixels = double.parse(match.group(1)!) * _pixelsPerRem;
+    final text = pixels == pixels.truncateToDouble()
+        ? pixels.truncate().toString()
+        : pixels.toString();
+
+    return '$prefix-[${text}px]';
   }
 
   /// One `'key': 'value',` map entry, wrapped after the colon when it would

@@ -249,6 +249,48 @@ typography:
 ---
 ''';
 
+/// A DESIGN.md whose typography is the `Inter` body style plus one style per
+/// entry of [families], each in its own family.
+String _designWithFamilies(List<String> families) {
+  final buf = StringBuffer()
+    ..writeln('---')
+    ..writeln('name: Families')
+    ..writeln('colors:')
+    ..writeln('  primary: "#112233"')
+    ..writeln('typography:')
+    ..writeln('  body-md:')
+    ..writeln('    fontFamily: Inter')
+    ..writeln('    fontSize: 15px');
+  for (var i = 0; i < families.length; i++) {
+    buf
+      ..writeln('  extra-$i:')
+      ..writeln('    fontFamily: "${families[i]}"')
+      ..writeln('    fontSize: 20px');
+  }
+  buf.writeln('---');
+  return buf.toString();
+}
+
+/// A DESIGN.md whose styles carry values wind cannot read.
+String _designWithLengths({
+  String fontSize = '15px',
+  String lineHeight = '24px',
+  String fontWeight = '400',
+  String letterSpacing = '0.01em',
+}) =>
+    '---\n'
+    'name: Lengths\n'
+    'colors:\n'
+    '  primary: "#112233"\n'
+    'typography:\n'
+    '  probe:\n'
+    '    fontFamily: Inter\n'
+    '    fontSize: $fontSize\n'
+    '    lineHeight: $lineHeight\n'
+    '    fontWeight: $fontWeight\n'
+    '    letterSpacing: $letterSpacing\n'
+    '---\n';
+
 DowelContext _ctx(List<String> args) {
   final parser = ArgParser()
     ..addOption('input')
@@ -550,6 +592,10 @@ void main() {
       ('a colour-only DESIGN.md', _design),
       ('the Watchools DESIGN.md', _watchoolsDesign),
       ('a multi-family DESIGN.md', _multiFamilyDesign),
+      (
+        'a DESIGN.md with colliding families',
+        _designWithFamilies(<String>['Sans', '日本語', 'Foo Bar', 'foo-bar']),
+      ),
     ]) {
       test('dart format leaves the output of $name unchanged', () async {
         await run(design);
@@ -564,6 +610,108 @@ void main() {
         expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
       });
     }
+
+    test('converts a rem font size and line height to px', () async {
+      final generated = await run(
+        _designWithLengths(fontSize: '1rem', lineHeight: '1.5rem'),
+      );
+
+      expect(
+        generated,
+        contains("'type-probe': 'text-[16px] leading-[24px] font-normal"),
+      );
+    });
+
+    test('converts a fractional rem to a fractional px', () async {
+      final generated = await run(
+        _designWithLengths(fontSize: '0.875rem', lineHeight: '1.1rem'),
+      );
+
+      expect(generated, contains('text-[14px] leading-[17.6px]'));
+    });
+
+    test('keeps a px size as written', () async {
+      final generated = await run(
+        _designWithLengths(fontSize: '13.5px', lineHeight: '18px'),
+      );
+
+      expect(generated, contains('text-[13.5px] leading-[18px]'));
+    });
+
+    test('names each typography value wind cannot read', () async {
+      final generated = await run(
+        _designWithLengths(
+          fontSize: '1.2em',
+          lineHeight: '1.5',
+          fontWeight: '450',
+          letterSpacing: '0.1rem',
+        ),
+      );
+
+      expect(
+        generated,
+        contains('  // type-probe: fontSize "1.2em" not expressible in wind\n'),
+      );
+      expect(
+        generated,
+        contains('  // type-probe: lineHeight "1.5" not expressible in wind\n'),
+      );
+      expect(
+        generated,
+        contains('  // type-probe: fontWeight "450" not expressible in wind\n'),
+      );
+      expect(
+        generated,
+        contains(
+          '  // type-probe: letterSpacing "0.1rem" not expressible in wind\n',
+        ),
+      );
+      expect(generated, isNot(contains("'type-probe'")));
+    });
+
+    test('leaves a family key out when it would be sans', () async {
+      final generated = await run(_designWithFamilies(<String>['Sans']));
+
+      expect(
+        generated,
+        contains(
+          "  'sans': 'Inter',\n"
+          '  // font family "Sans": no free key\n'
+          '};\n',
+        ),
+      );
+      expect(generated, isNot(contains("'sans': 'Sans'")));
+      expect(
+        generated,
+        contains('  // type-extra-0: no font class for "Sans"'),
+      );
+    });
+
+    test('leaves a family key out when its slug is empty', () async {
+      final generated = await run(_designWithFamilies(<String>['Noto 日本語']));
+      final empty = await run(_designWithFamilies(<String>['日本語']));
+
+      expect(generated, contains("'noto': 'Noto 日本語'"));
+      expect(empty, contains('  // font family "日本語": no free key\n'));
+      expect(empty, isNot(contains("'': ")));
+    });
+
+    test('leaves a family key out when another family took its slug', () async {
+      final generated = await run(
+        _designWithFamilies(<String>['Foo Bar', 'foo-bar', 'FOO BAR']),
+      );
+
+      expect(
+        generated,
+        contains(
+          "  'sans': 'Inter',\n"
+          "  'foo-bar': 'Foo Bar',\n"
+          '  // font family "foo-bar": no free key\n'
+          '  // font family "FOO BAR": no free key\n'
+          '};\n',
+        ),
+      );
+    });
 
     test('is idempotent with every token family', () async {
       final first = await run(_watchoolsDesign);
@@ -609,7 +757,7 @@ void main() {
       expect(
         generated,
         contains(
-          '  // type-body-md: fontFeature "ss01" has no wind class; skipped.\n',
+          '  // type-body-md: fontFeature "ss01" not expressible in wind\n',
         ),
       );
       expect(
