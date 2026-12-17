@@ -63,6 +63,192 @@ colors:
 ## Colors
 ''';
 
+/// The Watchools app's DESIGN.md front matter, verbatim: one font family, a
+/// `DEFAULT` radius, a numeric-keyed radius scale and a `fontFeature` style.
+const String _watchoolsDesign = '''
+---
+version: alpha
+name: Watchools
+description: "One client for the media a user already has, from their own servers, shares and IPTV providers. Direction Perde: the artwork sets the room, the interface is white type and glass over it, and desktop behaves like the 10-foot app."
+colors:
+  surface:
+    light: "#F7F7F5"
+    dark: "#08080A"
+  surface-container:
+    light: "#FFFFFF"
+    dark: "#121216"
+  surface-container-high:
+    light: "#EEEEF0"
+    dark: "#1C1C22"
+  fg:
+    light: "#0B0B0D"
+    dark: "#FAFAF7"
+  fg-muted:
+    light: "#5A5A63"
+    dark: "#B3B3BA"
+  fg-disabled:
+    light: "#A6A6AE"
+    dark: "#6E6E76"
+  primary:
+    light: "#0B0B0D"
+    dark: "#F5F3EE"
+  on-primary:
+    light: "#FAFAF7"
+    dark: "#0B0B0D"
+  primary-container:
+    light: "#E7E7EA"
+    dark: "#26262C"
+  accent:
+    light: "#5E6B7D"
+    dark: "#8C9AAE"
+  border:
+    light: "#DCDCE0"
+    dark: "#2A2A30"
+  border-subtle:
+    light: "#ECECEF"
+    dark: "#18181D"
+  destructive:
+    light: "#C42A33"
+    dark: "#F2555F"
+  on-destructive:
+    light: "#FFFFFF"
+    dark: "#0B0B0D"
+  destructive-container:
+    light: "#FDE5E7"
+    dark: "#4A1216"
+  success:
+    light: "#1E8E45"
+    dark: "#3FC46B"
+  warning:
+    light: "#B77400"
+    dark: "#F0A93A"
+  live:
+    light: "#D92D20"
+    dark: "#FF3B30"
+  recording:
+    light: "#D92D20"
+    dark: "#FF3B30"
+  catchup:
+    light: "#0369A1"
+    dark: "#30ABE8"
+  epg-now:
+    light: "#0B0B0D"
+    dark: "#F5F3EE"
+  focus-ring:
+    light: "#1D6FD0"
+    dark: "#6FA8FF"
+typography:
+  display:
+    fontFamily: Inter
+    fontSize: 56px
+    fontWeight: 700
+    lineHeight: 60px
+    letterSpacing: -0.03em
+  headline-lg:
+    fontFamily: Inter
+    fontSize: 32px
+    fontWeight: 700
+    lineHeight: 40px
+    letterSpacing: -0.025em
+  headline-md:
+    fontFamily: Inter
+    fontSize: 26px
+    fontWeight: 600
+    lineHeight: 32px
+    letterSpacing: -0.02em
+  title-lg:
+    fontFamily: Inter
+    fontSize: 20px
+    fontWeight: 600
+    lineHeight: 28px
+    letterSpacing: -0.01em
+  body-lg:
+    fontFamily: Inter
+    fontSize: 17px
+    fontWeight: 400
+    lineHeight: 26px
+  body-md:
+    fontFamily: Inter
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 24px
+  label-md:
+    fontFamily: Inter
+    fontSize: 15px
+    fontWeight: 600
+    lineHeight: 20px
+  label-sm:
+    fontFamily: Inter
+    fontSize: 13px
+    fontWeight: 500
+    lineHeight: 18px
+  metric:
+    fontFamily: Inter
+    fontSize: 13px
+    fontWeight: 500
+    lineHeight: 18px
+    fontFeature: "tnum"
+rounded:
+  sm: 4px
+  DEFAULT: 8px
+  md: 10px
+  lg: 14px
+  xl: 18px
+  2xl: 22px
+  3xl: 28px
+  full: 9999px
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 16px
+  lg: 24px
+  xl: 32px
+  2xl: 48px
+  3xl: 64px
+  gutter: 64px
+  section: 40px
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    typography: "{typography.label-md}"
+    rounded: "{rounded.lg}"
+    height: 56px
+    padding: 28px
+---
+
+## Overview
+''';
+
+/// A DESIGN.md with three families: `Inter` is the `body-*` family (so it takes
+/// `sans` although it is not the first style's), `Lora` has a letters-only
+/// slug, `Playfair Display` has a hyphenated one, and one style carries a
+/// `fontFeature` that has no wind class.
+const String _multiFamilyDesign = '''
+---
+name: Multi
+colors:
+  primary: "#112233"
+typography:
+  headline-md:
+    fontFamily: Lora
+    fontSize: 26px
+    fontWeight: 600
+    lineHeight: 32px
+  hero:
+    fontFamily: Playfair Display
+    fontSize: 48px
+    fontWeight: 800
+    lineHeight: 52px
+  body-md:
+    fontFamily: Inter
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 24px
+    fontFeature: "ss01"
+---
+''';
+
 DowelContext _ctx(List<String> args) {
   final parser = ArgParser()
     ..addOption('input')
@@ -202,6 +388,191 @@ void main() {
       await run();
 
       expect(File('$outputPath.tmp').existsSync(), isFalse);
+    });
+
+    test('a colour-only DESIGN.md generates the file it always did', () async {
+      final generated = await run();
+
+      expect(
+        generated,
+        File('test/fixtures/design_sync/colour_only_theme.txt')
+            .readAsStringSync(),
+      );
+      expect(generated, isNot(contains('designBorderRadius')));
+      expect(generated, isNot(contains('designFontFamilies')));
+      expect(generated, isNot(contains('designTypographyAliases')));
+    });
+  });
+
+  group('DesignSyncCommand.handle() token families', () {
+    late Directory root;
+    late String outputPath;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('design_sync_tokens_');
+      outputPath = p.join(root.path, 'lib', 'config', 'wind_theme.g.dart');
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    Future<String> run(String design) async {
+      File(p.join(root.path, 'DESIGN.md')).writeAsStringSync(design);
+      final code = await DesignSyncCommand(projectRoot: root.path).handle(
+        _ctx(<String>[
+          '--input=DESIGN.md',
+          '--output=lib/config/wind_theme.g.dart',
+        ]),
+      );
+      expect(code, 0);
+      return File(outputPath).readAsStringSync();
+    }
+
+    test('emits the rounded scale as designBorderRadius', () async {
+      final generated = await run(_watchoolsDesign);
+
+      expect(
+        generated,
+        contains(
+          'const Map<String, double> designBorderRadius = <String, double>{\n'
+          "  'sm': 4.0,\n"
+          "  'DEFAULT': 8.0,\n"
+          "  'md': 10.0,\n"
+          "  'lg': 14.0,\n"
+          "  'xl': 18.0,\n"
+          "  '2xl': 22.0,\n"
+          "  '3xl': 28.0,\n"
+          "  'full': 9999.0,\n"
+          '};\n',
+        ),
+      );
+    });
+
+    test('maps a single font family to sans', () async {
+      final generated = await run(_watchoolsDesign);
+
+      expect(
+        generated,
+        contains(
+          'const Map<String, String> designFontFamilies = <String, String>{\n'
+          "  'sans': 'Inter',\n"
+          '};\n',
+        ),
+      );
+    });
+
+    test('emits one type-<style> alias per typography style', () async {
+      final generated = await run(_watchoolsDesign);
+
+      expect(
+        generated,
+        contains(
+          "  'type-headline-md': "
+          "'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]',\n",
+        ),
+      );
+      expect(
+        generated,
+        contains(
+          "  'type-display': "
+          "'text-[56px] leading-[60px] font-bold tracking-[-0.03em]',\n",
+        ),
+      );
+      expect(
+        generated,
+        contains(
+          "  'type-body-md': 'text-[15px] leading-[24px] font-normal',\n",
+        ),
+      );
+      expect(generated, contains("const Map<String, String> designTypography"));
+      expect(
+        RegExp(r"^  'type-", multiLine: true).allMatches(generated),
+        hasLength(9),
+      );
+    });
+
+    test('maps the tnum font feature to tabular-nums', () async {
+      final generated = await run(_watchoolsDesign);
+
+      expect(
+        generated,
+        contains(
+          "  'type-metric': 'text-[13px] leading-[18px] font-medium tabular-nums',\n",
+        ),
+      );
+    });
+
+    test(
+      'keeps the colour output of a DESIGN.md that has the new blocks',
+      () async {
+        final generated = await run(_watchoolsDesign);
+
+        expect(
+          generated,
+          contains("'bg-surface': 'bg-[#F7F7F5] dark:bg-[#08080A]'"),
+        );
+        expect(generated, contains('0xFF0B0B0D'));
+      },
+    );
+
+    test('is idempotent with every token family', () async {
+      final first = await run(_watchoolsDesign);
+      final second = await run(_watchoolsDesign);
+
+      expect(second, first);
+    });
+
+    test(
+      'gives sans to the body family and a slug key to the others',
+      () async {
+        final generated = await run(_multiFamilyDesign);
+
+        expect(
+          generated,
+          contains(
+            'const Map<String, String> designFontFamilies = <String, String>{\n'
+            "  'sans': 'Inter',\n"
+            "  'lora': 'Lora',\n"
+            "  'playfair-display': 'Playfair Display',\n"
+            '};\n',
+          ),
+        );
+        expect(
+          generated,
+          contains(
+            "  'type-headline-md': "
+            "'text-[26px] leading-[32px] font-semibold font-lora',\n",
+          ),
+        );
+        expect(
+          generated,
+          contains(
+            "  'type-body-md': 'text-[15px] leading-[24px] font-normal',\n",
+          ),
+        );
+      },
+    );
+
+    test('skips what wind cannot express and says so in a comment', () async {
+      final generated = await run(_multiFamilyDesign);
+
+      expect(
+        generated,
+        contains(
+          '  // type-body-md: fontFeature "ss01" has no wind class; skipped.\n',
+        ),
+      );
+      expect(
+        generated,
+        contains('  // type-hero: no font class for "Playfair Display"'),
+      );
+      expect(
+        generated,
+        contains(
+          "  'type-hero': 'text-[48px] leading-[52px] font-extrabold',\n",
+        ),
+      );
     });
   });
 }

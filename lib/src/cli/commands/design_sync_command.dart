@@ -20,6 +20,28 @@ import '../helpers/design_md_parser.dart';
 ///   the DESIGN.md `primary` light hex, for `WindThemeData.toThemeData()`
 ///   Material interop.
 ///
+/// When the DESIGN.md carries the block, three more maps follow (a block that
+/// is absent emits nothing, so a colour-only DESIGN.md generates exactly the
+/// two declarations above):
+///
+/// - `designBorderRadius` (`Map<String, double>`) from `rounded:`, keyed like
+///   `WindThemeData.borderRadius` (`sm`, `DEFAULT`, `2xl`, `full`). Only `px`
+///   values are read.
+/// - `designFontFamilies` (`Map<String, String>`) from the distinct
+///   `fontFamily` values of `typography:`. A single family takes the `sans`
+///   key. With several, the family of the `body-*` styles (else of the first
+///   style) takes `sans` and every other one is keyed by its lowercase,
+///   hyphenated name (`Playfair Display` is `playfair-display`).
+/// - `designTypographyAliases` (`Map<String, String>`), one alias per style
+///   keyed `type-<style>`. The value uses only utilities wind's parser reads:
+///   `text-[26px]`, `leading-[32px]` (`px` or `rem` values; a unitless line
+///   height is skipped), a named weight (`font-semibold`, 100 to 900 only),
+///   `tracking-[-0.02em]` (wind reads the em unit, so it is kept as written),
+///   `tabular-nums` for `fontFeature: tnum` and `font-<key>` for a family that
+///   is not `sans`. Wind reads `font-<key>` with letters only, so a hyphenated
+///   or numbered key gets no class. What cannot be expressed is left out and
+///   named in a comment beside the alias (a font feature, a family class).
+///
 /// The emission keys are property-prefixed (`bg-surface`, `text-fg`,
 /// `border-color-border`) and NOT bare role names: wind's alias expander only
 /// expands a whole unprefixed token that exactly matches an alias key.
@@ -61,6 +83,37 @@ class DesignSyncCommand extends DowelCommand {
     _AliasMapping('success', 'bg-success', 'bg'),
     _AliasMapping('warning', 'bg-warning', 'bg'),
   ];
+
+  /// DESIGN.md `fontWeight` -> wind's named weight utility.
+  static const Map<int, String> _weightClasses = <int, String>{
+    100: 'font-thin',
+    200: 'font-extralight',
+    300: 'font-light',
+    400: 'font-normal',
+    500: 'font-medium',
+    600: 'font-semibold',
+    700: 'font-bold',
+    800: 'font-extrabold',
+    900: 'font-black',
+  };
+
+  /// DESIGN.md `fontFeature` -> wind utility. Wind accepts `tabular-nums` as
+  /// an inert token today; it is emitted so the intent survives in the class.
+  static const Map<String, String> _featureClasses = <String, String>{
+    'tnum': 'tabular-nums',
+  };
+
+  /// A `text-[...]` / `leading-[...]` value: wind reads `px` and `rem`.
+  static final RegExp _lengthPattern = RegExp(r'^\d*\.?\d+(px|rem)$');
+
+  /// A `tracking-[...]` value: wind reads `px` and `em`, signed.
+  static final RegExp _trackingPattern = RegExp(r'^-?\d*\.?\d+(px|em)$');
+
+  /// A `rounded` value, in logical pixels.
+  static final RegExp _radiusPattern = RegExp(r'^(\d*\.?\d+)px$');
+
+  /// The only family keys wind's `font-<key>` utility can address.
+  static final RegExp _classFamilyKey = RegExp(r'^[a-z]+$');
 
   @override
   String get signature =>
@@ -172,8 +225,200 @@ class DesignSyncCommand extends DowelCommand {
       ..writeln("  'primary': ${_renderMaterialColor(primary)},")
       ..writeln('};');
 
+    // 4. Token families that exist only when their DESIGN.md block does.
+    final familyKeys = _resolveFamilyKeys(spec.typography);
+    _writeBorderRadius(buf, spec.rounded);
+    _writeFontFamilies(buf, familyKeys);
+    _writeTypographyAliases(buf, spec.typography, familyKeys);
+
     return buf.toString();
   }
+
+  /// Writes `designBorderRadius`; nothing when no `rounded` value is in `px`.
+  void _writeBorderRadius(StringBuffer buf, Map<String, String> rounded) {
+    final radii = <String, double>{};
+    for (final entry in rounded.entries) {
+      final match = _radiusPattern.firstMatch(entry.value.trim());
+      if (match != null) radii[entry.key] = double.parse(match.group(1)!);
+    }
+    if (radii.isEmpty) return;
+
+    buf
+      ..writeln()
+      ..writeln(
+        '/// Border radius scale generated from the DESIGN.md `rounded`.',
+      )
+      ..writeln('///')
+      ..writeln(
+        '/// Keys follow `WindThemeData.borderRadius` (`sm`, `DEFAULT`,',
+      )
+      ..writeln('/// `2xl`, `full`); drop-in for')
+      ..writeln('/// `WindThemeData(borderRadius: designBorderRadius)`.')
+      ..writeln(
+        'const Map<String, double> designBorderRadius = <String, double>{',
+      );
+    for (final entry in radii.entries) {
+      buf.writeln("  '${_escape(entry.key)}': ${entry.value},");
+    }
+    buf.writeln('};');
+  }
+
+  /// Maps each distinct `fontFamily` to its `designFontFamilies` key, `sans`
+  /// first. Empty when no typography style names a family.
+  ///
+  /// A single family is `sans`. With several, the family of the first `body-*`
+  /// style (else the first style's) is `sans` and the others take a lowercase,
+  /// hyphenated slug of their name.
+  Map<String, String> _resolveFamilyKeys(
+    Map<String, Map<String, String>> typography,
+  ) {
+    final families = <String>{
+      for (final style in typography.values)
+        if (style['fontFamily']?.trim().isNotEmpty ?? false)
+          style['fontFamily']!.trim(),
+    }.toList();
+    if (families.isEmpty) return const <String, String>{};
+
+    final bodyStyle = typography.entries
+        .where(
+          (e) =>
+              e.key.startsWith('body-') &&
+              (e.value['fontFamily']?.trim().isNotEmpty ?? false),
+        )
+        .firstOrNull;
+    final sans = bodyStyle?.value['fontFamily']!.trim() ?? families.first;
+
+    return <String, String>{
+      sans: 'sans',
+      for (final family in families)
+        if (family != sans) family: _slug(family),
+    };
+  }
+
+  /// Lowercases [family] and hyphenates every run of non-alphanumerics.
+  String _slug(String family) => family
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+
+  /// Writes `designFontFamilies`; nothing when [familyKeys] is empty.
+  void _writeFontFamilies(StringBuffer buf, Map<String, String> familyKeys) {
+    if (familyKeys.isEmpty) return;
+
+    buf
+      ..writeln()
+      ..writeln('/// Font families generated from the DESIGN.md `typography`.')
+      ..writeln('///')
+      ..writeln(
+        '/// The body family (the `body-*` styles, else the first style)',
+      )
+      ..writeln('/// takes the `sans` key; every other family is keyed by its')
+      ..writeln('/// lowercase, hyphenated name. Drop-in for')
+      ..writeln('/// `WindThemeData(fontFamilies: designFontFamilies)`.')
+      ..writeln(
+        'const Map<String, String> designFontFamilies = <String, String>{',
+      );
+    for (final entry in familyKeys.entries) {
+      buf.writeln("  '${_escape(entry.value)}': '${_escape(entry.key)}',");
+    }
+    buf.writeln('};');
+  }
+
+  /// Writes `designTypographyAliases`; nothing when no style yields a class.
+  void _writeTypographyAliases(
+    StringBuffer buf,
+    Map<String, Map<String, String>> typography,
+    Map<String, String> familyKeys,
+  ) {
+    final body = StringBuffer();
+    for (final entry in typography.entries) {
+      final (:classes, :notes) = _typographyClasses(entry.value, familyKeys);
+      for (final note in notes) {
+        body.writeln('  // type-${entry.key}: $note');
+      }
+      if (classes.isEmpty) continue;
+      body.writeln(
+        "  '${_escape('type-${entry.key}')}': '${classes.join(' ')}',",
+      );
+    }
+    if (body.isEmpty) return;
+
+    buf
+      ..writeln()
+      ..writeln('/// Wind aliases generated from the DESIGN.md `typography`.')
+      ..writeln('///')
+      ..writeln('/// One `type-<style>` alias per style, built only from')
+      ..writeln(
+        '/// utilities wind reads: an arbitrary size and line height, a',
+      )
+      ..writeln(
+        '/// named weight, em letter spacing and the `font-<key>` class',
+      )
+      ..writeln('/// of a family other than `sans`. Merge into')
+      ..writeln('/// `WindThemeData(aliases: ...)`.')
+      ..writeln(
+        'const Map<String, String> designTypographyAliases = '
+        '<String, String>{',
+      )
+      ..write(body)
+      ..writeln('};');
+  }
+
+  /// The wind classes of one typography [style] plus a note for each property
+  /// wind cannot express (left out of the classes).
+  ({List<String> classes, List<String> notes}) _typographyClasses(
+    Map<String, String> style,
+    Map<String, String> familyKeys,
+  ) {
+    final classes = <String>[];
+    final notes = <String>[];
+
+    final size = style['fontSize']?.trim();
+    if (size != null && _lengthPattern.hasMatch(size)) {
+      classes.add('text-[$size]');
+    }
+    final leading = style['lineHeight']?.trim();
+    if (leading != null && _lengthPattern.hasMatch(leading)) {
+      classes.add('leading-[$leading]');
+    }
+    final weight = _weightClasses[int.tryParse(style['fontWeight'] ?? '')];
+    if (weight != null) classes.add(weight);
+    final tracking = style['letterSpacing']?.trim();
+    if (tracking != null && _trackingPattern.hasMatch(tracking)) {
+      classes.add('tracking-[$tracking]');
+    }
+
+    final family = style['fontFamily']?.trim();
+    final familyKey = family == null ? null : familyKeys[family];
+    if (familyKey != null && familyKey != 'sans') {
+      if (_classFamilyKey.hasMatch(familyKey)) {
+        classes.add('font-$familyKey');
+      } else {
+        notes.add(
+          'no font class for "$family": wind reads font-<key> with letters '
+          'only.',
+        );
+      }
+    }
+
+    final feature = style['fontFeature']?.trim();
+    if (feature != null) {
+      final featureClass = _featureClasses[feature];
+      if (featureClass != null) {
+        classes.add(featureClass);
+      } else {
+        notes.add('fontFeature "$feature" has no wind class; skipped.');
+      }
+    }
+
+    return (classes: classes, notes: notes);
+  }
+
+  /// Escapes [value] for a single-quoted Dart string literal.
+  String _escape(String value) => value
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'")
+      .replaceAll(r'$', r'\$');
 
   /// Renders a [MaterialColor] literal with a 50-900 ramp generated from the
   /// seed [hex], mirroring the ramp shape used by the starter install command.

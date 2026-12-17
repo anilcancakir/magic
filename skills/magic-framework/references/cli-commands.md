@@ -622,7 +622,7 @@ dart run magic:dowel design:sync
 dart run magic:dowel design:sync --input=DESIGN.md --output=lib/config/wind_theme.g.dart
 ```
 
-**Output**: a Dart source file exposing `Map<String, String> designAliases` (property-prefixed semantic keys with arbitrary-hex light + `dark:` pairs, drop-in for `WindThemeData(aliases: ...)`) and `Map<String, MaterialColor> designColors` (the brand `primary` with a generated 50-900 ramp seeded from the DESIGN.md `primary` light hex). Idempotent (byte-identical on re-run) and written atomically. Do not hand-edit the generated file; re-run `design:sync`.
+**Output**: a Dart source file exposing `Map<String, String> designAliases` (property-prefixed semantic keys with arbitrary-hex light + `dark:` pairs, drop-in for `WindThemeData(aliases: ...)`) and `Map<String, MaterialColor> designColors` (the brand `primary` with a generated 50-900 ramp seeded from the DESIGN.md `primary` light hex). When the DESIGN.md has the block it also emits `Map<String, double> designBorderRadius` (from `rounded:`, `px` only, keys like `WindThemeData.borderRadius`: `'DEFAULT': 8.0`), `Map<String, String> designFontFamilies` (from `typography:`: one family is `'sans'`; with several the `body-*` family is `'sans'` and the rest take a hyphenated slug key) and `Map<String, String> designTypographyAliases` (`'type-headline-md': 'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]'`, built only from utilities wind's parser reads; what it cannot express is skipped with a comment). `spacing:` and `components:` emit nothing. Idempotent (byte-identical on re-run) and written atomically. Do not hand-edit the generated file; re-run `design:sync`.
 
 | Flag | Effect |
 |:-----|:-------|
