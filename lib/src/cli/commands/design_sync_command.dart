@@ -121,8 +121,7 @@ class DesignSyncCommand extends DowelCommand {
   static final RegExp _trackingPattern = RegExp(r'^-?\d*\.?\d+(px|em)$');
 
   /// The largest magnitude a length is written with: beyond it a double no
-  /// longer holds every integer, wind may read the value as `Infinity`, and
-  /// `truncate()` clamps or throws.
+  /// longer holds every integer and `truncate()` clamps or throws.
   static const double _maxLength = 9007199254740991;
 
   /// Whether [value] is a length design:sync can write as given.
