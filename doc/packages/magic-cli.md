@@ -524,7 +524,7 @@ A DESIGN.md that carries a `rounded:` or `typography:` block also gets three mor
 
 | Declaration | From | Shape |
 |:------------|:-----|:------|
-| `Map<String, double> designBorderRadius` | `rounded:` | `px` values only, keyed like `WindThemeData.borderRadius` (`sm`, `DEFAULT`, `2xl`, `full`): `sm: 4px` is `'sm': 4.0`. Drop-in for `WindThemeData(borderRadius: ...)`. |
+| `Map<String, double> designBorderRadius` | `rounded:` | `px` values only, keyed like `WindThemeData.borderRadius` (`sm`, `DEFAULT`, `2xl`, `full`): `sm: 4px` is `'sm': 4.0`; a value too large for a double is left out with a comment. Drop-in for `WindThemeData(borderRadius: ...)`. |
 | `Map<String, String> designFontFamilies` | `fontFamily` of each `typography:` style | One family is `'sans'`. With several, the family of the `body-*` styles (else of the first style) is `'sans'` and each other one is keyed by its lowercase, hyphenated name (`'playfair-display'`). Drop-in for `WindThemeData(fontFamilies: ...)`. |
 | `Map<String, String> designTypographyAliases` | each `typography:` style | One alias per style, keyed `type-<style>`, valued with utilities wind's parser reads: `'type-headline-md': 'text-[26px] leading-[32px] font-semibold tracking-[-0.02em]'`. Merge into `WindThemeData(aliases: ...)`. |
 

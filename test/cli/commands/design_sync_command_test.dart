@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dowel/dowel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/src/cli/commands/design_sync_command.dart';
+import 'package:magic/testing.dart';
 import 'package:path/path.dart' as p;
 
 /// A clean DESIGN.md covering every semantic role the emitter maps, plus the
@@ -300,6 +301,8 @@ DowelContext _ctx(List<String> args) {
 }
 
 void main() {
+  MagicTest.init();
+
   group('DesignSyncCommand metadata', () {
     final cmd = DesignSyncCommand();
 
@@ -815,6 +818,30 @@ void main() {
       );
 
       expect(generated, contains(r"'bg-[#112233\n] dark:bg-[#112233\n]'"));
+      await expectFormatClean();
+    });
+
+    test('leaves out a value too large for a double', () async {
+      final huge = '1${'0' * 400}';
+      final generated = await run(
+        '---\n'
+        'name: Huge\n'
+        'colors:\n'
+        '  primary: "#112233"\n'
+        'typography:\n'
+        '  probe:\n'
+        '    fontFamily: Inter\n'
+        '    fontSize: ${huge}rem\n'
+        'rounded:\n'
+        '  sm: 4px\n'
+        '  huge: ${huge}px\n'
+        '---\n',
+      );
+
+      expect(generated, isNot(contains('Infinity')));
+      expect(generated, contains("  'sm': 4.0,\n"));
+      expect(generated, contains('// rounded huge: "${huge}px" not finite'));
+      expect(generated, contains('// type-probe: fontSize "${huge}rem"'));
       await expectFormatClean();
     });
 

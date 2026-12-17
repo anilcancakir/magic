@@ -255,11 +255,24 @@ class DesignSyncCommand extends DowelCommand {
   }
 
   /// Writes `designBorderRadius`; nothing when no `rounded` value is in `px`.
+  /// A value too large for a double is left out and named in a comment, since
+  /// `Infinity` is no Dart literal.
   void _writeBorderRadius(StringBuffer buf, Map<String, String> rounded) {
     final radii = <String, double>{};
+    final notes = <String>[];
     for (final entry in rounded.entries) {
       final match = _radiusPattern.firstMatch(entry.value.trim());
-      if (match != null) radii[entry.key] = double.parse(match.group(1)!);
+      if (match == null) continue;
+
+      final radius = double.parse(match.group(1)!);
+      if (radius.isFinite) {
+        radii[entry.key] = radius;
+      } else {
+        notes.add(
+          '  // rounded ${_showLineBreaks(entry.key)}: '
+          '"${entry.value.trim()}" not finite',
+        );
+      }
     }
     if (radii.isEmpty) return;
 
@@ -280,6 +293,7 @@ class DesignSyncCommand extends DowelCommand {
     for (final entry in radii.entries) {
       buf.writeln("  '${_escape(entry.key)}': ${entry.value},");
     }
+    notes.forEach(buf.writeln);
     buf.writeln('};');
   }
 
@@ -461,13 +475,16 @@ class DesignSyncCommand extends DowelCommand {
   }
 
   /// The `<prefix>-[<px>]` utility for a `px` or `rem` [value] (`1.5rem` is
-  /// `24px`), or null for any other unit.
+  /// `24px`), or null for any other unit and for a `rem` value too large for a
+  /// double.
   String? _lengthClass(String prefix, String value) {
     final match = _lengthPattern.firstMatch(value);
     if (match == null) return null;
     if (match.group(2) == 'px') return '$prefix-[$value]';
 
     final pixels = double.parse(match.group(1)!) * _pixelsPerRem;
+    if (!pixels.isFinite) return null;
+
     final text = pixels == pixels.truncateToDouble()
         ? pixels.truncate().toString()
         : pixels.toString();
