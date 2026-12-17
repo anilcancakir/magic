@@ -792,6 +792,32 @@ void main() {
       await expectFormatClean();
     });
 
+    test(
+      'escapes a carriage return inside a generated string literal',
+      () async {
+        final generated = await run(
+          _designWithFamilies(<String>[r'Lora\rSerif']),
+        );
+
+        expect(generated, contains("  'lora-serif': 'Lora\\rSerif',\n"));
+        await expectFormatClean();
+      },
+    );
+
+    test('escapes a line break inside a colour alias value', () async {
+      final generated = await run(
+        '---\n'
+        'name: Breaks\n'
+        'colors:\n'
+        r'  primary: "#112233\n"'
+        '\n'
+        '---\n',
+      );
+
+      expect(generated, contains(r"'bg-[#112233\n] dark:bg-[#112233\n]'"));
+      await expectFormatClean();
+    });
+
     test('keeps a line break in a note inside its comment', () async {
       final generated = await run(
         '---\n'

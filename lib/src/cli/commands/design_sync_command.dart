@@ -43,7 +43,8 @@ import '../helpers/design_md_parser.dart';
 ///   em unit, so it is kept as written), `tabular-nums` for
 ///   `fontFeature: tnum` and `font-<key>` for a family that is not `sans`.
 ///   Wind reads `font-<key>` with letters only, so a hyphenated or numbered
-///   key gets no class. Every value that cannot be expressed is left out and
+///   key gets no class, and neither does a weight name such as `black`,
+///   which wind reads as a weight. Every value that cannot be expressed is left out and
 ///   named in a comment beside the alias, as
 ///   `// type-<style>: <property> "<value>" not expressible in wind`.
 ///
@@ -223,7 +224,7 @@ class DesignSyncCommand extends DowelCommand {
 
       final light = '${mapping.prefix}-[${color.light}]';
       final dark = 'dark:${mapping.prefix}-[${color.dark}]';
-      buf.writeln(_stringEntry(mapping.aliasKey, '$light $dark'));
+      buf.writeln(_stringEntry(mapping.aliasKey, _escape('$light $dark')));
     }
     buf
       ..writeln('};')
