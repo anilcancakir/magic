@@ -459,21 +459,26 @@ MaterialApp(
 <a name="automatic-http-headers"></a>
 ## Automatic HTTP Headers
 
-When `LocalizationServiceProvider` is registered, Magic automatically attaches two headers to every outgoing HTTP request via `LocalizationInterceptor`. No manual setup is required.
+When `LocalizationServiceProvider` is registered, Magic automatically attaches three headers to every outgoing HTTP request via `LocalizationInterceptor`. No manual setup is required.
 
 | Header | Value | Example |
 |:---|:---|:---|
 | `Accept-Language` | Current locale language code | `en`, `tr`, `es` |
 | `X-Timezone` | Current IANA timezone identifier | `Europe/Istanbul`, `America/New_York` |
+| `X-Device-Locale` | The device's first preferred language, as a BCP 47 tag | `pt-BR`, `de`, `zh-Hans-CN` |
 
-Both values are resolved at request-time, so they always reflect the locale and timezone that are active when the request is dispatched.
+Every value is resolved at request-time, so it always reflects the locale and timezone that are active when the request is dispatched.
+
+`Accept-Language` carries the app's own locale, so it always names one of `supported_locales`. `X-Device-Locale` carries what the device or browser prefers, even a language the app does not ship, which is what a backend needs to learn which languages its users speak. It is read from `PlatformDispatcher.locale` (the browser's `navigator.languages` on the web) and left out when the platform reports no language (`und`).
 
 ```dart
-// When the current locale is 'tr' and timezone is 'Europe/Istanbul',
-// every Http.get/post/put/delete call automatically includes:
+// When the current locale is 'tr', the timezone is 'Europe/Istanbul' and the
+// device prefers Brazilian Portuguese, every Http.get/post/put/delete call
+// automatically includes:
 //
 //   Accept-Language: tr
 //   X-Timezone: Europe/Istanbul
+//   X-Device-Locale: pt-BR
 //
 // This works transparently, no configuration needed.
 final response = await Http.get('/api/profile');

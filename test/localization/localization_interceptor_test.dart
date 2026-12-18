@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/src/localization/localization_interceptor.dart';
 import 'package:magic/src/localization/translator.dart';
@@ -41,6 +43,52 @@ void main() {
 
       expect(result.headers['X-Timezone'], isNotEmpty);
       expect(result.headers['X-Timezone'], DateManager.instance.timezoneName);
+    });
+
+    test('should set X-Device-Locale header from the device locale', () {
+      final interceptor = LocalizationInterceptor();
+      final request = MagicRequest(
+        url: '/test',
+        method: 'GET',
+        headers: <String, dynamic>{},
+      );
+
+      final result = interceptor.onRequest(request) as MagicRequest;
+
+      expect(
+        result.headers['X-Device-Locale'],
+        LocalizationInterceptor.deviceLanguageTag(
+          PlatformDispatcher.instance.locale,
+        ),
+      );
+    });
+
+    test('deviceLanguageTag should write a BCP 47 tag', () {
+      expect(
+        LocalizationInterceptor.deviceLanguageTag(const Locale('pt', 'BR')),
+        'pt-BR',
+      );
+      expect(
+        LocalizationInterceptor.deviceLanguageTag(
+          const Locale.fromSubtags(
+            languageCode: 'zh',
+            scriptCode: 'Hans',
+            countryCode: 'CN',
+          ),
+        ),
+        'zh-Hans-CN',
+      );
+      expect(
+        LocalizationInterceptor.deviceLanguageTag(const Locale('de')),
+        'de',
+      );
+    });
+
+    test('deviceLanguageTag should return null for an undetermined locale', () {
+      expect(
+        LocalizationInterceptor.deviceLanguageTag(const Locale('und')),
+        isNull,
+      );
     });
 
     test('should set both headers on every request', () {
