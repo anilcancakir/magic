@@ -397,7 +397,7 @@ MagicRoute.group(
 );
 ```
 
-The wrapper rides the page's transition, inside the opaque page background. Groups merged by one `layoutId` share the first wrapper any of them declares, so pages a plugin registers into the app's shell are wrapped too. An overlay route opens above the shell and is not wrapped. `MagicRoute.layout()` takes the same `wrapPage:`.
+The wrapper rides the page's transition, inside the opaque page background. Groups merged by one `layoutId` share the first wrapper any of them declares, so pages a plugin registers into the app's shell are wrapped too; declare it on one group only, since two different wrappers on one shell fail an assertion, as does a `wrapPage` on a group with no `layout:`. An overlay route opens above the shell and is not wrapped. `MagicRoute.layout()` takes the same `wrapPage:`.
 
 > [!TIP]
 > Use layouts for any UI that should persist across page navigation, such as sidebars, bottom navigation bars, or headers.

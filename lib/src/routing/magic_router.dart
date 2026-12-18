@@ -617,6 +617,15 @@ class MagicRouter {
         continue;
       }
 
+      // One shell wraps its pages one way: a second wrapper would be dropped
+      // without a word, and the pages of its group would not get it.
+      assert(
+        slots[slot].wrapPage == null ||
+            layout.wrapPage == null ||
+            identical(slots[slot].wrapPage, layout.wrapPage),
+        'MagicRouter: two groups of layoutId "$id" declare different '
+        'wrapPage functions; declare it on one group only.',
+      );
       slots[slot] = LayoutDefinition(
         id: id,
         builder: slots[slot].builder,

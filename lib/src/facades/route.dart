@@ -126,7 +126,8 @@ class MagicRoute {
   ///
   /// With a [layout], [wrapPage] wraps each page of the shell inside its own
   /// route, with that page's state ([LayoutPageWrapper]). Groups merged by
-  /// [layoutId] share the first wrapper any of them declares.
+  /// [layoutId] share the first wrapper any of them declares. A wrapper with
+  /// no [layout] has no shell to wrap pages in, and fails an assertion.
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],
@@ -136,6 +137,12 @@ class MagicRoute {
     LayoutPageWrapper? wrapPage,
     required void Function() routes,
   }) {
+    assert(
+      wrapPage == null || layout != null,
+      'MagicRoute.group: wrapPage wraps the pages of a layout; pass layout: '
+      'too, or join the shell by its layoutId from a group that has one.',
+    );
+
     // If layout is provided, start collecting routes
     if (layout != null) {
       MagicRouter.instance.startCollection();

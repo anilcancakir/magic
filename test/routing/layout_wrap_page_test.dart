@@ -110,6 +110,34 @@ void main() {
       expect(locationOf(tester, 'a'), '/a');
     });
 
+    test('refuses a wrapper with no layout to wrap pages in', () {
+      expect(
+        () => MagicRoute.group(
+          wrapPage: frame,
+          routes: () => MagicRoute.page('/a', () => const Text('a')),
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    test('refuses two different wrappers on one shell', () {
+      Widget other(Widget page, GoRouterState state) => page;
+
+      for (final wrapper in <LayoutPageWrapper>[frame, other]) {
+        MagicRoute.group(
+          layoutId: 'app',
+          layout: (child) => child,
+          wrapPage: wrapper,
+          routes: () => MagicRoute.page(
+            wrapper == frame ? '/a' : '/b',
+            () => const Text('page'),
+          ),
+        );
+      }
+
+      expect(() => MagicRouter.instance.mergedLayouts, throwsAssertionError);
+    });
+
     testWidgets('leaves an overlay lifted out of the shell alone', (
       tester,
     ) async {
