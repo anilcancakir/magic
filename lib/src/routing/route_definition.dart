@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:go_router/go_router.dart';
 
 /// Transition types for route animations.
 enum RouteTransition {
@@ -363,6 +364,15 @@ class RouteGroup {
   RouteGroup({this.prefix, this.middleware = const [], this.as});
 }
 
+/// Wraps one page of a layout inside its own route, given that page's state.
+///
+/// The shell lays out one frame for every page of its navigator, and during a
+/// push or a pop the page below and the page on top are on screen together
+/// while the shell knows only the top one. Chrome that depends on the page
+/// (room under a bar that only some pages run under) belongs here, where each
+/// page reads its own [GoRouterState].
+typedef LayoutPageWrapper = Widget Function(Widget page, GoRouterState state);
+
 /// A layout route definition for persistent shells.
 class LayoutDefinition {
   /// Optional layout ID for merging multiple groups.
@@ -371,8 +381,18 @@ class LayoutDefinition {
   /// The layout widget builder.
   final Widget Function(Widget child) builder;
 
+  /// Wraps each page of this layout inside its route, or null to leave the
+  /// pages as their routes build them. Not applied to an overlay, which opens
+  /// above the shell.
+  final LayoutPageWrapper? wrapPage;
+
   /// Child routes rendered inside this layout.
   final List<RouteDefinition> children;
 
-  LayoutDefinition({this.id, required this.builder, required this.children});
+  LayoutDefinition({
+    this.id,
+    required this.builder,
+    this.wrapPage,
+    required this.children,
+  });
 }

@@ -113,6 +113,7 @@ MagicRoute.group(
 | `as` | `String?` | Named prefix (e.g., 'admin.') for route names |
 | `layout` | `Widget Function(Widget)` | Persistent shell layout for grouped routes |
 | `layoutId` | `String?` | Groups sharing a `layoutId` share one `ShellRoute`; without one, or with a different one, the group is a separate shell |
+| `wrapPage` | `Widget Function(Widget page, GoRouterState state)?` | Wraps each page of the layout inside its own route with that page's state; merged groups share the first one declared; overlays are not wrapped |
 | `routes` | `void Function()` | Callback to register child routes |
 
 ## Resource Routes (ResourceController)
@@ -196,6 +197,8 @@ MagicRoute.group(
 The layout builder receives the child widget and returns the wrapped layout.
 
 Every group with a `layout:` compiles to its own go_router `ShellRoute`. Groups sharing a `layoutId` share one persistent shell; a group without one, or with a different one, is a separate shell even when it builds the same layout widget. Moving between shells rebuilds and re-animates the whole layout, so give every route that shows the same layout one `layoutId`. In debug builds MagicRouter prints once per layout widget type when a group without a `layoutId` builds the same layout widget as another group; two different explicit ids are taken as deliberate.
+
+The layout builder knows only the top page, and during an animated push or pop two pages are on screen. Chrome that differs per page (an offset under a bar only some pages run under) goes in `wrapPage: (page, state) => ...`, which wraps each page inside its own route with its own `GoRouterState`; deciding it in the layout moves the page underneath mid-transition.
 
 ### Via Direct Layout Registration
 

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A layout can wrap each of its pages inside the page's own route.** The layout builder runs once for the shell and knows only the top page, so chrome that differs per page (room under a bar that only some pages run under) had to be decided there, and during an animated push or pop the page underneath moved when the top page changed. `MagicRoute.group(wrapPage:)` and `MagicRoute.layout(wrapPage:)` take a `LayoutPageWrapper`, `Widget Function(Widget page, GoRouterState state)`, applied to every page of the shell inside its route (so it rides the page's transition) with that page's own state. Groups merged by one `layoutId` share the first wrapper any of them declares, and two different wrappers on one shell, or a `wrapPage` on a group with no `layout:`, fail an assertion; an overlay opens above the shell and is not wrapped. (`lib/src/routing/route_definition.dart`, `lib/src/routing/magic_router.dart`, `lib/src/facades/route.dart`, `doc/basics/routing.md`)
+
 ## [1.7.0] - 2026-12-18
 
 ### Added

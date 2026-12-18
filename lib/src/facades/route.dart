@@ -123,14 +123,26 @@ class MagicRoute {
   ///   });
   /// });
   /// ```
+  ///
+  /// With a [layout], [wrapPage] wraps each page of the shell inside its own
+  /// route, with that page's state ([LayoutPageWrapper]). Groups merged by
+  /// [layoutId] share the first wrapper any of them declares. A wrapper with
+  /// no [layout] has no shell to wrap pages in, and fails an assertion.
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],
     String? as,
     Widget Function(Widget child)? layout,
     String? layoutId,
+    LayoutPageWrapper? wrapPage,
     required void Function() routes,
   }) {
+    assert(
+      wrapPage == null || layout != null,
+      'MagicRoute.group: wrapPage wraps the pages of a layout; pass layout: '
+      'too, or join the shell by its layoutId from a group that has one.',
+    );
+
     // If layout is provided, start collecting routes
     if (layout != null) {
       MagicRouter.instance.startCollection();
@@ -165,7 +177,12 @@ class MagicRoute {
     if (layout != null) {
       final collected = MagicRouter.instance.stopCollection();
       MagicRouter.instance.addLayout(
-        LayoutDefinition(id: layoutId, builder: layout, children: collected),
+        LayoutDefinition(
+          id: layoutId,
+          builder: layout,
+          wrapPage: wrapPage,
+          children: collected,
+        ),
       );
     }
   }
@@ -190,13 +207,20 @@ class MagicRoute {
   /// middleware and a shared `layoutId`.
   ///
   /// The layout widget should include a `MagicRouterOutlet` or use
-  /// the `child` parameter to render nested content.
+  /// the `child` parameter to render nested content. [wrapPage] is the
+  /// per-page hook [group] describes.
   static void layout({
     String? id,
     required Widget Function(Widget child) builder,
+    LayoutPageWrapper? wrapPage,
     required List<RouteDefinition> routes,
   }) {
-    final layout = LayoutDefinition(id: id, builder: builder, children: routes);
+    final layout = LayoutDefinition(
+      id: id,
+      builder: builder,
+      wrapPage: wrapPage,
+      children: routes,
+    );
 
     MagicRouter.instance.addLayout(layout);
   }
