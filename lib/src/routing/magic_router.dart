@@ -552,7 +552,9 @@ class MagicRouter {
               child: shell,
             );
           },
-          routes: pages.map((child) => _buildGoRoute(child)).toList(),
+          routes: pages
+              .map((child) => _buildGoRoute(child, wrapPage: layout.wrapPage))
+              .toList(),
         ),
       );
     }
@@ -618,6 +620,10 @@ class MagicRouter {
       slots[slot] = LayoutDefinition(
         id: id,
         builder: slots[slot].builder,
+        // A wrapper may come from any group of the id: a plugin registering
+        // its pages into the app's shell declares none, and its pages still
+        // live in that shell.
+        wrapPage: slots[slot].wrapPage ?? layout.wrapPage,
         children: [...slots[slot].children, ...layout.children],
       );
     }
@@ -630,7 +636,10 @@ class MagicRouter {
   List<LayoutDefinition> get mergedLayouts => _mergeLayouts();
 
   /// Build a single GoRoute from a RouteDefinition.
-  GoRoute _buildGoRoute(RouteDefinition route) {
+  ///
+  /// [wrapPage] is the wrapper of the layout the route lives in, applied
+  /// inside the page so it rides the page's own transition.
+  GoRoute _buildGoRoute(RouteDefinition route, {LayoutPageWrapper? wrapPage}) {
     final bool Function()? canDismiss = route.overlayCanDismiss;
 
     late final GoRoute goRoute;
@@ -677,7 +686,11 @@ class MagicRouter {
           route: route,
           pathParameters: state.pathParameters,
         );
-        return _buildPage(widget, route, state);
+        return _buildPage(
+          wrapPage == null ? widget : wrapPage(widget, state),
+          route,
+          state,
+        );
       },
     );
     if (route.isOverlay) _overlayGoRoutes.add(goRoute);

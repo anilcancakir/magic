@@ -12,6 +12,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
     - [Middleware](#middleware)
     - [Prefixes](#prefixes)
     - [Layouts (Shell Routes)](#layouts-shell-routes)
+        - [Wrapping Each Page](#wrapping-each-page)
 - [Standalone Layouts](#standalone-layouts)
 - [A Layer Above Every Page](#a-layer-above-every-page)
 - [Context-Free Navigation](#context-free-navigation)
@@ -378,6 +379,25 @@ MagicRoute.group(
 Moving between two shells rebuilds the layout and plays its entrance animation again, so the sidebar flashes and loses its state. Put every route that shows the same layout in groups with one `layoutId`.
 
 Shells are emitted in registration order of their first group, after every top-level route, and go_router tries them in that order: a top-level catch-all shadows every layout page. In debug builds, `MagicRouter` prints a note once per layout widget type when a group without a `layoutId` builds the same layout widget as another group (two different explicit ids are taken as deliberate), and suggests the same `layoutId` to share one shell or a unique id to keep them apart on purpose.
+
+<a name="wrapping-each-page"></a>
+#### Wrapping Each Page
+
+The layout builder runs once for the shell and knows only the page on top. During an animated push or pop the page below and the page on top are on screen together, so anything that differs per page (room under a header that only some pages run under) cannot be decided there: the page underneath would move when the top page changes. Pass `wrapPage:` to wrap each page inside its own route, with that page's own `GoRouterState`:
+
+```dart
+MagicRoute.group(
+  layoutId: 'app',
+  layout: (child) => AppLayout(child: child),
+  wrapPage: (page, state) => AppPage(path: state.uri.path, child: page),
+  routes: () {
+    MagicRoute.page('/', () => HomeView());
+    MagicRoute.page('/search', () => SearchView()).stacked();
+  },
+);
+```
+
+The wrapper rides the page's transition, inside the opaque page background. Groups merged by one `layoutId` share the first wrapper any of them declares, so pages a plugin registers into the app's shell are wrapped too. An overlay route opens above the shell and is not wrapped. `MagicRoute.layout()` takes the same `wrapPage:`.
 
 > [!TIP]
 > Use layouts for any UI that should persist across page navigation, such as sidebars, bottom navigation bars, or headers.
