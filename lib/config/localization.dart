@@ -9,6 +9,7 @@
 /// - `fallback_locale`: Fallback when translation is missing (e.g., 'en')
 /// - `supported_locales`: List of supported locale codes
 /// - `auto_detect_locale`: Auto-detect from device/browser (default: false)
+/// - `send_device_locale`: Send the device language as `X-Device-Locale` (default: false)
 /// - `remember_key`: Vault key a remembered locale is stored under (default: 'magic_locale')
 /// - `path`: Path to translation files (default: 'assets/lang')
 /// - `timezone`: Default IANA timezone (e.g., 'UTC', 'America/New_York')
@@ -27,6 +28,11 @@ final defaultLocalizationConfig = <String, dynamic>{
 
     /// Auto-detect locale from device/browser on app start.
     'auto_detect_locale': false,
+
+    /// Send the device's first preferred language as `X-Device-Locale` on
+    /// every request. Off by default: a cross-origin API that lists its
+    /// allowed headers must add this one before it is turned on.
+    'send_device_locale': false,
 
     /// Vault key a locale stored by `Lang.setLocale(remember: true)` lives under.
     'remember_key': 'magic_locale',
