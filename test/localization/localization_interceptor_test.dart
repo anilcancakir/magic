@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magic/magic.dart' show Config, MagicApp;
 import 'package:magic/src/localization/localization_interceptor.dart';
 import 'package:magic/src/localization/translator.dart';
 import 'package:magic/src/network/magic_response.dart';
@@ -9,6 +10,7 @@ import 'package:magic/src/support/date_manager.dart';
 void main() {
   group('LocalizationInterceptor', () {
     setUp(() {
+      MagicApp.reset();
       Translator.reset();
       DateManager.reset();
     });
@@ -45,7 +47,21 @@ void main() {
       expect(result.headers['X-Timezone'], DateManager.instance.timezoneName);
     });
 
+    test('should not send X-Device-Locale unless the app opts in', () {
+      final interceptor = LocalizationInterceptor();
+      final request = MagicRequest(
+        url: '/test',
+        method: 'GET',
+        headers: <String, dynamic>{},
+      );
+
+      final result = interceptor.onRequest(request) as MagicRequest;
+
+      expect(result.headers.containsKey('X-Device-Locale'), isFalse);
+    });
+
     test('should set X-Device-Locale header from the device locale', () {
+      Config.set('localization.send_device_locale', true);
       final interceptor = LocalizationInterceptor();
       final request = MagicRequest(
         url: '/test',

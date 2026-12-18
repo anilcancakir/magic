@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../facades/config.dart';
 import '../network/magic_response.dart';
 import '../network/contracts/magic_network_interceptor.dart';
 import '../support/date_manager.dart';
@@ -18,8 +19,10 @@ import 'translator.dart';
 /// - `Accept-Language` — The current locale language code (e.g. `en`, `tr`).
 /// - `X-Timezone` — The current IANA timezone identifier (e.g. `Europe/Istanbul`).
 /// - `X-Device-Locale`: The device's first preferred language as a BCP 47 tag
-///   (e.g. `pt-BR`), whatever locale the app runs in. Omitted when the platform
-///   reports none (`und`).
+///   (e.g. `pt-BR`), whatever locale the app runs in. Sent only when
+///   `localization.send_device_locale` is true, since a cross-origin server
+///   that lists its allowed headers must list it first; omitted when the
+///   platform reports no language (`und`).
 ///
 /// ## Registration
 ///
@@ -32,9 +35,14 @@ class LocalizationInterceptor extends MagicNetworkInterceptor {
         Translator.instance.locale.languageCode;
     request.headers['X-Timezone'] = DateManager.instance.timezoneName;
 
-    final deviceLocale = deviceLanguageTag(PlatformDispatcher.instance.locale);
-    if (deviceLocale != null) {
-      request.headers['X-Device-Locale'] = deviceLocale;
+    if (Config.get<bool>('localization.send_device_locale', false) ?? false) {
+      final deviceLocale = deviceLanguageTag(
+        PlatformDispatcher.instance.locale,
+      );
+
+      if (deviceLocale != null) {
+        request.headers['X-Device-Locale'] = deviceLocale;
+      }
     }
 
     return request;

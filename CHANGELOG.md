@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **Every request names the device's language in `X-Device-Locale`.** `LocalizationInterceptor` replaces `Accept-Language` with the app's own locale, so a backend could never learn which language a user's device or browser prefers, only which of the app's `supported_locales` it runs in. The interceptor now also sends the device's first preferred language as a BCP 47 tag (`pt-BR`, `zh-Hans-CN`) from `PlatformDispatcher.locale`, whatever the app locale is, and leaves the header out when the platform reports none (`und`). A cross-origin web client that sends it is preflighted as it already was for `X-Timezone`, so a server that lists allowed headers needs to add this one. (`lib/src/localization/localization_interceptor.dart`, `doc/digging-deeper/localization.md`)
+- **A request can name the device's language in `X-Device-Locale`.** `LocalizationInterceptor` replaces `Accept-Language` with the app's current locale, so a backend could never learn which language a user's device or browser prefers. With `localization.send_device_locale: true` the interceptor also sends the device's first preferred language as a BCP 47 tag (`pt-BR`, `zh-Hans-CN`) from `PlatformDispatcher.locale`, whatever the app locale is, and leaves the header out when the platform reports none (`und`). It is off by default: a cross-origin web client that sends it is preflighted, and a server that lists its allowed headers must add `X-Device-Locale` first. (`lib/src/localization/localization_interceptor.dart`, `lib/config/localization.dart`, `doc/digging-deeper/localization.md`)
 
 ## [1.6.0] - 2026-12-18
 

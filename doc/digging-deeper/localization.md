@@ -75,6 +75,7 @@ Map<String, dynamic> get localizationConfig => {
 | `fallback_locale` | `'en'` | Fallback when translation is missing |
 | `supported_locales` | `['en']` | Supported locale codes |
 | `auto_detect_locale` | `false` | Auto-detect from device on boot |
+| `send_device_locale` | `false` | Send the device language as [`X-Device-Locale`](#automatic-http-headers) |
 | `remember_key` | `'magic_locale'` | Vault key a [remembered locale](#remembering-the-locale) is stored under |
 | `path` | `'assets/lang'` | Translation JSON files path |
 
@@ -459,22 +460,24 @@ MaterialApp(
 <a name="automatic-http-headers"></a>
 ## Automatic HTTP Headers
 
-When `LocalizationServiceProvider` is registered, Magic automatically attaches three headers to every outgoing HTTP request via `LocalizationInterceptor`. No manual setup is required.
+When `LocalizationServiceProvider` is registered, Magic automatically attaches `Accept-Language` and `X-Timezone` to every outgoing HTTP request via `LocalizationInterceptor`, and `X-Device-Locale` when you turn it on. No other setup is required.
 
 | Header | Value | Example |
 |:---|:---|:---|
 | `Accept-Language` | Current locale language code | `en`, `tr`, `es` |
 | `X-Timezone` | Current IANA timezone identifier | `Europe/Istanbul`, `America/New_York` |
-| `X-Device-Locale` | The device's first preferred language, as a BCP 47 tag | `pt-BR`, `de`, `zh-Hans-CN` |
+| `X-Device-Locale` | The device's first preferred language, as a BCP 47 tag (only with `send_device_locale: true`) | `pt-BR`, `de`, `zh-Hans-CN` |
 
 Every value is resolved at request-time, so it always reflects the locale and timezone that are active when the request is dispatched.
 
 `Accept-Language` carries the language code of the app's current locale. `X-Device-Locale` carries what the device or browser prefers, even a language the app does not ship, which is what a backend needs to learn which languages its users speak. It is read from `PlatformDispatcher.locale` (the browser's `navigator.languages` on the web) and left out when the platform reports no language (`und`).
 
+`X-Device-Locale` is off until `send_device_locale` is `true` in `config/localization.dart`. A web app calling an API on another origin has its requests preflighted, and a server that lists its allowed headers (as it already must for `X-Timezone`) refuses a header it does not list, so add `X-Device-Locale` to that list before you turn it on.
+
 ```dart
-// When the current locale is 'tr', the timezone is 'Europe/Istanbul' and the
-// device prefers Brazilian Portuguese, every Http.get/post/put/delete call
-// automatically includes:
+// When the current locale is 'tr', the timezone is 'Europe/Istanbul', the
+// device prefers Brazilian Portuguese and send_device_locale is true, every
+// Http.get/post/put/delete call automatically includes:
 //
 //   Accept-Language: tr
 //   X-Timezone: Europe/Istanbul
