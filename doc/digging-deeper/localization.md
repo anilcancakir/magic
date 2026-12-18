@@ -469,7 +469,7 @@ When `LocalizationServiceProvider` is registered, Magic automatically attaches t
 
 Every value is resolved at request-time, so it always reflects the locale and timezone that are active when the request is dispatched.
 
-`Accept-Language` carries the app's own locale, so it always names one of `supported_locales`. `X-Device-Locale` carries what the device or browser prefers, even a language the app does not ship, which is what a backend needs to learn which languages its users speak. It is read from `PlatformDispatcher.locale` (the browser's `navigator.languages` on the web) and left out when the platform reports no language (`und`).
+`Accept-Language` carries the app's own current locale, which is normally one of `supported_locales`. `X-Device-Locale` carries what the device or browser prefers, even a language the app does not ship, which is what a backend needs to learn which languages its users speak. It is read from `PlatformDispatcher.locale` (the browser's `navigator.languages` on the web) and left out when the platform reports no language (`und`).
 
 ```dart
 // When the current locale is 'tr', the timezone is 'Europe/Istanbul' and the

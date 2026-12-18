@@ -55,11 +55,12 @@ void main() {
 
       final result = interceptor.onRequest(request) as MagicRequest;
 
+      // The test platform reports a real locale, so the header is present,
+      // not a null matched against a null.
+      expect(result.headers['X-Device-Locale'], isNotNull);
       expect(
         result.headers['X-Device-Locale'],
-        LocalizationInterceptor.deviceLanguageTag(
-          PlatformDispatcher.instance.locale,
-        ),
+        PlatformDispatcher.instance.locale.toLanguageTag(),
       );
     });
 
