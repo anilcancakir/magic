@@ -5,7 +5,7 @@ version: 0.4.3
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.8.0 | Skill v0.4.2 (2026-12-19). API surface verified against lib/src. -->
+<!-- magic 1.9.0 | Skill v0.4.3 (2026-12-20). API surface verified against lib/src. -->
 
 # Magic Framework
 
