@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A layout group can choose how its shell clips its pages.** go_router clips a `ShellRoute`'s nested navigator to its own box (`Clip.hardEdge`), and the router passed no clip, so a layout that sizes the shell to its content (a sign-in card centred on the screen) cut off whatever its pages painted past that box: the outset focus ring of a button, link or checkbox flush with the card's edge lost that side. `MagicRoute.group(clipBehavior:)` and `MagicRoute.layout(clipBehavior:)` take a `Clip`, forwarded to the `ShellRoute`; the default stays `Clip.hardEdge`, so existing apps paint as before. Groups merged by one `layoutId` take the clip of the first group registered, as they take its builder. (`lib/src/routing/route_definition.dart`, `lib/src/routing/magic_router.dart`, `lib/src/facades/route.dart`, `doc/basics/routing.md`)
+
 ## [1.8.0] - 2026-12-19
 
 ### Added
