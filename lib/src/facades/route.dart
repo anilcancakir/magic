@@ -132,7 +132,8 @@ class MagicRoute {
   /// [clipBehavior] is how the shell's navigator clips its pages
   /// ([LayoutDefinition.clipBehavior]); it defaults to go_router's
   /// [Clip.hardEdge]. Like the layout builder, groups merged by [layoutId]
-  /// take the clip of the first group registered.
+  /// take the clip of the first group registered. A clip other than the
+  /// default with no [layout] has no shell to clip, and fails an assertion.
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],
@@ -147,6 +148,11 @@ class MagicRoute {
       wrapPage == null || layout != null,
       'MagicRoute.group: wrapPage wraps the pages of a layout; pass layout: '
       'too, or join the shell by its layoutId from a group that has one.',
+    );
+    assert(
+      clipBehavior == Clip.hardEdge || layout != null,
+      'MagicRoute.group: clipBehavior clips the shell of a layout; pass '
+      'layout: too, or set it on the group of the layoutId that has one.',
     );
 
     // If layout is provided, start collecting routes

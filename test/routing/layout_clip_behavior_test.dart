@@ -69,6 +69,16 @@ void main() {
       expect(shellRoute().clipBehavior, Clip.none);
     });
 
+    test('refuses a clip with no layout whose shell it would clip', () {
+      expect(
+        () => MagicRoute.group(
+          clipBehavior: Clip.none,
+          routes: () => MagicRoute.page('/a', () => const Text('a')),
+        ),
+        throwsAssertionError,
+      );
+    });
+
     test('MagicRoute.layout takes the clip too', () {
       MagicRoute.layout(
         builder: (child) => child,

@@ -416,7 +416,7 @@ MagicRoute.group(
 );
 ```
 
-The value goes to the `ShellRoute` and from there to its nested `Navigator`. Groups merged by one `layoutId` take the clip of the first group registered, as they take its builder. `MagicRoute.layout()` takes the same `clipBehavior:`.
+The value goes to the `ShellRoute` and from there to its nested `Navigator`. Groups merged by one `layoutId` take the clip of the first group registered, as they take its builder. A `clipBehavior:` other than the default on a group with no `layout:` fails an assertion, since there is no shell to clip. `MagicRoute.layout()` takes the same `clipBehavior:`.
 
 > [!TIP]
 > Use layouts for any UI that should persist across page navigation, such as sidebars, bottom navigation bars, or headers.
