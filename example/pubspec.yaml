@@ -38,7 +38,7 @@ dependencies:
     path: ..
     version: 1.9.0
   dowel: ^1.1.0
-  material_ui: ^1.11.1
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:
