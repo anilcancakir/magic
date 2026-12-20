@@ -184,7 +184,18 @@ MagicRoute.toNamed('route.name', params: {}, query: {});
 // Route definition
 MagicRoute.page('/path', () => Widget());
 MagicRoute.group(prefix: '/admin', routes: () {});
+
+// Layout shell; clipBehavior defaults to Clip.hardEdge, go_router's own
+MagicRoute.group(
+  layoutId: 'guest',
+  layout: (child) => GuestCard(child: child),
+  clipBehavior: Clip.none,
+  routes: () {},
+);
+MagicRoute.layout(builder: (child) => AppLayout(child: child), routes: []);
 ```
+
+`MagicRoute.group()` and `MagicRoute.layout()` take `wrapPage:` and `clipBehavior:` (default `Clip.hardEdge`) for the shell; see [Routing](../basics/routing.md#shell-clipping).
 
 ### Http
 

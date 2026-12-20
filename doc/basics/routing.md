@@ -13,6 +13,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
     - [Prefixes](#prefixes)
     - [Layouts (Shell Routes)](#layouts-shell-routes)
         - [Wrapping Each Page](#wrapping-each-page)
+        - [Shell Clipping](#shell-clipping)
 - [Standalone Layouts](#standalone-layouts)
 - [A Layer Above Every Page](#a-layer-above-every-page)
 - [Context-Free Navigation](#context-free-navigation)
@@ -398,6 +399,24 @@ MagicRoute.group(
 ```
 
 The wrapper rides the page's transition, inside the opaque page background. Groups merged by one `layoutId` share the first wrapper any of them declares, so pages a plugin registers into the app's shell are wrapped too; declare it on one group only, since two different wrappers on one shell fail an assertion, as does a `wrapPage` on a group with no `layout:`. An overlay route opens above the shell and is not wrapped. `MagicRoute.layout()` takes the same `wrapPage:`.
+
+<a name="shell-clipping"></a>
+#### Shell Clipping
+
+The shell's navigator clips its pages to the box the layout gives it, go_router's `Clip.hardEdge` default. A layout that sizes the shell to its content, such as a sign-in card centred on the screen, therefore cuts off anything a page paints outside that box: the outset focus ring of a button or link flush with the card's edge loses that side. Pass `clipBehavior: Clip.none` to let the pages paint past it:
+
+```dart
+MagicRoute.group(
+  layoutId: 'guest',
+  layout: (child) => GuestCard(child: child),
+  clipBehavior: Clip.none,
+  routes: () {
+    MagicRoute.page('/login', () => LoginView());
+  },
+);
+```
+
+The value goes to the `ShellRoute` and from there to its nested `Navigator`. Groups merged by one `layoutId` take the clip of the first group registered, as they take its builder. A `clipBehavior:` other than the default on a group with no `layout:` fails an assertion, since there is no shell to clip. `MagicRoute.layout()` takes the same `clipBehavior:`.
 
 > [!TIP]
 > Use layouts for any UI that should persist across page navigation, such as sidebars, bottom navigation bars, or headers.
@@ -899,6 +918,7 @@ Widget build(BuildContext context) {
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |
 | Giving two groups the same layout widget but no shared `layoutId` | Each group compiles to its own shell, so moving between them rebuilds the layout; give the groups one `layoutId` |
+| A focus ring or shadow cut off at the edge of a layout sized to its content | The shell's navigator clips to its own box by default; pass `clipBehavior: Clip.none` to the layout group |
 | Wrapping a dialog overlay panel in a full-frame `Material` to fix its text style | The dialog already puts a transparent `Material` above the panel; add a `Material` only where the panel needs its own surface, and keep it off the scrim around the panel |
 
 <a name="related-documentation"></a>

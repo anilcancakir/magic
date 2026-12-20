@@ -386,6 +386,13 @@ class LayoutDefinition {
   /// above the shell.
   final LayoutPageWrapper? wrapPage;
 
+  /// How the shell's navigator clips its pages, forwarded to go_router's
+  /// `ShellRoute`. The default [Clip.hardEdge] is go_router's own: the
+  /// navigator cuts off anything a page paints outside the box the layout
+  /// gives it, so a layout sized to its content (a centred card) loses the
+  /// outset focus ring of a control on its edge unless it passes [Clip.none].
+  final Clip clipBehavior;
+
   /// Child routes rendered inside this layout.
   final List<RouteDefinition> children;
 
@@ -393,6 +400,7 @@ class LayoutDefinition {
     this.id,
     required this.builder,
     this.wrapPage,
+    this.clipBehavior = Clip.hardEdge,
     required this.children,
   });
 }

@@ -128,6 +128,12 @@ class MagicRoute {
   /// route, with that page's state ([LayoutPageWrapper]). Groups merged by
   /// [layoutId] share the first wrapper any of them declares. A wrapper with
   /// no [layout] has no shell to wrap pages in, and fails an assertion.
+  ///
+  /// [clipBehavior] is how the shell's navigator clips its pages
+  /// ([LayoutDefinition.clipBehavior]); it defaults to go_router's
+  /// [Clip.hardEdge]. Like the layout builder, groups merged by [layoutId]
+  /// take the clip of the first group registered. A clip other than the
+  /// default with no [layout] has no shell to clip, and fails an assertion.
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],
@@ -135,12 +141,18 @@ class MagicRoute {
     Widget Function(Widget child)? layout,
     String? layoutId,
     LayoutPageWrapper? wrapPage,
+    Clip clipBehavior = Clip.hardEdge,
     required void Function() routes,
   }) {
     assert(
       wrapPage == null || layout != null,
       'MagicRoute.group: wrapPage wraps the pages of a layout; pass layout: '
       'too, or join the shell by its layoutId from a group that has one.',
+    );
+    assert(
+      clipBehavior == Clip.hardEdge || layout != null,
+      'MagicRoute.group: clipBehavior clips the shell of a layout; pass '
+      'layout: too, or set it on the group of the layoutId that has one.',
     );
 
     // If layout is provided, start collecting routes
@@ -181,6 +193,7 @@ class MagicRoute {
           id: layoutId,
           builder: layout,
           wrapPage: wrapPage,
+          clipBehavior: clipBehavior,
           children: collected,
         ),
       );
@@ -207,18 +220,21 @@ class MagicRoute {
   /// middleware and a shared `layoutId`.
   ///
   /// The layout widget should include a `MagicRouterOutlet` or use
-  /// the `child` parameter to render nested content. [wrapPage] is the
-  /// per-page hook [group] describes.
+  /// the `child` parameter to render nested content. [wrapPage] and
+  /// [clipBehavior] are the per-page hook and the shell clip [group]
+  /// describes.
   static void layout({
     String? id,
     required Widget Function(Widget child) builder,
     LayoutPageWrapper? wrapPage,
+    Clip clipBehavior = Clip.hardEdge,
     required List<RouteDefinition> routes,
   }) {
     final layout = LayoutDefinition(
       id: id,
       builder: builder,
       wrapPage: wrapPage,
+      clipBehavior: clipBehavior,
       children: routes,
     );
 

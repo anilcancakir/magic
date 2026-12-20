@@ -534,6 +534,7 @@ class MagicRouter {
 
       goRoutes.add(
         ShellRoute(
+          clipBehavior: layout.clipBehavior,
           // The page is named here: with only a `builder` go_router picks a
           // `MaterialPage` or a `NoTransitionPage` by looking for a
           // `MaterialApp`, and go_router 18 recognises material_ui's alone.
@@ -598,7 +599,7 @@ class MagicRouter {
   /// registered before it. A named group joins the slot of its id's first
   /// registration. Layouts without an ID remain separate ShellRoutes. When
   /// multiple layouts share an ID, children are concatenated in registration
-  /// order and the first builder wins.
+  /// order and the first builder wins, with its clip.
   List<LayoutDefinition> _mergeLayouts() {
     final slots = <LayoutDefinition>[];
     final slotById = <String, int>{};
@@ -633,6 +634,7 @@ class MagicRouter {
         // its pages into the app's shell declares none, and its pages still
         // live in that shell.
         wrapPage: slots[slot].wrapPage ?? layout.wrapPage,
+        clipBehavior: slots[slot].clipBehavior,
         children: [...slots[slot].children, ...layout.children],
       );
     }
