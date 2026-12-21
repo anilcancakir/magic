@@ -12,6 +12,18 @@ class _ThrowingCloseController extends MagicController {
   }
 }
 
+/// Throws before it reaches `super.onClose()`, as an override that cleans up
+/// first and fails there would.
+class _ThrowingBeforeSuperController extends MagicController {
+  final bool failClose = true;
+
+  @override
+  void onClose() {
+    if (failClose) throw StateError('close failed');
+    super.onClose();
+  }
+}
+
 class _CountingController extends MagicController {
   int closeCount = 0;
 
@@ -131,6 +143,18 @@ void main() {
 
       expect(_notifierDisposed(controller), isTrue);
       expect(magicControllerNotifierReleased(controller), isTrue);
+    });
+
+    test('marks the controller closed when onClose throws before its super '
+        'call, so a late refreshUI does nothing', () {
+      final controller = _ThrowingBeforeSuperController();
+
+      expect(controller.dispose, throwsStateError);
+
+      expect(controller.isDisposed, isTrue);
+      // A refresh landing after disposal (an awaited request finishing) would
+      // notify a released notifier if the controller still read as open.
+      controller.refreshUI();
     });
   });
 }

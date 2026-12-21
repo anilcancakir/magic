@@ -37,10 +37,6 @@ abstract class MagicController extends ChangeNotifier {
   /// Whether [dispose] has started, so a second call returns at once.
   bool _disposing = false;
 
-  /// Whether [ChangeNotifier.dispose] has run. Separate from [_disposed],
-  /// which a manual [onClose] sets without releasing the notifier.
-  bool _notifierDisposed = false;
-
   /// Whether the controller has been initialized.
   bool get initialized => _initialized;
 
@@ -67,8 +63,9 @@ abstract class MagicController extends ChangeNotifier {
   ///
   /// Safe to call twice: `Magic.delete` disposes the controller it removes,
   /// and an owner that also disposes it must not trip the notifier's
-  /// used-after-dispose assertion. The notifier is released even when
-  /// [onClose] throws, and the error still propagates.
+  /// used-after-dispose assertion. The controller reads as closed and the
+  /// notifier is released even when [onClose] throws (an override that fails
+  /// before its `super.onClose()` included), and the error still propagates.
   @override
   void dispose() {
     if (_disposing) return;
@@ -79,8 +76,9 @@ abstract class MagicController extends ChangeNotifier {
         onClose();
       }
     } finally {
+      _disposed = true;
       super.dispose();
-      _notifierDisposed = true;
+      _releasedNotifiers[this] = true;
     }
   }
 
@@ -429,12 +427,20 @@ abstract class SimpleMagicController extends MagicController {
   }
 }
 
+/// The controllers whose [MagicController.dispose] released the notifier.
+///
+/// Kept outside the instance, so a class that implements [MagicController]
+/// rather than extending it is read without touching private state it does
+/// not have (that read throws).
+final Expando<bool> _releasedNotifiers = Expando<bool>();
+
 /// Whether [MagicController.dispose] has released [controller]'s notifier.
 ///
 /// Unlike [MagicController.isDisposed], a manual [MagicController.onClose]
-/// leaves it false. A top-level function rather than a getter, so the
-/// controller's interface gains no member; `MagicTest` reads it to dispose
+/// leaves it false, and so does a controller that implements the interface
+/// with a dispose of its own. A top-level function rather than a getter, so
+/// the controller's interface gains no member; `MagicTest` reads it to dispose
 /// each registered controller exactly once, and the barrel hides it.
 @internal
 bool magicControllerNotifierReleased(MagicController controller) =>
-    controller._notifierDisposed;
+    _releasedNotifiers[controller] ?? false;
