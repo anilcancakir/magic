@@ -32,7 +32,9 @@ jobs:
   # approve anyway. Only the `minor-and-patch` group is armed: a major, a
   # PR outside the group and a bump of the ecosystem's own packages
   # (excluded from the group) open as separate pull requests and wait for
-  # review. The write token runs no action, only the runner's own `gh`.
+  # review. The write token runs no action, only the runner's own `gh`, and
+  # a PR that edits a workflow (every github-actions bump) is never armed: its
+  # metadata came from the action code that same PR proposes.
   auto-merge:
     needs: metadata
     permissions:
@@ -46,4 +48,9 @@ jobs:
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh pr merge --auto --merge "$PR_URL"
+        run: |
+          if gh pr diff "$PR_URL" --name-only | grep -q '^\.github/workflows/'; then
+            echo "The PR edits a workflow, so it waits for review."
+            exit 0
+          fi
+          gh pr merge --auto --merge "$PR_URL"
