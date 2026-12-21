@@ -178,6 +178,7 @@ MagicRoute.to('/path');
 MagicRoute.to('/search', query: {'q': 'flutter'});
 MagicRoute.push('/path');
 MagicRoute.back();
+MagicRoute.backTo('/path');      // Close every page above an earlier one
 MagicRoute.replace('/path');
 MagicRoute.toNamed('route.name', params: {}, query: {});
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
@@ -44,7 +45,7 @@ void main() {
 
   /// Boots the router as the web build does, with a counting back hook.
   Future<void> pumpWebRouter(WidgetTester tester) async {
-    MagicRouter.instance.browserBack = () => backs++;
+    MagicRouter.instance.browserBack = (_) => backs++;
     recordReports(tester);
     await tester.pumpWidget(
       MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
@@ -718,6 +719,150 @@ void main() {
       expect(find.text('form'), findsOneWidget);
       expect(browser.index, 1);
     });
+
+    group('backTo()', () {
+      /// `/stock` with three detail pages pushed one frame apart, so each
+      /// owns the browser entry its push added.
+      Future<void> openDetails(WidgetTester tester) async {
+        await pumpBrowser(tester, initial: '/stock');
+        for (final String id in ['1', '2', '3']) {
+          MagicRoute.to('/detail/$id');
+          await tester.pumpAndSettle();
+        }
+        expect(browser.index, 3);
+      }
+
+      testWidgets('steps the browser back past every page above in one go', (
+        tester,
+      ) async {
+        register();
+        await openDetails(tester);
+
+        MagicRoute.backTo('/detail/1');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 1);
+        expect(browser.index, 1);
+        expect(browser.paths, [
+          '/stock',
+          '/detail/1',
+          '/detail/2',
+          '/detail/3',
+        ]);
+        expect(find.text('detail 1'), findsOneWidget);
+        expect(find.text('detail 3'), findsNothing);
+      });
+
+      testWidgets('reaches the page the stack started from', (tester) async {
+        register();
+        await openDetails(tester);
+
+        MagicRoute.backTo('/stock');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 1);
+        expect(browser.index, 0);
+        expect(find.text('stock'), findsOneWidget);
+      });
+
+      testWidgets('a refusing guard leaves the browser where it is', (
+        tester,
+      ) async {
+        register(canDismiss: () => false);
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/detail/1');
+        await tester.pumpAndSettle();
+        MagicRoute.to('/stock/sheet');
+        await tester.pumpAndSettle();
+
+        MagicRoute.backTo('/stock');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 0);
+        expect(browser.index, 2);
+        expect(find.text('sheet'), findsOneWidget);
+      });
+
+      testWidgets('a granting guard is asked again when the browser restores', (
+        tester,
+      ) async {
+        // The sheet also polls its guard while it builds and animates, so only
+        // an ask made between frames is the router's.
+        var asked = 0;
+        register(
+          canDismiss: () {
+            if (SchedulerBinding.instance.schedulerPhase ==
+                SchedulerPhase.idle) {
+              asked++;
+            }
+
+            return true;
+          },
+        );
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/detail/1');
+        await tester.pumpAndSettle();
+        MagicRoute.to('/stock/sheet');
+        await tester.pumpAndSettle();
+        asked = 0;
+
+        MagicRoute.backTo('/stock');
+        expect(asked, 1);
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 1);
+        expect(browser.index, 0);
+        expect(find.text('stock'), findsOneWidget);
+        expect(asked, 2, reason: 'once before the step, once on the restore');
+      });
+
+      testWidgets('twice in one frame steps the browser once', (tester) async {
+        register();
+        await openDetails(tester);
+
+        MagicRoute.backTo('/detail/1');
+        MagicRoute.backTo('/stock');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 1);
+        expect(browser.index, 1);
+        expect(find.text('detail 1'), findsOneWidget);
+      });
+
+      testWidgets('does nothing while a step back is in flight', (
+        tester,
+      ) async {
+        register();
+        await openDetails(tester);
+
+        MagicRoute.back();
+        MagicRoute.backTo('/stock');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 1);
+        expect(browser.index, 2);
+        expect(find.text('detail 2'), findsOneWidget);
+      });
+
+      testWidgets('closes in the app when a page above owns no entry', (
+        tester,
+      ) async {
+        // Both pushes land in one frame, so one entry carries them and the
+        // entry before the top is not the page beneath it.
+        register();
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/detail/1');
+        MagicRoute.to('/detail/2');
+        await tester.pumpAndSettle();
+
+        MagicRoute.backTo('/stock');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 0);
+        expect(find.text('stock'), findsOneWidget);
+        expect(find.text('detail 2'), findsNothing);
+      });
+    });
   });
 
   testWidgets('a navigation deferred over a guarded sheet does nothing after '
@@ -743,10 +888,10 @@ void main() {
 /// A browser's session history: entries, the current index, and Back.
 ///
 /// A report with `replace: false` drops every entry after the current one
-/// and appends; `replace: true` overwrites the current one. `history.back()`
-/// moves the index back once [answerAfter] has passed, relative to the
-/// index at that moment as a browser does, and hands the entry it lands on
-/// to the router as platform route information.
+/// and appends; `replace: true` overwrites the current one. `history.go(-n)`
+/// moves the index back n entries once [answerAfter] has passed, relative to
+/// the index at that moment as a browser does, and hands the entry it lands
+/// on to the router as platform route information.
 class _FakeBrowser {
   final List<RouteInformation> entries = [RouteInformation(uri: Uri())];
   int index = 0;
@@ -771,20 +916,20 @@ class _FakeBrowser {
     index++;
   }
 
-  void back() {
+  void back(int steps) {
     backs++;
-    Timer(answerAfter, _traverseBack);
+    Timer(answerAfter, () => _traverseBack(steps));
   }
 
   /// The browser's own Back button.
   Future<void> pressBack(WidgetTester tester) async {
-    _traverseBack();
+    _traverseBack(1);
     await tester.pumpAndSettle();
   }
 
-  void _traverseBack() {
-    if (index == 0) return;
-    index--;
+  void _traverseBack(int steps) {
+    if (index - steps < 0) return;
+    index -= steps;
     provider.didPushRouteInformation(entries[index]);
   }
 }

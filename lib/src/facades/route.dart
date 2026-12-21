@@ -412,6 +412,23 @@ class MagicRoute {
     MagicRouter.instance.back(fallback: fallback);
   }
 
+  /// Go back to an earlier page in the stack, closing every page above it.
+  ///
+  /// The page at [path] and the pages under it keep their state. Each closing
+  /// page's `canDismiss` guard is asked top first, and one refusal closes
+  /// nothing. A query in [path] is compared; none matches the page whatever
+  /// its query. A page that is not in the stack
+  /// is opened as a fresh root instead, at [fallback] when given. See
+  /// [MagicRouter.backTo].
+  ///
+  /// ```dart
+  /// MagicRoute.backTo('/files/movies');
+  /// MagicRoute.backTo('/files/movies', fallback: '/files');
+  /// ```
+  static void backTo(String path, {String? fallback}) {
+    MagicRouter.instance.backTo(path, fallback: fallback);
+  }
+
   /// Replace the current route.
   ///
   /// ```dart
