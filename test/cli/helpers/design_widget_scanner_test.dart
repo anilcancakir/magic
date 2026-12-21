@@ -250,6 +250,170 @@ void main() {
       test('after a string on the same line still exempts', () {
         expect(scanUi("final b = Text('a'); // wind: legacy\n"), isEmpty);
       });
+
+      test('inside a block comment on the same line is no marker', () {
+        expect(scanUi('Text(x); /* // wind: example */\n'), <String>['1:Text']);
+      });
+
+      test('inside a multi-line string on the line above is no marker', () {
+        expect(
+          scanUi(
+            "final s = '''\n"
+            '// wind: example\n'
+            "'''; final w = Text(a);\n",
+          ),
+          <String>['3:Text'],
+        );
+      });
+
+      test('inside a multi-line block comment above is no marker', () {
+        expect(scanUi('/*\n// wind: example\n*/ Text(a);\n'), <String>[
+          '3:Text',
+        ]);
+        expect(scanUi('/* start\n// wind: example */\nText(a);\n'), <String>[
+          '3:Text',
+        ]);
+      });
+
+      test('inside a string on the line above is no marker', () {
+        expect(
+          scanUi("final hint = '// wind: x';\nfinal w = Text('a');\n"),
+          <String>['2:Text'],
+        );
+      });
+
+      test('a doc comment is no marker', () {
+        expect(scanUi('/// wind: x\nText(a);\n'), <String>['2:Text']);
+        expect(scanUi('Text(a); /// wind: x\n'), <String>['1:Text']);
+      });
+
+      test('after other code or a block comment above does not exempt', () {
+        expect(scanUi('final a = 1; // wind: x\nText(a);\n'), <String>[
+          '2:Text',
+        ]);
+        expect(scanUi('/* note */ // wind: x\nText(a);\n'), <String>['2:Text']);
+      });
+    });
+
+    group('a named constructor split by whitespace or a comment', () {
+      test('is flagged and reported without the gap', () {
+        expect(
+          scanUi(
+            'final a = SizedBox .expand(child: x);\n'
+            'final b = Positioned. fill(child: x);\n'
+            'final c = SizedBox /* note */ .expand(child: x);\n'
+            'final d = SizedBox\n    .square(dimension: 4);\n',
+          ),
+          <String>[
+            '1:SizedBox.expand',
+            '2:Positioned.fill',
+            '3:SizedBox.expand',
+            '4:SizedBox.square',
+          ],
+        );
+      });
+
+      test('SizedBox . shrink stays exempt', () {
+        expect(scanUi('final w = SizedBox . shrink();\n'), isEmpty);
+      });
+    });
+
+    group('a Flutter import prefix', () {
+      test('flags <prefix>.Widget( with the bare widget name', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/widgets.dart' as widgets;\n"
+            'final w = widgets.Row(children: x);\n',
+          ),
+          <String>['2:Row'],
+        );
+      });
+
+      test('flags <prefix>.Widget.constructor( and exempts .shrink', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/material.dart' as m;\n"
+            'final a = m.SizedBox.expand(child: x);\n'
+            'final b = m.SizedBox.shrink();\n',
+          ),
+          <String>['2:SizedBox.expand'],
+        );
+      });
+
+      test('covers cupertino, material_ui and a deferred import', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/cupertino.dart' as c;\n"
+            'import "package:material_ui/material_ui.dart" as mu;\n'
+            "import 'package:flutter/widgets.dart' deferred as w;\n"
+            'final a = c.Text(x);\n'
+            'final b = mu.Padding(padding: p);\n'
+            'final d = w.Center(child: x);\n',
+          ),
+          <String>['4:Text', '5:Padding', '6:Center'],
+        );
+      });
+
+      test('still works with a show or hide clause after as', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/material.dart' as m show Row;\n"
+            "import 'package:flutter/widgets.dart' as w hide Text;\n"
+            'final a = m.Row(children: x);\n'
+            'final b = w.Column(children: x);\n',
+          ),
+          <String>['3:Row', '4:Column'],
+        );
+      });
+
+      test('ignores a prefix that is not a Flutter import', () {
+        expect(
+          scanUi(
+            "import 'package:other/other.dart' as other;\n"
+            "import 'package:flutter/material.dart' as m;\n"
+            'final a = other.Text(x);\n'
+            'final b = xm.Row(x);\n'
+            'final c = foo.m.Row(x);\n',
+          ),
+          isEmpty,
+        );
+      });
+
+      test('ignores a prefix named only in a comment or a string', () {
+        expect(
+          scanUi(
+            "// import 'package:flutter/material.dart' as m;\n"
+            "const s = \"import 'package:flutter/material.dart' as q;\";\n"
+            'final a = m.Row(x);\n'
+            'final b = q.Row(x);\n',
+          ),
+          isEmpty,
+        );
+      });
+
+      test('a prefix does not leak into the next file', () {
+        _write(
+          root,
+          'lib/ui/a.dart',
+          "import 'package:flutter/material.dart' as m;\n",
+        );
+        _write(root, 'lib/ui/b.dart', 'final w = m.Row(x);\n');
+
+        expect(
+          DesignWidgetScanner.scan(root.path, const <String>['lib/ui']),
+          isEmpty,
+        );
+      });
+
+      test('an unprefixed import leaves bare widgets flagged', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/material.dart';\n"
+            'final w = Row(children: x);\n',
+          ),
+          <String>['2:Row'],
+        );
+      });
     });
 
     group('with an allowlist', () {

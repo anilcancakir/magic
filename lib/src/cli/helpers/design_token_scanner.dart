@@ -6,6 +6,11 @@ import 'package:path/path.dart' as p;
 /// A raw colour literal found by [DesignTokenScanner.scan].
 typedef DesignTokenHit = ({String path, int line});
 
+/// A `//` or `///` comment found by [DesignTokenScanner.stripComments]: its
+/// 1-based [line], its 0-based [column] within that line, and its [text] from
+/// the slashes to the end of the line.
+typedef DesignLineComment = ({int line, int column, String text});
+
 /// The paths `design:lint --dart` skips, read from `.design-token-allowlist`.
 ///
 /// One entry per line, `<path> | <reason>`. The path is everything before the
@@ -197,11 +202,21 @@ class DesignTokenScanner {
   /// own. An unclosed single-line string ends at its line, as the compiler
   /// would report it. An unterminated block comment returns [source] whole:
   /// a gate that over-reports beats one that silently drops the file's tail.
-  static String stripComments(String source, {bool blankStrings = false}) {
+  ///
+  /// Every `//` or `///` comment the lexer reaches in code, in source order, is
+  /// appended to [lineComments] when given; one inside a string or a block
+  /// comment is not a comment and is never listed.
+  static String stripComments(
+    String source, {
+    bool blankStrings = false,
+    List<DesignLineComment>? lineComments,
+  }) {
     final out = StringBuffer();
     final stack = <_Frame>[_Frame.code()];
     var blockDepth = 0;
     var i = 0;
+    var line = 1;
+    var counted = 0;
 
     while (i < source.length) {
       final char = source[i];
@@ -232,7 +247,18 @@ class DesignTokenScanner {
       // 3. In code, a comment, a string opener or an interpolation's `}`.
       if (source.startsWith('//', i)) {
         final end = source.indexOf('\n', i);
-        i = end == -1 ? source.length : end;
+        final stop = end == -1 ? source.length : end;
+        if (lineComments != null) {
+          for (; counted < i; counted++) {
+            if (source.codeUnitAt(counted) == 0x0A) line++;
+          }
+          lineComments.add((
+            line: line,
+            column: i - (i == 0 ? -1 : source.lastIndexOf('\n', i - 1)) - 1,
+            text: source.substring(i, stop),
+          ));
+        }
+        i = stop;
         continue;
       }
       if (pair == '/*') {
