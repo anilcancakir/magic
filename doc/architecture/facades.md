@@ -196,7 +196,7 @@ MagicRoute.group(
 MagicRoute.layout(builder: (child) => AppLayout(child: child), routes: []);
 ```
 
-`MagicRoute.group()` and `MagicRoute.layout()` take `wrapPage:` and `clipBehavior:` (default `Clip.hardEdge`) for the shell; see [Routing](../basics/routing.md#shell-clipping).
+`MagicRoute.group()` and `MagicRoute.layout()` take `wrapPage:` and `clipBehavior:` (default `Clip.hardEdge`) for the shell; see [Routing](../basics/routing.md#shell-clipping). They also take `transparentPages:` (default `false`) to draw the shell's pages over the layout with no opaque ground; see [Routing](../basics/routing.md#see-through-pages).
 
 ### Http
 

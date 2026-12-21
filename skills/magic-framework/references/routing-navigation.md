@@ -115,6 +115,7 @@ MagicRoute.group(
 | `layoutId` | `String?` | Groups sharing a `layoutId` share one `ShellRoute`; without one, or with a different one, the group is a separate shell |
 | `wrapPage` | `Widget Function(Widget page, GoRouterState state)?` | Wraps each page of the layout inside its own route with that page's state; merged groups share the first one declared; overlays are not wrapped |
 | `clipBehavior` | `Clip` | How the shell's navigator clips its pages, default `Clip.hardEdge` (go_router's); `Clip.none` lets a page paint past a layout sized to its content, such as a focus ring on a card's edge; merged groups take the first group's clip |
+| `transparentPages` | `bool` | Draw the layout's pages over it with a transparent `Material` instead of the opaque page ground, for a layout that paints a backdrop; default `false`; merged groups are see-through when any group asks; an animated push inside shows the outgoing page through until it ends; needs `layout:` |
 | `routes` | `void Function()` | Callback to register child routes |
 
 ## Resource Routes (ResourceController)
