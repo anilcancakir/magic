@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
@@ -780,6 +781,39 @@ void main() {
         expect(browser.backs, 0);
         expect(browser.index, 2);
         expect(find.text('sheet'), findsOneWidget);
+      });
+
+      testWidgets('a granting guard is asked again when the browser restores', (
+        tester,
+      ) async {
+        // The sheet also polls its guard while it builds and animates, so only
+        // an ask made between frames is the router's.
+        var asked = 0;
+        register(
+          canDismiss: () {
+            if (SchedulerBinding.instance.schedulerPhase ==
+                SchedulerPhase.idle) {
+              asked++;
+            }
+
+            return true;
+          },
+        );
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/detail/1');
+        await tester.pumpAndSettle();
+        MagicRoute.to('/stock/sheet');
+        await tester.pumpAndSettle();
+        asked = 0;
+
+        MagicRoute.backTo('/stock');
+        expect(asked, 1);
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 1);
+        expect(browser.index, 0);
+        expect(find.text('stock'), findsOneWidget);
+        expect(asked, 2, reason: 'once before the step, once on the restore');
       });
 
       testWidgets('twice in one frame steps the browser once', (tester) async {

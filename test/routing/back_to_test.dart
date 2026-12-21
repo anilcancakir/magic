@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
@@ -54,9 +55,12 @@ void main() {
     return pages;
   }
 
-  void register({bool Function()? canDismiss}) {
+  void register({
+    bool Function()? canDismiss,
+    bool Function()? canDismissPanel,
+  }) {
     MagicRoute.page('/', () => const Text('home'));
-    MagicRoute.page('/stock', () => const Text('stock'));
+    MagicRoute.page('/stock', () => const _Counter(label: 'stock'));
     MagicRoute.page('/plain', () => const Text('plain'));
     MagicRoute.page(
       '/folder/:dir',
@@ -71,6 +75,14 @@ void main() {
         child: Text('sheet'),
       ),
     ).overlay(base: '/stock', canDismiss: canDismiss);
+    MagicRoute.page(
+      '/stock/panel',
+      () => const SizedBox(
+        width: double.infinity,
+        height: 200,
+        child: Text('panel'),
+      ),
+    ).overlay(base: '/stock', canDismiss: canDismissPanel);
   }
 
   group('a page in the stack', () {
@@ -94,9 +106,13 @@ void main() {
       expect(find.textContaining('folder c'), findsNothing);
     });
 
-    testWidgets('reaches the page the stack started from', (tester) async {
+    testWidgets('reaches the page the stack started from and keeps its state', (
+      tester,
+    ) async {
       register();
       await pumpRouter(tester, initial: '/stock');
+      await tester.tap(find.text('stock: 0'));
+      await tester.pumpAndSettle();
       await open(tester, '/folder/a');
       await open(tester, '/folder/b');
 
@@ -104,7 +120,36 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(stack(), ['/stock']);
-      expect(find.text('stock'), findsOneWidget);
+      expect(find.text('stock: 1'), findsOneWidget);
+    });
+
+    testWidgets('keeps the query the stack started with', (tester) async {
+      register();
+      await pumpRouter(tester, initial: '/stock?tab=b');
+      await open(tester, '/folder/a');
+
+      MagicRoute.backTo('/stock');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/stock?tab=b']);
+    });
+
+    testWidgets('matches a location opened with a trailing slash', (
+      tester,
+    ) async {
+      register();
+      await pumpRouter(tester, initial: '/stock');
+      MagicRoute.push('/folder/a/');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('folder a: 0'));
+      await tester.pumpAndSettle();
+      await open(tester, '/folder/b');
+
+      MagicRoute.backTo('/folder/a/');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/stock', '/folder/a']);
+      expect(find.text('folder a: 1'), findsOneWidget);
     });
 
     testWidgets('matches an encoded segment the way to() opened it', (
@@ -244,17 +289,50 @@ void main() {
       expect(find.text('folder a: 0'), findsOneWidget);
     });
 
-    testWidgets('granting lets the jump through', (tester) async {
-      register(canDismiss: () => true);
+    testWidgets('granting lets the jump through, top page asked first', (
+      tester,
+    ) async {
+      final List<String> asked = [];
+      register(
+        canDismiss: () => _record(asked, 'sheet'),
+        canDismissPanel: () => _record(asked, 'panel'),
+      );
       await pumpRouter(tester, initial: '/stock');
-      await open(tester, '/folder/a');
       await open(tester, '/stock/sheet');
+      await open(tester, '/folder/a');
+      await open(tester, '/stock/panel');
+      asked.clear();
 
       MagicRoute.backTo('/stock');
       await tester.pumpAndSettle();
 
       expect(stack(), ['/stock']);
+      expect(asked, ['panel', 'sheet']);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('refusing below a granting top leaves the top closable', (
+      tester,
+    ) async {
+      final List<String> asked = [];
+      register(
+        canDismiss: () => false,
+        canDismissPanel: () => _record(asked, 'panel'),
+      );
+      await pumpRouter(tester, initial: '/stock');
+      await open(tester, '/stock/sheet');
+      await open(tester, '/folder/a');
+      await open(tester, '/stock/panel');
+      asked.clear();
+
+      MagicRoute.backTo('/stock');
+      expect(asked, ['panel']);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(asked, ['panel', 'panel']);
+      expect(stack(), ['/stock', '/stock/sheet', '/folder/a']);
     });
   });
 
@@ -326,6 +404,18 @@ void main() {
   test('throws before the router is built', () {
     expect(() => MagicRoute.backTo('/stock'), throwsStateError);
   });
+}
+
+/// Notes an exit guard's ask in [asked] and grants it.
+///
+/// An overlay also polls its guard while it builds and animates, so only an
+/// ask made between frames is the router's.
+bool _record(List<String> asked, String name) {
+  if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+    asked.add(name);
+  }
+
+  return true;
 }
 
 /// A page whose count lives in its [State], so a remount shows zero again.

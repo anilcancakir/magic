@@ -523,7 +523,7 @@ MagicRoute.back(fallback: '/dashboard');
 
 ### Back to an Earlier Page
 
-`MagicRoute.backTo(path)` goes back to a page already in the stack, closing every page above it in one move. It is what a breadcrumb wants: the reader drilled into `/files/movies`, then `/files/movies%2F2024`, then a third folder, and the crumb for `/files/movies` returns there with that page, and every page under it, keeping its state and the data it loaded, as if Back had been pressed once per page.
+`MagicRoute.backTo(path)` goes back to a page already in the stack, closing every page above it in one move. It is what a breadcrumb wants: the reader drilled into `/files/movies`, then `/files/movies%2F2024`, then a third folder, and the crumb for `/files/movies` returns there with that page, and every page under it, keeping its state and the data it loaded.
 
 ```dart
 // Each folder is pushed: the route is stacked()
@@ -539,9 +539,9 @@ MagicRoute.backTo('/files/movies', fallback: '/files');
 - The nearest matching page below the top wins. The location is compared the way `to()` handed it to the router, so an encoded segment matches whichever case its escapes are written in.
 - A query in `path` must match the page's query, as a set of parameters; a `path` without one matches the page whatever its query.
 - The page on top already being the one named does nothing.
-- Every exit guard of the pages being closed is asked, top first, and one refusal closes nothing.
+- The `canDismiss` exit guard of each page being closed is asked, top first, and one refusal closes nothing. A `PopScope` or `MagicForm.onWillPop` inside a page is not asked, as it is for a Back press.
 - A page that is not in the stack is opened with go_router's `go()` (the call `back(fallback:)` makes), at `fallback` when given and at `path` otherwise: the stack is replaced and nothing is recorded in the history.
-- On the web, when each page above was pushed with an entry of its own (see [Back Gestures and the Stack](#back-gestures-and-the-stack)), the browser steps back over all of them in one `history.go(-n)`, so Forward reopens them; otherwise they close in the app. A second call before the browser has answered does nothing, as with `back()`.
+- On the web, when each page above was pushed with an entry of its own (see [Back Gestures and the Stack](#back-gestures-and-the-stack)), the browser steps back over all of them in one `history.go(-n)`, so Forward reopens them one per press; otherwise they close in the app. The guards are asked again when the browser restores the target entry, as `back()` already does, so a guard that grants the first time and refuses the second leaves the app on the old page with the URL moved. A second call before the browser has answered does nothing, as with `back()`.
 
 ### From Controllers
 

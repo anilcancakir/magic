@@ -359,9 +359,14 @@ MagicRoute.back(fallback: '/home');
 
 // Go back to an earlier page in the stack (a breadcrumb): closes every page
 // above the nearest one opened at the path, which keeps its state. Query
-// compared only when the path has one; any refusing exit guard cancels it.
+// compared only when the path has one. Each closing page's canDismiss exit
+// guard is asked, top first, and one refusal closes nothing; a PopScope or
+// MagicForm.onWillPop is not asked.
 // Not in the stack: go() to the fallback, else to the path, as a fresh root.
-// Web: one history.go(-n) when every closing page owns its browser entry.
+// Web: one history.go(-n) when every closing page owns its browser entry;
+// Forward reopens them one per press, and the guards are asked again when the
+// browser restores the target entry, so a guard that refuses then leaves the
+// app on the old page with the URL moved.
 MagicRoute.backTo('/files/movies');
 MagicRoute.backTo('/files/movies', fallback: '/files');
 

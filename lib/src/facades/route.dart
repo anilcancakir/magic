@@ -414,9 +414,10 @@ class MagicRoute {
 
   /// Go back to an earlier page in the stack, closing every page above it.
   ///
-  /// The page at [path] and the pages under it keep their state, as when
-  /// Back is pressed once per page. A query in [path] is compared; none
-  /// matches the page whatever its query. A page that is not in the stack
+  /// The page at [path] and the pages under it keep their state. Each closing
+  /// page's `canDismiss` guard is asked top first, and one refusal closes
+  /// nothing. A query in [path] is compared; none matches the page whatever
+  /// its query. A page that is not in the stack
   /// is opened as a fresh root instead, at [fallback] when given. See
   /// [MagicRouter.backTo].
   ///

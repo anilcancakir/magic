@@ -1400,7 +1400,7 @@ class MagicRouter {
       // the caller.
       //
       // WHAT THE EMPTY URI COSTS DEPENDS ON THE go_router VERSION, so no line
-      // numbers here: this package allows `>=17.1.0 <19.0.0`.
+      // numbers here: this package allows `^18.1.4`.
       //
       //   - On 17.3.0 the decode path calls `findMatch` WITHOUT
       //     `RouteConfiguration.normalizeUri`, so the matcher runs
@@ -1625,18 +1625,21 @@ class MagicRouter {
   /// one move.
   ///
   /// The nearest page below the top opened at [path] is the one gone back
-  /// to. Its location is compared as `to()` passed it to go_router, so an
-  /// encoded segment matches whichever case its escapes are written in. A
+  /// to. Its location is compared as go_router stores it, so an encoded
+  /// segment matches whichever case its escapes are written in and a trailing
+  /// slash is ignored. A
   /// query in [path] is compared as a set of parameters; without one the
   /// page matches whatever query it carries. That page and every page under
   /// it keep their state, as when [back] closes one page at a time.
   ///
-  /// The page on top already being the one asked for does nothing. Every
-  /// exit guard of the pages being closed is asked, top first, and one
-  /// refusal closes nothing. On the web, when each page above owns its
-  /// browser entry, the browser steps back over all of them in one
-  /// traversal, as [back] does for one; otherwise they close in the app. A
-  /// call while such a step has not been answered does nothing.
+  /// The page on top already being the one asked for does nothing. The
+  /// `canDismiss` exit guard of each page being closed is asked, top first,
+  /// and one refusal closes nothing; a `PopScope` inside a page is not asked.
+  /// On the web, when each page above owns its browser entry, the browser
+  /// steps back over all of them in one traversal, as [back] does for one,
+  /// and the guards are asked again when it restores the target entry;
+  /// otherwise they close in the app. A call while such a step has not been
+  /// answered does nothing.
   ///
   /// A page not in the stack is opened as a fresh root with `go()`, at
   /// [fallback] when given and at [path] otherwise, the way [back] opens its
@@ -1658,7 +1661,7 @@ class MagicRouter {
     //    goes back to the copy closest to the reader.
     final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
     final List<(RouteMatch, Uri)> pages = _pagesOf(stack);
-    final Uri wanted = Uri.parse(path);
+    final Uri wanted = RouteConfiguration.normalizeUri(Uri.parse(path));
     if (pages.isNotEmpty && _isLocation(pages.last.$2, wanted)) return;
 
     final int index = pages.lastIndexWhere(
@@ -1686,9 +1689,16 @@ class MagicRouter {
     // 3. Otherwise drop the pages above in the app. The delegate asks each
     //    closing route's `onExit`, top first, and applies nothing on a
     //    refusal, which is what a guarded page needs and a `popUntil` over
-    //    it cannot get past.
+    //    it cannot get past. A refusal below a granting page leaves that
+    //    page open with its grant spent, so the grants are dropped.
     unawaited(
-      _router!.routerDelegate.setNewRoutePath(stack.remove(closing.first)),
+      _router!.routerDelegate.setNewRoutePath(stack.remove(closing.first)).then(
+        (_) {
+          if (identical(_router!.routerDelegate.currentConfiguration, stack)) {
+            _grantedExits.clear();
+          }
+        },
+      ),
     );
   }
 
