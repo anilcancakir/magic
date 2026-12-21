@@ -84,16 +84,19 @@ class DesignWidgetScanner {
 
       // The import URIs sit in strings, so the prefixes come from the pass
       // that keeps string content; the calls come from the one that blanks it.
+      // Both passes keep every offset, so an import line that is itself the
+      // content of a string reads as blanks in the blanked pass and is skipped.
       final lineComments = <DesignLineComment>[];
       final withStrings = DesignTokenScanner.stripComments(
         source,
         lineComments: lineComments,
       );
+      final code = DesignTokenScanner.stripComments(source, blankStrings: true);
       final prefixes = <String>{
         for (final match in _importPrefix.allMatches(withStrings))
-          match.group(2)!,
+          if (_isCode(code, match.start + match.group(0)!.indexOf('import')))
+            match.group(2)!,
       };
-      final code = DesignTokenScanner.stripComments(source, blankStrings: true);
 
       final markerColumns = <int, int>{
         for (final comment in lineComments)
@@ -120,6 +123,11 @@ class DesignWidgetScanner {
 
     return hits;
   }
+
+  /// Whether the `import` keyword at [offset] survives in the string-blanked
+  /// [code], that is, whether it is a directive rather than string content.
+  static bool _isCode(String code, int offset) =>
+      code.startsWith('import', offset);
 
   /// Whether the hit on 1-based [line] carries a real marker comment: one that
   /// ends the line itself, or the only thing on the line directly above.

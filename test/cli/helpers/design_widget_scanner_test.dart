@@ -391,6 +391,18 @@ void main() {
         );
       });
 
+      test('ignores an import line inside a multi-line string', () {
+        expect(
+          scanUi(
+            "const s = '''\n"
+            "import 'package:flutter/material.dart' as m;\n"
+            "''';\n"
+            'final a = m.Row(x);\n',
+          ),
+          isEmpty,
+        );
+      });
+
       test('a prefix does not leak into the next file', () {
         _write(
           root,
