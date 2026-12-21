@@ -357,6 +357,14 @@ MagicRoute.back();
 // Go back with explicit fallback when history stack is empty
 MagicRoute.back(fallback: '/home');
 
+// Go back to an earlier page in the stack (a breadcrumb): closes every page
+// above the nearest one opened at the path, which keeps its state. Query
+// compared only when the path has one; any refusing exit guard cancels it.
+// Not in the stack: go() to the fallback, else to the path, as a fresh root.
+// Web: one history.go(-n) when every closing page owns its browser entry.
+MagicRoute.backTo('/files/movies');
+MagicRoute.backTo('/files/movies', fallback: '/files');
+
 // Replace current route (swaps last history entry, no stack growth)
 MagicRoute.replace('/home');
 ```

@@ -427,6 +427,7 @@ The facade class is `MagicRoute`. Resolves `MagicRouter.instance`.
 | `MagicRoute.toNamed(String name, {Map<String, String> params, Map<String, String> query})` | `void` | Navigate by named route. |
 | `MagicRoute.push(String path)` | `void` | Push path onto the navigation stack. Before the `Router` widget has parsed a location (a cold-start deeplink) it replaces instead: there is no stack to push onto yet, and pushing leaves an empty location behind that `currentLocation`, `pathParameter` and `queryParameter` all read. `to()` on a `.stacked()` route answers the same way. Throws `StateError` when the router is not initialised. |
 | `MagicRoute.back({String? fallback})` | `void` | Pop the current route. Works across shell routes via history tracking. Uses `fallback` path when history is empty. |
+| `MagicRoute.backTo(String path, {String? fallback})` | `void` | Close every page above the nearest earlier page opened at `path`, in one move; that page and those under it keep their state (breadcrumbs). Query compared only when `path` has one. Any exit guard of a closing page refusing closes nothing. Top already at `path`: no-op. Not in the stack: `go()` to `fallback ?? path` (stack replaced, no history entry). Web: one `history.go(-n)` when every closing page owns its entry. Throws `StateError` when the router is not initialised. |
 | `MagicRoute.replace(String path)` | `void` | Replace current route in history. |
 | `MagicRoute.config` | `GoRouter` | **Getter.** Pass to `MaterialApp.router(routerConfig:)`. |
 
@@ -450,6 +451,7 @@ MagicRoute.group(
 MagicRoute.to('/users/42');
 MagicRoute.toNamed('users.show', params: {'id': '42'});
 MagicRoute.back();
+MagicRoute.backTo('/users');  // breadcrumb: close the pages above /users
 MagicRoute.replace('/home');
 
 // App setup:

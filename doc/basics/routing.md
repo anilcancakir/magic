@@ -497,6 +497,9 @@ MagicRoute.back();
 // Go back with an explicit fallback path
 MagicRoute.back(fallback: '/home');
 
+// Go back to an earlier page in the stack, closing every page above it
+MagicRoute.backTo('/files/movies');
+
 // Replace current route (no new history entry)
 MagicRoute.replace('/home');
 
@@ -517,6 +520,28 @@ MagicRoute.back(fallback: '/dashboard');
 
 > [!NOTE]
 > The history stack is populated automatically by `MagicRoute.to()` and `MagicRoute.toNamed()` on an UNSTACKED route. A stacked one records nothing, deliberately: the push itself is the record, and `back()` prefers the native pop, so an entry there would leave a string naming the location the pop just landed on and make the next press look like a press that did nothing. `replace()` swaps the last entry without growing the stack, so back navigation after a replace lands at the entry before the replace.
+
+### Back to an Earlier Page
+
+`MagicRoute.backTo(path)` goes back to a page already in the stack, closing every page above it in one move. It is what a breadcrumb wants: the reader drilled into `/files/movies`, then `/files/movies%2F2024`, then a third folder, and the crumb for `/files/movies` returns there with that page, and every page under it, keeping its state and the data it loaded, as if Back had been pressed once per page.
+
+```dart
+// Each folder is pushed: the route is stacked()
+MagicRoute.to('/files/${Uri.encodeComponent(folder)}');
+
+// A crumb returns to an ancestor that is already open
+MagicRoute.backTo('/files/movies');
+
+// An ancestor that is not open (the reader arrived by a deep link) opens as a fresh root
+MagicRoute.backTo('/files/movies', fallback: '/files');
+```
+
+- The nearest matching page below the top wins. The location is compared the way `to()` handed it to the router, so an encoded segment matches whichever case its escapes are written in.
+- A query in `path` must match the page's query, as a set of parameters; a `path` without one matches the page whatever its query.
+- The page on top already being the one named does nothing.
+- Every exit guard of the pages being closed is asked, top first, and one refusal closes nothing.
+- A page that is not in the stack is opened with go_router's `go()` (the call `back(fallback:)` makes), at `fallback` when given and at `path` otherwise: the stack is replaced and nothing is recorded in the history.
+- On the web, when each page above was pushed with an entry of its own (see [Back Gestures and the Stack](#back-gestures-and-the-stack)), the browser steps back over all of them in one `history.go(-n)`, so Forward reopens them; otherwise they close in the app. A second call before the browser has answered does nothing, as with `back()`.
 
 ### From Controllers
 
@@ -915,6 +940,7 @@ Widget build(BuildContext context) {
 | Loading a screen's data by hand when only a path parameter changes | Not needed: a new path parameter mounts the page again, runs its middleware and fires `initState` and `RefetchesOnMount`; only a query-only change keeps the instance |
 | A `const` page widget in `MagicRoute.page('/search', () => const SearchPage())` | It hands back one identical instance, so nothing rebuilds on a query change; take a path parameter or read the query in `build()` |
 | Using `MagicRouter.instance.pathParameter()` from a widget | It answers for the page that built last, which may sit beneath the one on screen; use `pathParameterOf(context, key)` from `didChangeDependencies` or `build` |
+| A breadcrumb calling `to()` for an ancestor folder | `to()` pushes a stacked route again, so the ancestor opens a second time with fresh state; `backTo(path)` closes the pages above the open one instead |
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |
 | Giving two groups the same layout widget but no shared `layoutId` | Each group compiles to its own shell, so moving between them rebuilds the layout; give the groups one `layoutId` |

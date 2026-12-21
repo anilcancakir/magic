@@ -167,14 +167,14 @@ class MagicRouter {
   /// of completing the page's result a second time.
   final Set<LocalKey> _grantedExits = {};
 
-  /// Steps the browser history back one entry; null off the web.
+  /// Steps the browser history back by a number of entries; null off the web.
   ///
-  /// On the web a close magic itself drives (`back()`, a sheet's scrim or
-  /// drag) of a page this router pushed goes through the browser's own Back
-  /// rather than a new history entry. A test that stands in for the browser
-  /// sets it before the router builds.
+  /// On the web a close magic itself drives (`back()`, `backTo()`, a sheet's
+  /// scrim or drag) of pages this router pushed goes through the browser's
+  /// own Back rather than a new history entry. A test that stands in for the
+  /// browser sets it before the router builds.
   @visibleForTesting
-  void Function()? browserBack = browser_history.browserHistoryBack;
+  void Function(int steps)? browserBack = browser_history.browserHistoryBack;
 
   /// Pushed pages whose push the browser recorded as an entry of its own,
   /// directly after the entry of the stack beneath them.
@@ -1137,10 +1137,11 @@ class MagicRouter {
       _stepFrom != null &&
       identical(_router?.routeInformationProvider.value, _stepFrom);
 
-  /// Close the top page through the browser's Back instead of in the app.
+  /// Close the top [steps] pages through the browser's Back instead of in
+  /// the app.
   ///
-  /// The browser answers with the entry before, which already holds the
-  /// stack beneath, and go_router restores it exactly as for its own Back
+  /// The browser answers with the entry [steps] back, which already holds
+  /// the stack beneath, and go_router restores it exactly as for its own Back
   /// button, so no entry is added and Forward reopens the page.
   ///
   /// When no answer comes within [_stepTimeout] the step is given up and
@@ -1149,14 +1150,14 @@ class MagicRouter {
   /// answer the browser sends late would step back past it and reopen the
   /// page. A late answer is the browser's own restore of the entry before,
   /// applied like any browser Back.
-  void _stepBrowserBack([VoidCallback? onGivenUp]) {
+  void _stepBrowserBack([VoidCallback? onGivenUp, int steps = 1]) {
     final RouteInformation from = _router!.routeInformationProvider.value;
     _stepFrom = from;
     _onStepGivenUp = onGivenUp;
     _stepTimer?.cancel();
     _stepTimer = Timer(_stepTimeout, () => _giveUpStep(from));
 
-    browserBack!();
+    browserBack!(steps);
   }
 
   /// Stop waiting for the answer to a step back from [from].
@@ -1618,6 +1619,119 @@ class MagicRouter {
     if (fallback != null) {
       _router!.go(fallback);
     }
+  }
+
+  /// Go back to an earlier page in the stack, closing every page above it in
+  /// one move.
+  ///
+  /// The nearest page below the top opened at [path] is the one gone back
+  /// to. Its location is compared as `to()` passed it to go_router, so an
+  /// encoded segment matches whichever case its escapes are written in. A
+  /// query in [path] is compared as a set of parameters; without one the
+  /// page matches whatever query it carries. That page and every page under
+  /// it keep their state, as when [back] closes one page at a time.
+  ///
+  /// The page on top already being the one asked for does nothing. Every
+  /// exit guard of the pages being closed is asked, top first, and one
+  /// refusal closes nothing. On the web, when each page above owns its
+  /// browser entry, the browser steps back over all of them in one
+  /// traversal, as [back] does for one; otherwise they close in the app. A
+  /// call while such a step has not been answered does nothing.
+  ///
+  /// A page not in the stack is opened as a fresh root with `go()`, at
+  /// [fallback] when given and at [path] otherwise, the way [back] opens its
+  /// fallback: the stack is replaced and nothing is recorded in the history.
+  ///
+  /// ```dart
+  /// MagicRoute.backTo('/files/movies');
+  /// MagicRoute.backTo('/files/movies', fallback: '/files');
+  /// ```
+  void backTo(String path, {String? fallback}) {
+    if (_router == null) {
+      throw StateError(
+        'Router not initialized. Make sure to use routerConfig with MaterialApp.router first.',
+      );
+    }
+    if (_isStepInFlight) return;
+
+    // 1. Find the page, nearest to the top first, so a location opened twice
+    //    goes back to the copy closest to the reader.
+    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
+    final List<(RouteMatch, Uri)> pages = _pagesOf(stack);
+    final Uri wanted = Uri.parse(path);
+    if (pages.isNotEmpty && _isLocation(pages.last.$2, wanted)) return;
+
+    final int index = pages.lastIndexWhere(
+      (page) => _isLocation(page.$2, wanted),
+    );
+    if (index < 0) {
+      _router!.go(fallback ?? path);
+      return;
+    }
+
+    // 2. On the web, step the browser back over the pages above when every
+    //    one of them owns its entry. The guards are asked first, so a
+    //    refusal never moves the browser.
+    final List<RouteMatch> closing = [
+      for (final (RouteMatch match, _) in pages.skip(index + 1)) match,
+    ];
+    if (_ownsEntriesOf(closing)) {
+      for (final RouteMatch match in closing.reversed) {
+        if (!(_exitGuards[match.route]?.call() ?? true)) return;
+      }
+      _stepBrowserBack(null, closing.length);
+      return;
+    }
+
+    // 3. Otherwise drop the pages above in the app. The delegate asks each
+    //    closing route's `onExit`, top first, and applies nothing on a
+    //    refusal, which is what a guarded page needs and a `popUntil` over
+    //    it cannot get past.
+    unawaited(
+      _router!.routerDelegate.setNewRoutePath(stack.remove(closing.first)),
+    );
+  }
+
+  /// Every page in [stack], bottom first, with the location it was opened at.
+  ///
+  /// A pushed page carries its own location; a page from the stack's base
+  /// takes its matched path and the base's query.
+  static List<(RouteMatch, Uri)> _pagesOf(RouteMatchList stack) {
+    final List<(RouteMatch, Uri)> pages = [];
+    void collect(List<RouteMatchBase> matches) {
+      for (final RouteMatchBase match in matches) {
+        switch (match) {
+          case ShellRouteMatch():
+            collect(match.matches);
+          case ImperativeRouteMatch():
+            pages.add((match, match.matches.uri));
+          case RouteMatch():
+            pages.add((match, stack.uri.replace(path: match.matchedLocation)));
+        }
+      }
+    }
+
+    collect(stack.matches);
+
+    return pages;
+  }
+
+  /// Whether a page opened at [location] is the one [wanted] names.
+  static bool _isLocation(Uri location, Uri wanted) {
+    if (location.path != wanted.path) return false;
+    if (!wanted.hasQuery) return true;
+
+    return mapEquals(location.queryParameters, wanted.queryParameters);
+  }
+
+  /// Whether closing [pages], the top of the stack, should step the browser
+  /// back over them: each owns the entry its push added, and the browser's
+  /// current entry is exactly the stack the router holds.
+  bool _ownsEntriesOf(List<RouteMatch> pages) {
+    if (browserBack == null) return false;
+
+    return pages.every((page) => _ownEntries.contains(page.pageKey)) &&
+        _isReportedStack();
   }
 
   /// Replace the current route.
