@@ -517,7 +517,7 @@ void main() {
 Hooks registered by `MagicTest.init()`:
 - `setUpAll` → `TestWidgetsFlutterBinding.ensureInitialized()`
 - `setUp` → `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
-- `tearDown` → disposes every registered `MagicController` once (newest first; one already `isDisposed` is skipped, so a test may dispose it too), then `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`. A registered plain `ChangeNotifier` is left to the test
+- `tearDown` → disposes every registered `MagicController` once (newest first; one already `isNotifierDisposed` is skipped, so a test may dispose it too), then `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`. A registered plain `ChangeNotifier` is left to the test
 
 ### Integration Tests: `MagicTest.boot()`
 

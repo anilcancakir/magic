@@ -43,6 +43,11 @@ abstract class MagicController extends ChangeNotifier {
   /// Whether the controller has been disposed.
   bool get isDisposed => _disposed;
 
+  /// Whether [dispose] has run and released the notifier. Unlike
+  /// [isDisposed], a manual [onClose] leaves it false, so an owner that has
+  /// to release a controller exactly once checks this one.
+  bool get isNotifierDisposed => _notifierDisposed;
+
   /// Called when the controller is first created.
   ///
   /// Override this to perform initialization logic (fetch data, etc).

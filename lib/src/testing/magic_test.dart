@@ -31,8 +31,8 @@ class MagicTest {
   /// `Magic.flush()` only forgets the controllers `Magic.put` registered, so
   /// the tearDown disposes them first; otherwise a leak tracker reports each
   /// one, and a timer or subscription it holds fires into the next test. Only
-  /// a `MagicController` is disposed, and one whose `isDisposed` is already
-  /// true is skipped, so a test that disposed it itself stays green even
+  /// a `MagicController` is disposed, and one whose `isNotifierDisposed` is
+  /// already true is skipped, so a test that disposed it itself stays green even
   /// when a subclass overrides `dispose()`; a registered plain
   /// `ChangeNotifier` throws on a second `dispose()`, so it stays the test's
   /// to dispose. The resets still run when a disposal throws.
@@ -141,7 +141,10 @@ class MagicTest {
       if (controller is! MagicController && !plainNotifiers) continue;
       // An override's own cleanup runs before the base guard, so a
       // controller the test already disposed is skipped, not disposed again.
-      if (controller is MagicController && controller.isDisposed) continue;
+      // A manual onClose() released nothing, so that one is still disposed.
+      if (controller is MagicController && controller.isNotifierDisposed) {
+        continue;
+      }
 
       if (disposed.add(controller)) {
         controller.dispose();

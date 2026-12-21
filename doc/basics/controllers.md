@@ -336,7 +336,7 @@ class UserController extends MagicController {
 }
 ```
 
-A controller is a Type-keyed singleton, so `onInit` runs once per instance and not on every mount of a view; a view that must refetch on each mount mixes `RefetchesOnMount` into its state. `refreshUI()` is the call that notifies listeners: it is a no-op once the controller is disposed. `SimpleMagicController` runs `onInit` from its constructor instead.
+A controller is a Type-keyed singleton, so `onInit` runs once per instance and not on every mount of a view; a view that must refetch on each mount mixes `RefetchesOnMount` into its state. `refreshUI()` is the call that notifies listeners: it is a no-op once the controller is disposed. `isDisposed` turns true once `onClose()` has run, a manual call included; `isNotifierDisposed` turns true only once `dispose()` has released the notifier, so code that owns a controller and must dispose it exactly once checks that one. `SimpleMagicController` runs `onInit` from its constructor instead.
 
 <a name="generating-controllers"></a>
 ## Generating Controllers

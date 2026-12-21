@@ -4,9 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`MagicController.isNotifierDisposed` says whether `dispose()` has run.** `isDisposed` also turns true on a manual `onClose()`, which releases no notifier, so an owner that must release a controller exactly once (the `MagicTest` teardown below) could not tell the two apart. (#348) (`lib/src/http/magic_controller.dart`)
+
 ### Fixed
 
-- **`MagicTest.init()` now disposes the `MagicController`s a test registered.** Its `tearDown` called `Magic.flush()`, which only forgets what `Magic.put` registered, so a leak tracker reported every listened controller of a widget test as `notDisposed`, and a timer or subscription one held fired into the next test. The `tearDown` now disposes each registered `MagicController` once, newest first, before the flush; the resets after it run even when a disposal throws. Only `MagicController` is disposed, and one whose `isDisposed` is already true is skipped, so a test that already disposes its controller stays green even when a subclass overrides `dispose()`; a registered plain `ChangeNotifier` stays the test's to dispose, since a second `dispose()` on one throws. `MagicTest.disposeBooted()` still disposes both, now each instance once even when it is registered under several types. A leak tracker test (`LeakTesting.enable()`, new dev dependency `leak_tracker_flutter_testing`) failed on the old `tearDown`. (#348) (`lib/src/testing/magic_test.dart`, `test/testing/magic_test_leak_test.dart`, `doc/testing/getting-started.md`)
+- **`MagicTest.init()` now disposes the `MagicController`s a test registered.** Its `tearDown` called `Magic.flush()`, which only forgets what `Magic.put` registered, so a leak tracker reported every listened controller of a widget test as `notDisposed`, and a timer or subscription one held fired into the next test. The `tearDown` now disposes each registered `MagicController` once, newest first, before the flush; the resets after it run even when a disposal throws. Only `MagicController` is disposed, and one whose `isNotifierDisposed` is already true is skipped, so a test that already disposes its controller stays green even when a subclass overrides `dispose()`, while one the test only closed with `onClose()` is still disposed; a registered plain `ChangeNotifier` stays the test's to dispose, since a second `dispose()` on one throws. `MagicTest.disposeBooted()` still disposes both, now each instance once even when it is registered under several types. A leak tracker test (`LeakTesting.enable()`, new dev dependency `leak_tracker_flutter_testing`) failed on the old `tearDown`. (#348) (`lib/src/testing/magic_test.dart`, `test/testing/magic_test_leak_test.dart`, `doc/testing/getting-started.md`)
 
 ## [1.9.0] - 2026-12-20
 

@@ -257,6 +257,16 @@ void main() {
       expected = ['a'];
     });
 
+    test('a controller the test only closed is still disposed', () {
+      // onClose() marks isDisposed without releasing the notifier, so the
+      // tearDown still owes it a dispose().
+      final a = _ProbeController('a');
+      Magic.put(a);
+      a.onClose();
+
+      expected = ['a'];
+    });
+
     test('a registered plain ChangeNotifier is left to the test', () {
       final notifier = _PlainNotifier();
       Magic.put(notifier);

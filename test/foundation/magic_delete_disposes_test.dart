@@ -103,12 +103,15 @@ void main() {
 
       controller.onClose();
       expect(_notifierDisposed(controller), isFalse);
+      expect(controller.isDisposed, isTrue);
+      expect(controller.isNotifierDisposed, isFalse);
 
       controller.dispose();
       controller.dispose();
 
       expect(controller.closeCount, 1);
       expect(_notifierDisposed(controller), isTrue);
+      expect(controller.isNotifierDisposed, isTrue);
     });
   });
 }
