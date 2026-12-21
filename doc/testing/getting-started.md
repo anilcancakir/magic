@@ -61,7 +61,13 @@ void main() {
 `MagicTest.init()` handles:
 - `setUpAll`: `TestWidgetsFlutterBinding.ensureInitialized()`
 - `setUp`: `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
-- `tearDown`: `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`, so a loaded catalogue or locale does not carry into the next test
+- `tearDown`: disposes every `MagicController` registered with `Magic.put` (newest first), then `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`, so no controller leaks and a loaded catalogue or locale does not carry into the next test
+
+> [!NOTE]
+> A `MagicController` whose `dispose()` the test already called is skipped, so a test that disposes its own controller in `tearDown` (as the example below does) stays green, even when the controller overrides `dispose()`. A plain `ChangeNotifier` registered with `Magic.put` is not disposed for you: a second `dispose()` on one throws, so the test owns it. The same goes for a class that implements `MagicController` instead of extending it, since its `dispose()` is its own. `MagicTest.disposeBooted()` disposes both, so a test that calls it does not dispose them itself.
+
+> [!WARNING]
+> In a `testWidgets` test, Flutter fails on a pending `Timer` before any group `tearDown` runs, this one included. A controller that starts a timer in a widget test is disposed from the test body, `addTearDown(controller.dispose)`, which runs before that check; the `tearDown` above then skips it.
 
 `Gate` is a process static that `Magic.flush()` does not clear on its own, so without the extra call an ability defined in one test leaks into every later test in the same file.
 

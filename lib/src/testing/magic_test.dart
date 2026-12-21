@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
+import '../http/magic_controller.dart'
+    show magicControllerNotifierReleased, magicControllerTracksRelease;
+
 /// Test bootstrap helper for Magic framework.
 ///
 /// Provides standardized setup/teardown for unit and widget tests.
@@ -24,7 +27,18 @@ class MagicTest {
   /// Registers:
   /// - `setUpAll`: `TestWidgetsFlutterBinding.ensureInitialized()`
   /// - `setUp`: `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
-  /// - `tearDown`: `Magic.flush()` + `Gate.flush()`
+  /// - `tearDown`: disposes every registered `MagicController`, then
+  ///   `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` +
+  ///   `Translator.reset()`
+  ///
+  /// `Magic.flush()` only forgets the controllers `Magic.put` registered, so
+  /// the tearDown disposes them first; otherwise a leak tracker reports each
+  /// one, and a timer or subscription it holds fires into the next test. Only
+  /// a `MagicController` is disposed, and one whose `dispose()` already ran
+  /// is skipped, so a test that disposed it itself stays green even
+  /// when a subclass overrides `dispose()`; a registered plain
+  /// `ChangeNotifier` throws on a second `dispose()`, so it stays the test's
+  /// to dispose. The resets still run when a disposal throws.
   ///
   /// `Gate` is a process static (`facades/gate.dart`) that `Magic.flush()`
   /// does not clear, so without the extra call an ability defined in one
@@ -39,16 +53,20 @@ class MagicTest {
       Gate.flush();
     });
     tearDown(() {
-      Magic.flush();
-      Gate.flush();
-      // loadTranslations() installs a loader and a locale on the Translator
-      // singleton, which Magic.flush() does not reach; without this the next
-      // test formats numbers and dates in that locale without saying so.
-      // DateManager goes with it: it subscribes to the translator once on
-      // boot, so a booted DateManager outliving the disposed translator would
-      // stop following Lang.setLocale in every later test.
-      DateManager.reset();
-      Translator.reset();
+      try {
+        _disposeControllers(plainNotifiers: false);
+      } finally {
+        Magic.flush();
+        Gate.flush();
+        // loadTranslations() installs a loader and a locale on the Translator
+        // singleton, which Magic.flush() does not reach; without this the
+        // next test formats numbers and dates in that locale without saying
+        // so. DateManager goes with it: it subscribes to the translator once
+        // on boot, so a booted DateManager outliving the disposed translator
+        // would stop following Lang.setLocale in every later test.
+        DateManager.reset();
+        Translator.reset();
+      }
     });
   }
 
@@ -107,15 +125,44 @@ class MagicTest {
   /// A controller a test already disposed itself is safe when it is a
   /// `MagicController`; a plain `ChangeNotifier` throws on a second dispose.
   static void disposeBooted() {
-    for (final controller in Magic.controllers.toList().reversed) {
-      if (controller is ChangeNotifier) {
+    try {
+      _disposeControllers(plainNotifiers: true);
+    } finally {
+      SessionScope.detach();
+      MagicRouter.reset();
+      Magic.flush();
+    }
+  }
+
+  /// Dispose the registered controllers newest first, so dependents go
+  /// before what they depend on, and each instance once (by identity) at its
+  /// newest registration when it is registered under several types. A plain
+  /// [ChangeNotifier] is included only with [plainNotifiers]. Leaves the
+  /// registry to `Magic.flush()`.
+  static void _disposeControllers({required bool plainNotifiers}) {
+    final Set<Object> disposed = Set<Object>.identity();
+
+    for (final Object? controller in Magic.controllers.toList().reversed) {
+      if (controller is! ChangeNotifier) continue;
+
+      // 1. Only a subclass of MagicController reports its release. A class
+      //    that implements the interface disposes on its own terms, so it
+      //    goes with the plain notifiers.
+      final bool tracked =
+          controller is MagicController &&
+          magicControllerTracksRelease(controller);
+      if (!tracked && !plainNotifiers) continue;
+
+      // 2. An override's own cleanup runs before the base guard, so a
+      //    controller the test already disposed is skipped, not disposed
+      //    again. A manual onClose() released nothing, so that one is still
+      //    disposed.
+      if (tracked && magicControllerNotifierReleased(controller)) continue;
+
+      if (disposed.add(controller)) {
         controller.dispose();
       }
     }
-
-    SessionScope.detach();
-    MagicRouter.reset();
-    Magic.flush();
   }
 
   /// Bootstrap Magic with test configuration.

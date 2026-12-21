@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 import 'package:magic/testing.dart';
@@ -202,4 +203,124 @@ void main() {
       expect(DateManager.instance.isBooted, isFalse);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // 10. MagicTest.init() disposes registered controllers on tearDown
+  // ---------------------------------------------------------------------------
+
+  group('MagicTest.init() disposes registered controllers on tearDown', () {
+    var expected = <String>[];
+
+    // Declared before MagicTest.init(): a group runs its tearDowns in reverse
+    // order, so this one observes what init()'s tearDown left behind.
+    tearDown(() {
+      expect(_ProbeController.disposed, expected);
+      expect(Magic.controllers, isEmpty);
+    });
+
+    MagicTest.init();
+
+    setUp(() {
+      _ProbeController.disposed.clear();
+      expected = <String>[];
+    });
+
+    testWidgets('a registered MagicController is disposed', (tester) async {
+      Magic.put(_ProbeController('a'));
+
+      expected = ['a'];
+    });
+
+    test('newest first, so a dependent goes before what it uses', () {
+      Magic.put<MagicController>(_ProbeController('a'));
+      Magic.put<_ProbeController>(_ProbeController('b'));
+
+      expected = ['b', 'a'];
+    });
+
+    test('a controller registered again counts as the newest', () {
+      // Magic.put over an existing type used to keep the old map slot, so the
+      // replacement went before a controller registered after the original.
+      Magic.put<MagicController>(_ProbeController('a'));
+      Magic.put<_ProbeController>(_ProbeController('b'));
+      Magic.put<MagicController>(_ProbeController('a2'));
+
+      expected = ['a2', 'b'];
+    });
+
+    test('a controller under two types is disposed once, as the newest', () {
+      final a = _ProbeController('a');
+      Magic.put<MagicController>(a);
+      Magic.put<_ProbeController>(_ProbeController('b'));
+      Magic.put<Object>(a);
+
+      expected = ['a', 'b'];
+    });
+
+    test('a controller the test disposed is not disposed again', () {
+      // The base dispose() is idempotent, but an override runs its own work
+      // before reaching that guard, so the tearDown must not call it twice.
+      final a = _ProbeController('a');
+      Magic.put(a);
+      a.dispose();
+
+      expected = ['a'];
+    });
+
+    test('a controller the test only closed is still disposed', () {
+      // onClose() marks isDisposed without releasing the notifier, so the
+      // tearDown still owes it a dispose().
+      final a = _ProbeController('a');
+      Magic.put(a);
+      a.onClose();
+
+      expected = ['a'];
+    });
+
+    test('a controller that implements MagicController is left to the test, '
+        'like a plain notifier', () {
+      // Its dispose() is its own, so the tearDown cannot tell whether it ran:
+      // disposing it again after the test did would throw and skip the rest.
+      Magic.put<MagicController>(_ProbeController('a'));
+      final implementing = _ImplementingController();
+      Magic.put<_ImplementingController>(implementing);
+      implementing.dispose();
+
+      expected = ['a'];
+    });
+
+    test('a registered plain ChangeNotifier is left to the test', () {
+      final notifier = _PlainNotifier();
+      Magic.put(notifier);
+      // A second dispose() on a plain notifier throws, so the tearDown would
+      // fail here if it disposed this one too.
+      addTearDown(notifier.dispose);
+    });
+  });
+}
+
+/// Logs its name on disposal, so the group's tearDown can read the order.
+class _ProbeController extends MagicController {
+  _ProbeController(this.name);
+
+  static final List<String> disposed = [];
+
+  final String name;
+
+  @override
+  void dispose() {
+    disposed.add(name);
+    super.dispose();
+  }
+}
+
+class _PlainNotifier extends ChangeNotifier {}
+
+/// Implements the controller's interface instead of extending it, as a test
+/// double might; every member it does not write answers through
+/// [noSuchMethod].
+class _ImplementingController extends ChangeNotifier
+    implements MagicController {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

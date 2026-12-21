@@ -1,6 +1,28 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
+import 'package:magic/src/http/magic_controller.dart'
+    show magicControllerNotifierReleased;
+
+class _ThrowingCloseController extends MagicController {
+  @override
+  void onClose() {
+    super.onClose();
+    throw StateError('close failed');
+  }
+}
+
+/// Throws before it reaches `super.onClose()`, as an override that cleans up
+/// first and fails there would.
+class _ThrowingBeforeSuperController extends MagicController {
+  final bool failClose = true;
+
+  @override
+  void onClose() {
+    if (failClose) throw StateError('close failed');
+    super.onClose();
+  }
+}
 
 class _CountingController extends MagicController {
   int closeCount = 0;
@@ -103,12 +125,36 @@ void main() {
 
       controller.onClose();
       expect(_notifierDisposed(controller), isFalse);
+      expect(controller.isDisposed, isTrue);
+      expect(magicControllerNotifierReleased(controller), isFalse);
 
       controller.dispose();
       controller.dispose();
 
       expect(controller.closeCount, 1);
       expect(_notifierDisposed(controller), isTrue);
+      expect(magicControllerNotifierReleased(controller), isTrue);
+    });
+
+    test('still releases the notifier when onClose throws', () {
+      final controller = _ThrowingCloseController();
+
+      expect(controller.dispose, throwsStateError);
+
+      expect(_notifierDisposed(controller), isTrue);
+      expect(magicControllerNotifierReleased(controller), isTrue);
+    });
+
+    test('marks the controller closed when onClose throws before its super '
+        'call, so a late refreshUI does nothing', () {
+      final controller = _ThrowingBeforeSuperController();
+
+      expect(controller.dispose, throwsStateError);
+
+      expect(controller.isDisposed, isTrue);
+      // A refresh landing after disposal (an awaited request finishing) would
+      // notify a released notifier if the controller still read as open.
+      controller.refreshUI();
     });
   });
 }

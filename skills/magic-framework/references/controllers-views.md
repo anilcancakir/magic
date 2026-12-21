@@ -33,8 +33,7 @@ abstract class MagicController extends ChangeNotifier
 | `refreshUI()` | `void` | Calls `notifyListeners()` safely (no-op if disposed). Every controller notification goes through it, including `ValidatesRequests`. |
 | `MagicPerfHooks.sink` | `void Function(MagicPerfEvent)?` | Static, null by default. Tooling sets it to observe every notification as a `ControllerNotified(controller, cause)`, plus repository, query, action, event, cast, timer and broadcast activity; a sink that throws is contained and cannot stop the repaint. See `doc/digging-deeper/perf-hooks.md`. |
 | `initialized` | `bool` | Whether `onInit()` has been called. |
-| `isDisposed` | `bool` | Whether the controller has been disposed. |
-
+| `isDisposed` | `bool` | Whether the controller has been disposed (also true after a manual `onClose()`). |
 `dispose()` automatically calls `onClose()` if not already called.
 
 ### SimpleMagicController

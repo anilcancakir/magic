@@ -214,6 +214,9 @@ class Magic {
   /// Magic.put(UserController());
   /// ```
   static T put<T>(T controller) {
+    // Removed first, so a type registered again moves to the end and
+    // [controllers] stays in registration order (newest last).
+    _controllers.remove(T);
     _controllers[T] = controller;
     return controller;
   }
@@ -287,8 +290,8 @@ class Magic {
   /// Exposed as a read-only iterable for dev-tooling integrations
   /// (e.g. the tapir snapshot enricher walks this to surface a
   /// `MagicStateMixin` controller's `rxStatus` per snapshot).
-  /// Returns the live values: order matches Map iteration order over
-  /// the underlying `Map<Type, dynamic>`.
+  /// Returns the live values in registration order, newest last; a type
+  /// registered again with [put] moves to the end.
   static Iterable<Object> get controllers =>
       _controllers.values.whereType<Object>();
 
