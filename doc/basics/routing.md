@@ -536,7 +536,7 @@ MagicRoute.backTo('/files/movies');
 MagicRoute.backTo('/files/movies', fallback: '/files');
 ```
 
-- The nearest matching page below the top wins. The location is compared the way `to()` handed it to the router, so an encoded segment matches whichever case its escapes are written in.
+- The nearest matching page below the top wins. The location is compared as go_router stores it, so a trailing slash is ignored and an encoded segment matches whichever case its escapes are written in.
 - A query in `path` must match the page's query, as a set of parameters; a `path` without one matches the page whatever its query.
 - The page on top already being the one named does nothing.
 - The `canDismiss` exit guard of each page being closed is asked, top first, and one refusal closes nothing. A `PopScope` or `MagicForm.onWillPop` inside a page is not asked, as it is for a Back press.

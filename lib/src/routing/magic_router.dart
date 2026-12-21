@@ -1690,12 +1690,14 @@ class MagicRouter {
     //    closing route's `onExit`, top first, and applies nothing on a
     //    refusal, which is what a guarded page needs and a `popUntil` over
     //    it cannot get past. A refusal below a granting page leaves that
-    //    page open with its grant spent, so the grants are dropped.
+    //    page open with its grant spent, so the grants this call made are
+    //    dropped; a grant an in-flight pop holds stays.
+    final Set<LocalKey> priorGrants = {..._grantedExits};
     unawaited(
       _router!.routerDelegate.setNewRoutePath(stack.remove(closing.first)).then(
         (_) {
           if (identical(_router!.routerDelegate.currentConfiguration, stack)) {
-            _grantedExits.clear();
+            _grantedExits.removeWhere((key) => !priorGrants.contains(key));
           }
         },
       ),
