@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magic/src/cli/helpers/design_token_scanner.dart';
 import 'package:magic/src/cli/helpers/design_widget_scanner.dart';
 import 'package:path/path.dart' as p;
 
@@ -208,6 +209,73 @@ void main() {
           scanUi('// wind: reason\nfinal a = 1;\nfinal w = Padding(x);\n'),
           <String>['3:Padding'],
         );
+      });
+
+      test('trailing a code line exempts that line only, not the next', () {
+        expect(
+          scanUi(
+            'const SizedBox(height: 8), // wind: gap computed\n'
+            "Text('leaks'),\n",
+          ),
+          <String>['2:Text'],
+        );
+      });
+
+      test('trailing an opening line does not exempt the child below', () {
+        expect(
+          scanUi(
+            'Expanded( // wind: fills the pane\n'
+            '  child: Row(children: x),\n'
+            ')\n',
+          ),
+          <String>['2:Row'],
+        );
+      });
+
+      test('indented on a comment-only line above exempts', () {
+        expect(
+          scanUi('  // wind: sliver padding\n  Padding(padding: p),\n'),
+          isEmpty,
+        );
+      });
+
+      test('inside a string is no marker', () {
+        expect(scanUi("final b = Text('// wind: x');\n"), <String>['1:Text']);
+        expect(
+          scanUi("final b = Text('a', semanticsLabel: \"// wind: x\");\n"),
+          <String>['1:Text'],
+        );
+      });
+
+      test('after a string on the same line still exempts', () {
+        expect(scanUi("final b = Text('a'); // wind: legacy\n"), isEmpty);
+      });
+    });
+
+    group('with an allowlist', () {
+      DesignTokenAllowlist allow(String content) =>
+          DesignTokenAllowlist.parse(content);
+
+      test('skips an allowlisted file and a directory prefix', () {
+        _write(root, 'lib/ui/legacy.dart', 'final w = Text(a);\n');
+        _write(root, 'lib/ui/old/a.dart', 'final w = Text(a);\n');
+        _write(root, 'lib/ui/new.dart', 'final w = Text(a);\n');
+
+        final hits = DesignWidgetScanner.scan(root.path, const <String>[
+          'lib/ui',
+        ], allowlist: allow('lib/ui/legacy.dart | baseline\nlib/ui/old/\n'));
+
+        expect(hits.map((hit) => hit.path), <String>['lib/ui/new.dart']);
+      });
+
+      test('an empty allowlist skips nothing', () {
+        _write(root, 'lib/ui/a.dart', 'final w = Text(a);\n');
+
+        final hits = DesignWidgetScanner.scan(root.path, const <String>[
+          'lib/ui',
+        ], allowlist: allow(''));
+
+        expect(hits, hasLength(1));
       });
     });
 

@@ -512,6 +512,66 @@ components:
       expect(await lintWidgets(), 0);
     });
 
+    test('skips an allowlisted file and directory prefix', () async {
+      write('lib/ui/legacy.dart', 'final w = Text(a);\n');
+      write('lib/ui/old/a.dart', 'final w = Icon(a);\n');
+      write(
+        '.design-widget-allowlist',
+        '# Baseline\n'
+            'lib/ui/legacy.dart | adoption baseline\n'
+            'lib/ui/old/ | old tree\n',
+      );
+
+      final code = await lintWidgets();
+
+      expect(code, 0);
+    });
+
+    test('still reports a file the allowlist does not name', () async {
+      write('lib/ui/legacy.dart', 'final w = Text(a);\n');
+      write('lib/ui/new.dart', 'final w = Text(a);\n');
+      write('.design-widget-allowlist', 'lib/ui/legacy.dart | baseline\n');
+
+      final code = await lintWidgets();
+
+      expect(code, 1);
+      expect(output.content, contains('lib/ui/new.dart:1:'));
+      expect(output.content, isNot(contains('lib/ui/legacy.dart')));
+    });
+
+    test('reads the allowlist from --widget-allowlist', () async {
+      write('lib/ui/legacy.dart', 'final w = Text(a);\n');
+      write('tool/widgets.allow', 'lib/ui/legacy.dart | legacy\n');
+
+      final code = await lintWidgets(<String>[
+        '--widget-allowlist=tool/widgets.allow',
+      ]);
+
+      expect(code, 0);
+    });
+
+    test('--allowlist does not skip a widget hit', () async {
+      write('lib/ui/a.dart', 'final w = Text(a);\n');
+      write('tool/colours.allow', 'lib/ui/a.dart | colours only\n');
+
+      final code = await lintWidgets(<String>[
+        '--allowlist=tool/colours.allow',
+      ]);
+
+      expect(code, 1);
+    });
+
+    test('the widget allowlist does not skip a --dart hit', () async {
+      write('lib/ui/a.dart', 'final c = Colors.red;\n');
+      write('.design-widget-allowlist', 'lib/ui/a.dart | widgets only\n');
+
+      final cmd = DesignLintCommand(projectRoot: root.path);
+      final code = await cmd.handle(_ctx(output, <String>['--dart']));
+
+      expect(code, 1);
+      expect(output.content, contains('lib/ui/a.dart:1: raw colour literal'));
+    });
+
     test('does not read DESIGN.md or the allowlist', () async {
       write('lib/ui/a.dart', 'final w = Text(a);\n');
       write('.design-token-allowlist', 'lib/ui/ | would hide a colour\n');

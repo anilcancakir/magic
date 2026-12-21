@@ -27,6 +27,10 @@ class DesignWidgetScanner {
   /// A `// wind:` marker followed by its reason. A bare marker is no exemption.
   static final RegExp _marker = RegExp(r'// wind:\s*\S');
 
+  /// The marker as the only thing on its line, the form that may exempt the
+  /// line below it.
+  static final RegExp _commentOnlyMarker = RegExp(r'^\s*// wind:\s*\S');
+
   /// The one constructor of a flagged widget that draws nothing and takes no
   /// className.
   static const String _exemptConstructor = 'SizedBox.shrink';
@@ -35,20 +39,25 @@ class DesignWidgetScanner {
   /// [projectRoot]; one that does not exist is skipped), sorted by path, and
   /// returns one hit per constructor call, in source order.
   ///
-  /// A hit is dropped when its own raw source line, or the raw line directly
-  /// above, carries a `// wind: <reason>` marker. `test/` is never read unless
-  /// a path names it.
+  /// A file [allowlist] allows is not read; null skips nothing. A hit is
+  /// dropped when its own line ends in a `// wind: <reason>` comment, or the
+  /// line directly above is a comment-only `// wind: <reason>` line. `test/` is
+  /// never read unless a path names it.
   static List<DesignWidgetHit> scan(
     String projectRoot,
-    Iterable<String> relativePaths,
-  ) {
+    Iterable<String> relativePaths, {
+    DesignTokenAllowlist? allowlist,
+  }) {
     final files = DesignTokenScanner.dartFiles(projectRoot, relativePaths);
 
     final hits = <DesignWidgetHit>[];
     for (final MapEntry(key: path, value: file) in files.entries) {
+      if (allowlist?.allows(path) ?? false) continue;
+
       final source = DesignTokenScanner.readSource(file);
       final rawLines = source.split('\n');
       final code = DesignTokenScanner.stripComments(source, blankStrings: true);
+      final codeLines = code.split('\n');
 
       var line = 1;
       var offset = 0;
@@ -59,13 +68,31 @@ class DesignWidgetScanner {
 
         final widget = match.group(1)!;
         if (widget == _exemptConstructor) continue;
-        if (_marker.hasMatch(rawLines[line - 1])) continue;
-        if (line > 1 && _marker.hasMatch(rawLines[line - 2])) continue;
+        if (_isExempt(rawLines, codeLines, line)) continue;
 
         hits.add((path: path, line: line, widget: widget));
       }
     }
 
     return hits;
+  }
+
+  /// Whether the hit on 1-based [line] carries a marker: a trailing comment on
+  /// the line itself, or a comment-only line directly above.
+  ///
+  /// A trailing marker counts only from the column where the line's code (the
+  /// stripped source in [codeLines], strings blanked to the same length) ends,
+  /// so `Text('// wind: x')` is no exemption.
+  static bool _isExempt(
+    List<String> rawLines,
+    List<String> codeLines,
+    int line,
+  ) {
+    final codeEnd = codeLines[line - 1].length;
+    if (_marker.allMatches(rawLines[line - 1]).any((m) => m.start >= codeEnd)) {
+      return true;
+    }
+
+    return line > 1 && _commentOnlyMarker.hasMatch(rawLines[line - 2]);
   }
 }

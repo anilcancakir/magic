@@ -114,7 +114,8 @@ class DesignLintCommand extends DowelCommand {
       '{--dart : Scan lib/**/*.dart for raw colour literals instead of validating DESIGN.md} '
       '{--allowlist=.design-token-allowlist : Paths the --dart scan skips, relative to the project root} '
       '{--widgets : Scan the --paths for native Flutter layout widgets instead of validating DESIGN.md} '
-      '{--paths=lib/ui,lib/resources/views : Comma-separated directories the --widgets scan reads, relative to the project root}';
+      '{--paths=lib/ui,lib/resources/views : Comma-separated directories the --widgets scan reads, relative to the project root} '
+      '{--widget-allowlist=.design-widget-allowlist : Paths the --widgets scan skips, relative to the project root}';
 
   @override
   String get description =>
@@ -201,8 +202,9 @@ class DesignLintCommand extends DowelCommand {
   }
 
   /// `--widgets`: reports every native layout widget constructor under the
-  /// `--paths` directories as `path:line` and exits 1 on any. DESIGN.md and the
-  /// allowlist are not read.
+  /// `--paths` directories outside the `--widget-allowlist` file as
+  /// `path:line` and exits 1 on any. DESIGN.md and the `--dart` allowlist are
+  /// not read.
   int _lintWidgets(DowelContext ctx, String root) {
     final paths = ((ctx.input.option('paths') as String?) ?? '')
         .split(',')
@@ -218,7 +220,14 @@ class DesignLintCommand extends DowelCommand {
       return 1;
     }
 
-    final hits = DesignWidgetScanner.scan(root, paths);
+    final allowlist = DesignTokenAllowlist.load(
+      p.join(
+        root,
+        (ctx.input.option('widget-allowlist') as String?) ??
+            '.design-widget-allowlist',
+      ),
+    );
+    final hits = DesignWidgetScanner.scan(root, paths, allowlist: allowlist);
 
     if (hits.isEmpty) {
       ctx.output.success('No native layout widgets found in the scan paths.');
