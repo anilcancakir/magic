@@ -577,11 +577,33 @@ lib/generated/ | generated tree
 
 The path is everything before the first `|`, trimmed; the reason after it is optional. A path ending in `/` skips every file under that directory, any other path skips exactly that file; both are relative to the project root with `/` separators. Empty lines and lines starting with `#` are skipped, and a missing allowlist file means nothing is skipped.
 
+#### Native layout widgets in Dart
+
+`--widgets` scans the UI code for native Flutter layout widgets, because an app on Magic styles through Wind `className` strings and `W` widgets. Like `--dart` it neither reads nor needs DESIGN.md.
+
+```bash
+dart run magic:dowel design:lint --widgets
+dart run magic:dowel design:lint --widgets --paths=lib/ui,lib/resources/views,lib/screens
+```
+
+The scan reads every `*.dart` file under the `--paths` directories (comma-separated, relative to the project root; default `lib/ui,lib/resources/views`, where `make:component` and `make:view` write) and flags a constructor call of `Padding`, `SizedBox`, `Row`, `Column`, `Center`, `Align`, `Expanded`, `Flexible`, `Spacer`, `ConstrainedBox`, `DecoratedBox`, `Stack`, `Positioned`, `Container`, `Text`, `Icon` or `Opacity`, named constructors included (`SizedBox.expand(`, `Positioned.fill(`). `SizedBox.shrink()` is not flagged: it draws nothing. A longer identifier is not a hit (`AnimatedContainer(`, `IconButton(`, `RichText(`, `WText(`), and comments and string content are ignored. A missing path is skipped; when none of the paths exists the command exits 1, so a gate run from the wrong place cannot pass by scanning nothing.
+
+A native widget that Wind cannot replace (a value only Dart can compute, a primitive with no `W` equivalent) stays when its line, or the line directly above it, carries a `// wind: <reason>` marker. The reason is required: a bare `// wind:` does not exempt the line.
+
+```dart
+// wind: sliver padding is a Dart value, computed per window width
+padding: EdgeInsets.symmetric(horizontal: side),
+```
+
+Each hit prints as `lib/path.dart:LINE: native Padding(...); use a Wind className or W widget, or mark it // wind: <reason>.` on the standard output, followed by a count on the error output, and exits 1; a clean tree exits 0. The `--allowlist` file is not read. Given with `--dart`, both scans run and report, and a finding in either fails the command. Like `--dart` it is a regex over the source, not an AST.
+
 #### Options
 
 - `--input=PATH`: path to the DESIGN.md to validate, relative to the project root (default `DESIGN.md`).
 - `--dart`: scan `lib/**/*.dart` for raw colour literals instead of validating DESIGN.md.
 - `--allowlist=PATH`: allowlist file for `--dart`, relative to the project root (default `.design-token-allowlist`).
+- `--widgets`: scan the `--paths` directories for native layout widgets instead of validating DESIGN.md.
+- `--paths=LIST`: comma-separated directories `--widgets` reads, relative to the project root (default `lib/ui,lib/resources/views`).
 
 <a name="designmd-format"></a>
 ### DESIGN.md format

@@ -637,6 +637,7 @@ Validates a `DESIGN.md` against these rules: broken-ref (error), missing-primary
 ```bash
 dart run magic:dowel design:lint --input=DESIGN.md
 dart run magic:dowel design:lint --dart
+dart run magic:dowel design:lint --widgets
 ```
 
 `--dart` skips DESIGN.md and scans `lib/**/*.dart` (never `test/`) for `Color(0x...)`, `Color.fromARGB`, `Color.fromRGBO`, `Color.from(` and `Colors.*` after stripping comments (string content is kept). Each hit prints as `lib/path.dart:LINE: ...` and any hit exits 1. `.design-token-allowlist` lines are `<path> | <reason>`; a path ending in `/` is a directory prefix, `#` lines and blank lines are skipped, and a missing file allows nothing.
@@ -646,6 +647,8 @@ dart run magic:dowel design:lint --dart
 | `--input=PATH` | DESIGN.md to validate, relative to the project root (default `DESIGN.md`). |
 | `--dart` | Scan `lib/**/*.dart` for raw colour literals instead of validating DESIGN.md. |
 | `--allowlist=PATH` | Allowlist for `--dart`, relative to the project root (default `.design-token-allowlist`). |
+| `--widgets` | Scan the `--paths` directories for native layout widget constructors (`Padding`, `SizedBox` except `.shrink`, `Row`, `Column`, `Center`, `Align`, `Expanded`, `Flexible`, `Spacer`, `ConstrainedBox`, `DecoratedBox`, `Stack`, `Positioned`, `Container`, `Text`, `Icon`, `Opacity`) outside comments and strings; a line marked `// wind: <reason>`, on it or directly above, is exempt; any hit exits 1. With `--dart` both scans run. |
+| `--paths=LIST` | Comma-separated directories for `--widgets`, relative to the project root (default `lib/ui,lib/resources/views`); exits 1 when none exists. |
 
 
 ## Common Patterns

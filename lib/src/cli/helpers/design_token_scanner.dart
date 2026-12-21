@@ -107,6 +107,8 @@ class DesignTokenScanner {
 
   static final RegExp _identifierChar = RegExp(r'[A-Za-z0-9_$]');
 
+  static final RegExp _notNewline = RegExp(r'[^\n]');
+
   /// Scans every `*.dart` under `<projectRoot>/lib`, sorted by path, and
   /// returns one hit per line a match starts on. A match may span lines
   /// (`Color(` then `0xFF...` on the next). `test/` and files [allowlist]
@@ -115,31 +117,13 @@ class DesignTokenScanner {
     String projectRoot,
     DesignTokenAllowlist allowlist,
   ) {
-    final lib = Directory(p.join(projectRoot, 'lib'));
-    if (!lib.existsSync()) return const <DesignTokenHit>[];
-
-    final files = <String, File>{
-      for (final file
-          in lib
-              .listSync(recursive: true, followLinks: false)
-              .whereType<File>())
-        if (file.path.endsWith('.dart'))
-          p.posix.joinAll(p.split(p.relative(file.path, from: projectRoot))):
-              file,
-    };
+    final files = dartFiles(projectRoot, const <String>['lib']);
 
     final hits = <DesignTokenHit>[];
-    for (final path in files.keys.toList()..sort()) {
+    for (final MapEntry(key: path, value: file) in files.entries) {
       if (allowlist.allows(path)) continue;
 
-      // One line ending, so a CR-only file keeps its line numbers and its
-      // `//` comments end where Dart ends them.
-      // A file that is not UTF-8 is still scanned, not a crash.
-      final source = utf8
-          .decode(files[path]!.readAsBytesSync(), allowMalformed: true)
-          .replaceAll('\r\n', '\n')
-          .replaceAll('\r', '\n');
-      final stripped = stripComments(source);
+      final stripped = stripComments(readSource(file));
 
       var line = 1;
       var offset = 0;
@@ -158,17 +142,62 @@ class DesignTokenScanner {
     return hits;
   }
 
+  /// Lists every `*.dart` under each of [relativeDirs] (relative to
+  /// [projectRoot]), keyed by its project-relative `/` path and sorted by that
+  /// key. A directory that does not exist contributes nothing, a path listed
+  /// twice or nested in another is read once, and a symbolic link is not
+  /// followed.
+  static Map<String, File> dartFiles(
+    String projectRoot,
+    Iterable<String> relativeDirs,
+  ) {
+    final files = <String, File>{};
+
+    for (final relativeDir in relativeDirs) {
+      final directory = Directory(p.join(projectRoot, relativeDir));
+      if (!directory.existsSync()) continue;
+
+      for (final file
+          in directory
+              .listSync(recursive: true, followLinks: false)
+              .whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+
+        final path = p.posix.joinAll(
+          p.split(p.relative(file.path, from: projectRoot)),
+        );
+        files[path] = file;
+      }
+    }
+
+    return Map<String, File>.fromEntries(
+      files.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+  }
+
+  /// Reads [file] as Dart source with a single `\n` line ending, so a CR-only
+  /// file keeps its line numbers and its `//` comments end where Dart ends
+  /// them. A file that is not UTF-8 is still read, not a crash.
+  static String readSource(File file) => utf8
+      .decode(file.readAsBytesSync(), allowMalformed: true)
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n');
+
   /// Removes `//`, `///` and (nested) `/* */` comments from Dart [source],
   /// keeping every newline so line numbers survive and keeping string content.
   /// A block comment leaves one space behind, so the tokens either side of it
   /// stay apart.
+  ///
+  /// With [blankStrings] the content of every string literal becomes spaces
+  /// (newlines kept) between its untouched quotes, so a pattern cannot match
+  /// prose in a string. The code of a `${...}` interpolation stays as written.
   ///
   /// Strings are tracked as Dart lexes them: `'`, `"`, `'''`, `"""`, the raw
   /// `r` prefix, escapes and `${...}` interpolations holding strings of their
   /// own. An unclosed single-line string ends at its line, as the compiler
   /// would report it. An unterminated block comment returns [source] whole:
   /// a gate that over-reports beats one that silently drops the file's tail.
-  static String stripComments(String source) {
+  static String stripComments(String source, {bool blankStrings = false}) {
     final out = StringBuffer();
     final stack = <_Frame>[_Frame.code()];
     var blockDepth = 0;
@@ -196,7 +225,7 @@ class DesignTokenScanner {
 
       // 2. Inside a string everything is content until its closing quote.
       if (frame.quote != null) {
-        i = _stringStep(source, i, frame, stack, out);
+        i = _stringStep(source, i, frame, stack, out, blank: blankStrings);
         continue;
       }
 
@@ -246,18 +275,21 @@ class DesignTokenScanner {
   }
 
   /// Consumes one token of a string frame at [i] and returns the next index.
+  /// With [blank] the content tokens are written as spaces, newlines kept.
   static int _stringStep(
     String source,
     int i,
     _Frame frame,
     List<_Frame> stack,
-    StringBuffer out,
-  ) {
+    StringBuffer out, {
+    required bool blank,
+  }) {
     final char = source[i];
 
     if (!frame.raw && char == r'\') {
       final end = i + 2 > source.length ? source.length : i + 2;
-      out.write(source.substring(i, end));
+      final escape = source.substring(i, end);
+      out.write(blank ? escape.replaceAll(_notNewline, ' ') : escape);
       return end;
     }
     if (source.startsWith(frame.closer, i)) {
@@ -271,7 +303,7 @@ class DesignTokenScanner {
       return i + 2;
     }
     if (char == '\n' && !frame.triple) stack.removeLast();
-    out.write(char);
+    out.write(blank && char != '\n' ? ' ' : char);
     return i + 1;
   }
 }
