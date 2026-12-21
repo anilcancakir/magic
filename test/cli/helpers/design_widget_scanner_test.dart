@@ -70,6 +70,21 @@ void main() {
 
     test('exempts SizedBox.shrink', () {
       expect(scanUi('final w = SizedBox.shrink();\n'), isEmpty);
+      expect(scanUi('final w = items.map(SizedBox.shrink);\n'), isEmpty);
+    });
+
+    test('flags a constructor tear-off', () {
+      expect(
+        scanUi(
+          'final a = names.map(Text.new);\n'
+          'final b = names.map(Icon . new);\n',
+        ),
+        <String>['1:Text.new', '2:Icon.new'],
+      );
+    });
+
+    test('does not flag a member that only starts with new', () {
+      expect(scanUi('final a = Text.newest;\n'), isEmpty);
     });
 
     test('still flags a const or new prefix', () {
@@ -202,6 +217,26 @@ void main() {
         expect(scanUi('// wind:   \nfinal w = Padding(x);\n'), <String>[
           '2:Padding',
         ]);
+      });
+
+      test('with a reason wrapped onto further lines exempts', () {
+        expect(
+          scanUi(
+            '  // wind: a value only Dart can compute,\n'
+            '  // measured per window width,\n'
+            '  // so no className can say it\n'
+            '  Padding(padding: p),\n',
+          ),
+          isEmpty,
+        );
+      });
+
+      test('is not reached past a blank line, code or a doc comment', () {
+        expect(scanUi('// wind: x\n\n// note\nText(a);\n'), <String>['4:Text']);
+        expect(scanUi('final a = 1; // wind: x\n// note\nText(a);\n'), <String>[
+          '3:Text',
+        ]);
+        expect(scanUi('// wind: x\n/// doc\nText(a);\n'), <String>['3:Text']);
       });
 
       test('two lines above does not exempt', () {
@@ -351,6 +386,52 @@ void main() {
             'final d = w.Center(child: x);\n',
           ),
           <String>['4:Text', '5:Padding', '6:Center'],
+        );
+      });
+
+      test('covers cupertino_ui', () {
+        expect(
+          scanUi(
+            "import 'package:cupertino_ui/cupertino_ui.dart' as cu;\n"
+            'final w = cu.Row(children: x);\n',
+          ),
+          <String>['2:Row'],
+        );
+      });
+
+      test('covers a conditional import by either uri', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/widgets.dart' "
+            "if (dart.library.io) 'stub.dart' as m;\n"
+            "import 'stub.dart'\n"
+            "    if (dart.library.js_interop == 'true') "
+            "'package:material_ui/material_ui.dart'\n"
+            '    as n;\n'
+            'final a = m.Row(children: x);\n'
+            'final b = n.Text(x);\n',
+          ),
+          <String>['5:Row', '6:Text'],
+        );
+      });
+
+      test('ignores a conditional import of other libraries', () {
+        expect(
+          scanUi(
+            "import 'a.dart' if (dart.library.io) 'b.dart' as m;\n"
+            'final a = m.Row(x);\n',
+          ),
+          isEmpty,
+        );
+      });
+
+      test('flags a <prefix>.Widget.new tear-off', () {
+        expect(
+          scanUi(
+            "import 'package:flutter/material.dart' as m;\n"
+            'final a = names.map(m.Text.new);\n',
+          ),
+          <String>['2:Text.new'],
         );
       });
 

@@ -297,6 +297,40 @@ void main() {
       addTearDown(notifier.dispose);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // 11. A controller that throws on dispose does not stop the others
+  // ---------------------------------------------------------------------------
+
+  group('a controller that throws on dispose', () {
+    MagicTest.init();
+
+    test('leaves the older ones disposed and surfaces the first error', () {
+      _ProbeController.disposed.clear();
+      Magic.put<_ProbeController>(_ProbeController('quiet'));
+      Magic.put<MagicController>(_ThrowingController('second'));
+      Magic.put<_ThrowingController>(_ThrowingController('first'));
+
+      expect(
+        MagicTest.disposeBooted,
+        throwsA(isA<StateError>().having((e) => e.message, 'message', 'first')),
+      );
+      expect(_ProbeController.disposed, ['quiet']);
+    });
+  });
+}
+
+/// Releases itself and then throws, as a broken override would.
+class _ThrowingController extends MagicController {
+  _ThrowingController(this.name);
+
+  final String name;
+
+  @override
+  void dispose() {
+    super.dispose();
+    throw StateError(name);
+  }
 }
 
 /// Logs its name on disposal, so the group's tearDown can read the order.

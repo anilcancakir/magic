@@ -560,10 +560,10 @@ MagicRoute.backTo('/files/movies', fallback: '/files');
 ```
 
 - The nearest matching page below the top wins. The location is compared as go_router stores it, so a trailing slash is ignored and an encoded segment matches whichever case its escapes are written in.
-- A query in `path` must match the page's query, as a set of parameters; a `path` without one matches the page whatever its query.
+- A query in `path` must match the page's query, as a set of parameters (a repeated key must carry the same values in the same order); a `path` without one matches the page whatever its query.
 - The page on top already being the one named does nothing.
 - The `canDismiss` exit guard of each page being closed is asked, top first, and one refusal closes nothing. A `PopScope` or `MagicForm.onWillPop` inside a page is not asked, as it is for a Back press.
-- A page that is not in the stack is opened with go_router's `go()` (the call `back(fallback:)` makes), at `fallback` when given and at `path` otherwise: the stack is replaced and nothing is recorded in the history.
+- A page that is not in the stack is always opened with go_router's `go()`, at `fallback` when given and at `path` otherwise (`back(fallback:)` reaches its fallback only when the history is empty): the stack is replaced, nothing is recorded in the history, and the history is cut back to before the last visit to that page, so the next `back()` leaves it.
 - On the web, when each page above was pushed with an entry of its own (see [Back Gestures and the Stack](#back-gestures-and-the-stack)), the browser steps back over all of them in one `history.go(-n)`, so Forward reopens them one per press; otherwise they close in the app. The guards are asked again when the browser restores the target entry, as `back()` already does, so a guard that grants the first time and refuses the second leaves the app on the old page with the URL moved. A second call before the browser has answered does nothing, as with `back()`.
 
 ### From Controllers

@@ -1007,7 +1007,8 @@ class MagicRouter {
   String _deferOverlay(String base, String overlay) {
     final bool scheduled = _pendingOverlay != null;
     _pendingOverlay = overlay;
-    _pendingBase = base;
+    // Compared with a `matchedLocation`, which carries no trailing slash.
+    _pendingBase = _bareLocation(base);
 
     if (!scheduled) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -1682,8 +1683,10 @@ class MagicRouter {
   /// answered does nothing.
   ///
   /// A page not in the stack is opened as a fresh root with `go()`, at
-  /// [fallback] when given and at [path] otherwise, the way [back] opens its
-  /// fallback: the stack is replaced and nothing is recorded in the history.
+  /// [fallback] when given and at [path] otherwise, however much history there
+  /// is: the stack is replaced and nothing is recorded in the history. The
+  /// history is cut back to before the last visit to the page opened, so the
+  /// next [back] leaves it.
   ///
   /// ```dart
   /// MagicRoute.backTo('/files/movies');
@@ -1708,7 +1711,15 @@ class MagicRouter {
       (page) => _isLocation(page.$2, wanted),
     );
     if (index < 0) {
-      _router!.go(fallback ?? path);
+      // An earlier visit left in the history would make the next `back()` land
+      // on the page it is already on.
+      final String target = fallback ?? path;
+      final String bare = _bareLocation(target);
+      final int visit = _history.lastIndexWhere(
+        (entry) => _bareLocation(entry) == bare,
+      );
+      if (visit >= 0) _history.removeRange(visit, _history.length);
+      _router!.go(target);
       return;
     }
 
@@ -1773,7 +1784,14 @@ class MagicRouter {
     if (location.path != wanted.path) return false;
     if (!wanted.hasQuery) return true;
 
-    return mapEquals(location.queryParameters, wanted.queryParameters);
+    // `queryParameters` keeps only the last value of a repeated key.
+    final Map<String, List<String>> actual = location.queryParametersAll;
+    final Map<String, List<String>> expected = wanted.queryParametersAll;
+
+    return actual.length == expected.length &&
+        expected.entries.every(
+          (entry) => listEquals(actual[entry.key], entry.value),
+        );
   }
 
   /// Whether closing [pages], the top of the stack, should step the browser
