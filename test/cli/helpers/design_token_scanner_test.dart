@@ -106,6 +106,36 @@ void main() {
 
       expect(DesignTokenScanner.stripComments(source), source);
     });
+
+    test('collects only real line comments, with line and column', () {
+      const lineTwo = "'// no' /* // no */ b; /// doc";
+      final source =
+          'a; // one\n'
+          '$lineTwo\n'
+          "const s = '''\n"
+          '// no\n'
+          "'''; // last";
+      final comments = <DesignLineComment>[];
+
+      DesignTokenScanner.stripComments(source, lineComments: comments);
+
+      expect(comments, <DesignLineComment>[
+        (line: 1, column: 3, text: '// one'),
+        (line: 2, column: lineTwo.indexOf('///'), text: '/// doc'),
+        (line: 5, column: 5, text: '// last'),
+      ]);
+    });
+
+    test('collects no line comment from inside a nested block comment', () {
+      final comments = <DesignLineComment>[];
+
+      DesignTokenScanner.stripComments(
+        '/* a /* b */ // still comment */ x // real',
+        lineComments: comments,
+      );
+
+      expect(comments.map((comment) => comment.text), <String>['// real']);
+    });
   });
 
   group('DesignTokenScanner.pattern', () {

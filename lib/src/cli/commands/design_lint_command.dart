@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../helpers/design_md_parser.dart';
 import '../helpers/design_token_scanner.dart';
+import '../helpers/design_widget_scanner.dart';
 
 /// The severity of a [_Finding].
 enum _Severity {
@@ -53,6 +54,11 @@ class _Finding {
 /// With `--dart` the command skips DESIGN.md and instead runs
 /// [DesignTokenScanner] over `lib/**/*.dart`, failing on any raw colour
 /// literal outside the `--allowlist` file.
+///
+/// With `--widgets` it likewise skips DESIGN.md and runs
+/// [DesignWidgetScanner] over the `--paths` directories, failing on any native
+/// Flutter layout widget constructor not marked `// wind: <reason>`. Given with
+/// `--dart`, both scans run and either one's findings fail the command.
 class DesignLintCommand extends DowelCommand {
   /// Creates a [DesignLintCommand].
   ///
@@ -106,12 +112,16 @@ class DesignLintCommand extends DowelCommand {
       'design:lint '
       '{--input=DESIGN.md : Path to the DESIGN.md to validate, relative to the project root} '
       '{--dart : Scan lib/**/*.dart for raw colour literals instead of validating DESIGN.md} '
-      '{--allowlist=.design-token-allowlist : Paths the --dart scan skips, relative to the project root}';
+      '{--allowlist=.design-token-allowlist : Paths the --dart scan skips, relative to the project root} '
+      '{--widgets : Scan the --paths for native Flutter layout widgets instead of validating DESIGN.md} '
+      '{--paths=lib/ui,lib/resources/views : Comma-separated directories the --widgets scan reads, relative to the project root} '
+      '{--widget-allowlist=.design-widget-allowlist : Paths the --widgets scan skips, relative to the project root}';
 
   @override
   String get description =>
       'Validate a DESIGN.md against the design rules, or with --dart scan lib/ '
-      'for raw colour literals.';
+      'for raw colour literals, or with --widgets scan the UI paths for '
+      'native layout widgets.';
 
   @override
   CommandBoot get boot => CommandBoot.none;
@@ -119,8 +129,13 @@ class DesignLintCommand extends DowelCommand {
   @override
   Future<int> handle(DowelContext ctx) async {
     final root = _projectRootOverride ?? FileHelper.findProjectRoot();
-    if ((ctx.input.option('dart') as bool?) ?? false) {
-      return _lintDart(ctx, root);
+    final dart = (ctx.input.option('dart') as bool?) ?? false;
+    final widgets = (ctx.input.option('widgets') as bool?) ?? false;
+    if (dart || widgets) {
+      // Both scans always run and report, so one pass shows every finding.
+      final dartCode = dart ? _lintDart(ctx, root) : 0;
+      final widgetsCode = widgets ? _lintWidgets(ctx, root) : 0;
+      return dartCode != 0 || widgetsCode != 0 ? 1 : 0;
     }
 
     // 1. Resolve the input path and read it.
@@ -183,6 +198,50 @@ class DesignLintCommand extends DowelCommand {
     ctx.output.error(
       '${hits.length} raw colour literal(s) found outside the allowlist.',
     );
+    return 1;
+  }
+
+  /// `--widgets`: reports every native layout widget constructor under the
+  /// `--paths` directories outside the `--widget-allowlist` file as
+  /// `path:line` and exits 1 on any. DESIGN.md and the `--dart` allowlist are
+  /// not read.
+  int _lintWidgets(DowelContext ctx, String root) {
+    final paths = ((ctx.input.option('paths') as String?) ?? '')
+        .split(',')
+        .map((path) => path.trim())
+        .where((path) => path.isNotEmpty)
+        .toList();
+
+    if (!paths.any((path) => Directory(p.join(root, path)).existsSync())) {
+      ctx.output.error(
+        'None of the scan paths (${paths.join(', ')}) exist under $root; '
+        'nothing was scanned.',
+      );
+      return 1;
+    }
+
+    final allowlist = DesignTokenAllowlist.load(
+      p.join(
+        root,
+        (ctx.input.option('widget-allowlist') as String?) ??
+            '.design-widget-allowlist',
+      ),
+    );
+    final hits = DesignWidgetScanner.scan(root, paths, allowlist: allowlist);
+
+    if (hits.isEmpty) {
+      ctx.output.success('No native layout widgets found in the scan paths.');
+      return 0;
+    }
+
+    // Plain lines for the same reason as in `_lintDart`.
+    for (final hit in hits) {
+      ctx.output.writeln(
+        '${hit.path}:${hit.line}: native ${hit.widget}(...); use a Wind '
+        'className or W widget, or mark it // wind: <reason>.',
+      );
+    }
+    ctx.output.error('${hits.length} native widget constructor(s) found.');
     return 1;
   }
 

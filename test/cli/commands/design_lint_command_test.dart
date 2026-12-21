@@ -354,4 +354,269 @@ components:
       expect(code, 0);
     });
   });
+
+  group('DesignLintCommand.handle() --widgets', () {
+    late Directory root;
+    late BufferedOutput output;
+
+    setUp(() {
+      root = Directory.systemTemp.createTempSync('design_lint_widgets_');
+      output = BufferedOutput();
+    });
+
+    tearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    void write(String relativePath, String content) {
+      File(p.join(root.path, relativePath))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(content);
+    }
+
+    Future<int> lintWidgets([List<String> extra = const <String>[]]) {
+      final cmd = DesignLintCommand(projectRoot: root.path);
+      return cmd.handle(_ctx(output, <String>['--widgets', ...extra]));
+    }
+
+    test('reports a native widget as path:line and exits 1', () async {
+      write('lib/ui/card.dart', 'import "x.dart";\n\nfinal w = Padding(x);\n');
+
+      final code = await lintWidgets();
+
+      expect(code, 1);
+      expect(
+        output.content,
+        contains(
+          'lib/ui/card.dart:3: native Padding(...); use a Wind className or '
+          'W widget, or mark it // wind: <reason>.',
+        ),
+      );
+      expect(output.content, contains('[ERROR] 1 native widget'));
+    });
+
+    test(
+      'reports the widget name as matched and every hit of a line',
+      () async {
+        write('lib/ui/a.dart', 'final w = SizedBox.expand(child: Text(a));\n');
+
+        await lintWidgets();
+
+        expect(
+          output.content,
+          contains('lib/ui/a.dart:1: native SizedBox.expand(...)'),
+        );
+        expect(output.content, contains('lib/ui/a.dart:1: native Text(...)'));
+        expect(output.content, contains('[ERROR] 2 native widget'));
+      },
+    );
+
+    test('scans lib/resources/views by default', () async {
+      write('lib/resources/views/home.dart', 'final w = Column(x);\n');
+
+      final code = await lintWidgets();
+
+      expect(code, 1);
+      expect(output.content, contains('lib/resources/views/home.dart:1:'));
+    });
+
+    test('does not scan outside the default paths', () async {
+      write('lib/ui/a.dart', 'final ok = 1;\n');
+      write('lib/screens/a.dart', 'final w = Text(a);\n');
+
+      final code = await lintWidgets();
+
+      expect(code, 0);
+    });
+
+    test('--paths replaces the default paths', () async {
+      write('lib/ui/a.dart', 'final w = Text(a);\n');
+      write('lib/screens/a.dart', 'final ok = 1;\n');
+
+      final code = await lintWidgets(<String>['--paths=lib/screens']);
+
+      expect(code, 0);
+    });
+
+    test('--paths takes a comma-separated list', () async {
+      write('lib/screens/a.dart', 'final w = Text(a);\n');
+      write('lib/pages/b.dart', 'final w = Icon(a);\n');
+
+      final code = await lintWidgets(<String>['--paths=lib/screens,lib/pages']);
+
+      expect(code, 1);
+      expect(output.content, contains('lib/pages/b.dart:1:'));
+      expect(output.content, contains('lib/screens/a.dart:1:'));
+    });
+
+    test('exits 0 with a success line when nothing is native', () async {
+      write(
+        'lib/ui/a.dart',
+        'final a = WText(x);\n'
+            'final b = SizedBox.shrink();\n'
+            'final c = Padding(x); // wind: legacy\n',
+      );
+
+      final code = await lintWidgets();
+
+      expect(code, 0);
+      expect(output.content, isNot(contains('[ERROR]')));
+      expect(output.content, contains('No native layout widgets found'));
+    });
+
+    test('skips a listed path that does not exist', () async {
+      write('lib/ui/a.dart', 'final ok = 1;\n');
+
+      final code = await lintWidgets(<String>['--paths=lib/nope,lib/ui']);
+
+      expect(code, 0);
+    });
+
+    test(
+      'exits 1 when none of the paths exist, rather than pass empty',
+      () async {
+        final code = await lintWidgets();
+
+        expect(code, 1);
+        expect(output.content, contains('[ERROR] None of the scan paths'));
+      },
+    );
+
+    test('prints hits as plain lines, not styled error output', () async {
+      write('lib/ui/a.dart', 'final w = Text(a);\n');
+
+      await lintWidgets();
+
+      expect(output.content, isNot(contains('[ERROR] lib/ui/a.dart')));
+    });
+
+    test('keeps line numbers after a multi-line string', () async {
+      write(
+        'lib/ui/a.dart',
+        "const a = '''\n"
+            'Text(\n'
+            "''';\n"
+            'final w = Row(x);\n',
+      );
+
+      await lintWidgets();
+
+      expect(output.content, contains('lib/ui/a.dart:4: native Row('));
+      expect(output.content, isNot(contains('lib/ui/a.dart:2:')));
+    });
+
+    test('never scans test/ unless --paths names it', () async {
+      write('lib/ui/a.dart', 'final ok = 1;\n');
+      write('test/a_test.dart', 'final w = Text(a);\n');
+
+      expect(await lintWidgets(), 0);
+    });
+
+    test('skips an allowlisted file and directory prefix', () async {
+      write('lib/ui/legacy.dart', 'final w = Text(a);\n');
+      write('lib/ui/old/a.dart', 'final w = Icon(a);\n');
+      write(
+        '.design-widget-allowlist',
+        '# Baseline\n'
+            'lib/ui/legacy.dart | adoption baseline\n'
+            'lib/ui/old/ | old tree\n',
+      );
+
+      final code = await lintWidgets();
+
+      expect(code, 0);
+    });
+
+    test('still reports a file the allowlist does not name', () async {
+      write('lib/ui/legacy.dart', 'final w = Text(a);\n');
+      write('lib/ui/new.dart', 'final w = Text(a);\n');
+      write('.design-widget-allowlist', 'lib/ui/legacy.dart | baseline\n');
+
+      final code = await lintWidgets();
+
+      expect(code, 1);
+      expect(output.content, contains('lib/ui/new.dart:1:'));
+      expect(output.content, isNot(contains('lib/ui/legacy.dart')));
+    });
+
+    test('reads the allowlist from --widget-allowlist', () async {
+      write('lib/ui/legacy.dart', 'final w = Text(a);\n');
+      write('tool/widgets.allow', 'lib/ui/legacy.dart | legacy\n');
+
+      final code = await lintWidgets(<String>[
+        '--widget-allowlist=tool/widgets.allow',
+      ]);
+
+      expect(code, 0);
+    });
+
+    test('--allowlist does not skip a widget hit', () async {
+      write('lib/ui/a.dart', 'final w = Text(a);\n');
+      write('tool/colours.allow', 'lib/ui/a.dart | colours only\n');
+
+      final code = await lintWidgets(<String>[
+        '--allowlist=tool/colours.allow',
+      ]);
+
+      expect(code, 1);
+    });
+
+    test('the widget allowlist does not skip a --dart hit', () async {
+      write('lib/ui/a.dart', 'final c = Colors.red;\n');
+      write('.design-widget-allowlist', 'lib/ui/a.dart | widgets only\n');
+
+      final cmd = DesignLintCommand(projectRoot: root.path);
+      final code = await cmd.handle(_ctx(output, <String>['--dart']));
+
+      expect(code, 1);
+      expect(output.content, contains('lib/ui/a.dart:1: raw colour literal'));
+    });
+
+    test('does not read DESIGN.md or the allowlist', () async {
+      write('lib/ui/a.dart', 'final w = Text(a);\n');
+      write('.design-token-allowlist', 'lib/ui/ | would hide a colour\n');
+
+      final code = await lintWidgets();
+
+      expect(code, 1);
+      expect(output.content, isNot(contains('DESIGN.md not found')));
+    });
+
+    test(
+      'with --dart runs both scans and exits 1 if either finds one',
+      () async {
+        write('lib/ui/a.dart', 'final w = Text(a);\n');
+        write('lib/colours.dart', 'final c = Colors.red;\n');
+
+        final code = await lintWidgets(<String>['--dart']);
+
+        expect(code, 1);
+        expect(output.content, contains('lib/ui/a.dart:1: native Text('));
+        expect(
+          output.content,
+          contains('lib/colours.dart:1: raw colour literal'),
+        );
+      },
+    );
+
+    test('with --dart exits 1 when only the widget scan finds one', () async {
+      write('lib/ui/a.dart', 'final w = Text(a);\n');
+
+      final code = await lintWidgets(<String>['--dart']);
+
+      expect(code, 1);
+      expect(output.content, contains('native Text('));
+      expect(output.content, isNot(contains('raw colour literal;')));
+    });
+
+    test('with --dart exits 1 when only the colour scan finds one', () async {
+      write('lib/ui/a.dart', 'final c = Colors.red;\n');
+
+      final code = await lintWidgets(<String>['--dart']);
+
+      expect(code, 1);
+      expect(output.content, contains('raw colour literal'));
+      expect(output.content, isNot(contains(': native ')));
+    });
+  });
 }

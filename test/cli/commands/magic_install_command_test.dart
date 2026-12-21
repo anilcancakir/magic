@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dowel/dowel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/src/cli/commands/magic_install_command.dart';
+import 'package:magic/src/cli/helpers/design_widget_scanner.dart';
 import 'package:path/path.dart' as p;
 
 // ---------------------------------------------------------------------------
@@ -2979,6 +2980,33 @@ void main() async {
 
       expect(offenders, isEmpty);
     });
+
+    // A fresh install writes these into lib/resources/views, a default
+    // `design:lint --widgets` path, so they must start out clean.
+    test(
+      'the stubs written into lib/resources/views pass design:lint --widgets',
+      () {
+        final root = Directory.systemTemp.createTempSync('stub_widgets_');
+        addTearDown(() => root.deleteSync(recursive: true));
+
+        for (final name in <String>[
+          'install/welcome_view',
+          'view',
+          'view.stateful',
+        ]) {
+          File(p.join(root.path, 'lib/resources/views/$name.dart'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(_loadStub(name));
+        }
+
+        expect(
+          DesignWidgetScanner.scan(root.path, const <String>[
+            'lib/resources/views',
+          ]),
+          isEmpty,
+        );
+      },
+    );
 
     test('the welcome view and routing config link to the live site', () {
       final welcome = _loadStub('install/welcome_view');
