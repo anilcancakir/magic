@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 import 'package:magic/testing.dart';
@@ -202,4 +203,36 @@ void main() {
       expect(DateManager.instance.isBooted, isFalse);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // 10. MagicTest.init() disposes registered controllers on tearDown
+  // ---------------------------------------------------------------------------
+
+  group('MagicTest.init() disposes registered controllers on tearDown', () {
+    MagicTest.init();
+
+    testWidgets('first test: registers a plain ChangeNotifier', (tester) async {
+      _DisposeProbe.disposals = 0;
+      Magic.put(_DisposeProbe());
+
+      expect(_DisposeProbe.disposals, 0);
+    });
+
+    test('second test: the tearDown disposed it exactly once', () {
+      expect(_DisposeProbe.disposals, 1);
+      expect(Magic.isRegistered<_DisposeProbe>(), isFalse);
+    });
+  });
+}
+
+/// Counts its disposals in a static, so a later test can read what the
+/// previous test's tearDown did.
+class _DisposeProbe extends ChangeNotifier {
+  static int disposals = 0;
+
+  @override
+  void dispose() {
+    disposals++;
+    super.dispose();
+  }
 }

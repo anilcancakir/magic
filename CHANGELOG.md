@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`MagicTest.init()` now disposes the controllers a test registered.** Its `tearDown` called `Magic.flush()`, which only forgets what `Magic.put` registered, so a leak tracker reported every controller of a widget test as not disposed, and a timer or subscription one held fired into the next test. The `tearDown` now disposes every registered `ChangeNotifier`, newest first, before the flush, as `MagicTest.disposeBooted()` already did. A test must not dispose a registered plain `ChangeNotifier` itself (a second `dispose()` on one throws); a `MagicController` is safe to dispose twice. (#348) (`lib/src/testing/magic_test.dart`, `doc/testing/getting-started.md`)
+
 ## [1.9.0] - 2026-12-20
 
 ### Added

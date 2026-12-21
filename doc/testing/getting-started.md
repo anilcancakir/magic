@@ -61,7 +61,10 @@ void main() {
 `MagicTest.init()` handles:
 - `setUpAll`: `TestWidgetsFlutterBinding.ensureInitialized()`
 - `setUp`: `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
-- `tearDown`: `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`, so a loaded catalogue or locale does not carry into the next test
+- `tearDown`: disposes every controller registered with `Magic.put` (newest first), then `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`, so no controller leaks and a loaded catalogue or locale does not carry into the next test
+
+> [!WARNING]
+> Do not dispose a registered controller in the test yourself. A `MagicController` ignores a second `dispose()`, but a plain `ChangeNotifier` throws on one.
 
 `Gate` is a process static that `Magic.flush()` does not clear on its own, so without the extra call an ability defined in one test leaks into every later test in the same file.
 

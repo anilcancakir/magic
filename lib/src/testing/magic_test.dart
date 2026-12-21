@@ -24,7 +24,14 @@ class MagicTest {
   /// Registers:
   /// - `setUpAll`: `TestWidgetsFlutterBinding.ensureInitialized()`
   /// - `setUp`: `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
-  /// - `tearDown`: `Magic.flush()` + `Gate.flush()`
+  /// - `tearDown`: disposes every registered `ChangeNotifier`, then
+  ///   `Magic.flush()` + `Gate.flush()`
+  ///
+  /// `Magic.flush()` only forgets the controllers `Magic.put` registered, so
+  /// the tearDown disposes them first; otherwise a leak tracker reports each
+  /// one, and a timer or subscription it holds fires into the next test. As
+  /// with `Magic.delete`, the test must not dispose a registered plain
+  /// `ChangeNotifier` itself: a second `dispose()` on one throws.
   ///
   /// `Gate` is a process static (`facades/gate.dart`) that `Magic.flush()`
   /// does not clear, so without the extra call an ability defined in one
@@ -39,6 +46,7 @@ class MagicTest {
       Gate.flush();
     });
     tearDown(() {
+      _disposeControllers();
       Magic.flush();
       Gate.flush();
       // loadTranslations() installs a loader and a locale on the Translator
@@ -107,15 +115,20 @@ class MagicTest {
   /// A controller a test already disposed itself is safe when it is a
   /// `MagicController`; a plain `ChangeNotifier` throws on a second dispose.
   static void disposeBooted() {
+    _disposeControllers();
+    SessionScope.detach();
+    MagicRouter.reset();
+    Magic.flush();
+  }
+
+  /// Dispose every registered [ChangeNotifier], newest first so dependents
+  /// go before what they depend on. Leaves the registry to `Magic.flush()`.
+  static void _disposeControllers() {
     for (final controller in Magic.controllers.toList().reversed) {
       if (controller is ChangeNotifier) {
         controller.dispose();
       }
     }
-
-    SessionScope.detach();
-    MagicRouter.reset();
-    Magic.flush();
   }
 
   /// Bootstrap Magic with test configuration.
