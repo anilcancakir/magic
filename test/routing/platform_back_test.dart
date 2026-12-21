@@ -144,6 +144,23 @@ void main() {
       expect(Navigator.of(ctx).canPop(), isTrue);
     });
 
+    testWidgets('a trailing slash still pushes the stacked route', (
+      tester,
+    ) async {
+      // `/monitors/42/` split into one segment more than the pattern, so the
+      // lookup found nothing and `to()` fell through to `go()`.
+      MagicRoute.page('/', () => const SizedBox());
+      MagicRoute.page('/monitors/:id', (id) => const SizedBox()).stacked();
+
+      await pumpRouter(tester);
+
+      MagicRouter.instance.to('/monitors/42/');
+      await tester.pumpAndSettle();
+
+      final ctx = tester.element(find.byType(SizedBox).last);
+      expect(Navigator.of(ctx).canPop(), isTrue);
+    });
+
     testWidgets('a stacked route reached by NAME pushes too', (tester) async {
       // `toNamed()` went straight to `goNamed()` and never asked whether the
       // route stacks, so the same screen pushed by path and replaced by name.
@@ -424,6 +441,26 @@ void main() {
 
       // All of it one page: the replace swapped the top rather than stacking,
       // so a single pop reaches the root.
+      final ctx = tester.element(find.byType(SizedBox).last);
+      Navigator.of(ctx).pop();
+      await tester.pumpAndSettle();
+
+      expect(MagicRouter.instance.currentLocation, '/');
+    });
+
+    testWidgets('a trailing slash still names where you already are', (
+      tester,
+    ) async {
+      MagicRoute.page('/', () => const SizedBox());
+      MagicRoute.page('/monitors/:id', (id) => const SizedBox()).stacked();
+
+      await pumpRouter(tester);
+
+      MagicRouter.instance.to('/monitors/42');
+      await tester.pumpAndSettle();
+      MagicRouter.instance.to('/monitors/42/');
+      await tester.pumpAndSettle();
+
       final ctx = tester.element(find.byType(SizedBox).last);
       Navigator.of(ctx).pop();
       await tester.pumpAndSettle();

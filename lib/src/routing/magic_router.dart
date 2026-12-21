@@ -1352,7 +1352,7 @@ class MagicRouter {
       // Same screen, and what to do turns on the QUERY rather than the path.
       // `currentLocation` always carries one; the target carries one only
       // when the caller passed `queryParameters`.
-      if (onTop != null && Uri.parse(onTop).path == Uri.parse(target).path) {
+      if (onTop != null && _bareLocation(onTop) == _bareLocation(target)) {
         // The caller named no query, so this is a nav destination re-tapped:
         // asking for the screen you are on, not asking to clear its tab.
         // Pushing would stack the screen on itself and `go()` would replace
@@ -1474,13 +1474,19 @@ class MagicRouter {
     }
   }
 
+  /// The path of [location] as go_router stores it: no query or fragment, a
+  /// leading slash, no trailing one, so `/folder/a/` is the page `/folder/a`
+  /// is.
+  static String _bareLocation(String location) =>
+      RouteConfiguration.normalizeUri(Uri.parse(location)).path;
+
   /// Whether a concrete [path] is an instance of a route [pattern].
   ///
   /// Segment by segment, with a `:param` segment matching any single non-empty
-  /// one. Query and fragment are stripped first, because `to()` is given a
-  /// location and the table holds patterns.
+  /// one, over [_bareLocation], because `to()` is given a location and the
+  /// table holds patterns.
   static bool _pathMatchesPattern(String path, String pattern) {
-    final String bare = Uri.parse(path).path;
+    final String bare = _bareLocation(path);
     if (bare == pattern) return true;
 
     final List<String> actual = bare.split('/');

@@ -139,8 +139,7 @@ void main() {
     ) async {
       register();
       await pumpRouter(tester, initial: '/stock');
-      MagicRoute.push('/folder/a/');
-      await tester.pumpAndSettle();
+      await open(tester, '/folder/a/');
       await tester.tap(find.text('folder a: 0'));
       await tester.pumpAndSettle();
       await open(tester, '/folder/b');
