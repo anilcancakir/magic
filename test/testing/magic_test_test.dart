@@ -222,6 +222,19 @@ void main() {
       expect(_DisposeProbe.disposals, 1);
       expect(Magic.isRegistered<_DisposeProbe>(), isFalse);
     });
+
+    test('third test: registers one notifier under two types', () {
+      _DisposeProbe.disposals = 0;
+      final probe = _DisposeProbe();
+      Magic.put<ChangeNotifier>(probe);
+      Magic.put<_DisposeProbe>(probe);
+
+      expect(_DisposeProbe.disposals, 0);
+    });
+
+    test('fourth test: that notifier was disposed once, not twice', () {
+      expect(_DisposeProbe.disposals, 1);
+    });
   });
 }
 

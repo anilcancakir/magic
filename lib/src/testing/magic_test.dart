@@ -25,13 +25,15 @@ class MagicTest {
   /// - `setUpAll`: `TestWidgetsFlutterBinding.ensureInitialized()`
   /// - `setUp`: `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
   /// - `tearDown`: disposes every registered `ChangeNotifier`, then
-  ///   `Magic.flush()` + `Gate.flush()`
+  ///   `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` +
+  ///   `Translator.reset()`
   ///
   /// `Magic.flush()` only forgets the controllers `Magic.put` registered, so
   /// the tearDown disposes them first; otherwise a leak tracker reports each
   /// one, and a timer or subscription it holds fires into the next test. As
   /// with `Magic.delete`, the test must not dispose a registered plain
-  /// `ChangeNotifier` itself: a second `dispose()` on one throws.
+  /// `ChangeNotifier` itself: a second `dispose()` on one throws. The resets
+  /// still run when a disposal throws, so the failure stays in that test.
   ///
   /// `Gate` is a process static (`facades/gate.dart`) that `Magic.flush()`
   /// does not clear, so without the extra call an ability defined in one
@@ -46,17 +48,20 @@ class MagicTest {
       Gate.flush();
     });
     tearDown(() {
-      _disposeControllers();
-      Magic.flush();
-      Gate.flush();
-      // loadTranslations() installs a loader and a locale on the Translator
-      // singleton, which Magic.flush() does not reach; without this the next
-      // test formats numbers and dates in that locale without saying so.
-      // DateManager goes with it: it subscribes to the translator once on
-      // boot, so a booted DateManager outliving the disposed translator would
-      // stop following Lang.setLocale in every later test.
-      DateManager.reset();
-      Translator.reset();
+      try {
+        _disposeControllers();
+      } finally {
+        Magic.flush();
+        Gate.flush();
+        // loadTranslations() installs a loader and a locale on the Translator
+        // singleton, which Magic.flush() does not reach; without this the
+        // next test formats numbers and dates in that locale without saying
+        // so. DateManager goes with it: it subscribes to the translator once
+        // on boot, so a booted DateManager outliving the disposed translator
+        // would stop following Lang.setLocale in every later test.
+        DateManager.reset();
+        Translator.reset();
+      }
     });
   }
 
@@ -122,9 +127,10 @@ class MagicTest {
   }
 
   /// Dispose every registered [ChangeNotifier], newest first so dependents
-  /// go before what they depend on. Leaves the registry to `Magic.flush()`.
+  /// go before what they depend on, and each instance once even when it is
+  /// registered under two types. Leaves the registry to `Magic.flush()`.
   static void _disposeControllers() {
-    for (final controller in Magic.controllers.toList().reversed) {
+    for (final controller in Magic.controllers.toSet().toList().reversed) {
       if (controller is ChangeNotifier) {
         controller.dispose();
       }
