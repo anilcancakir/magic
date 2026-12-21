@@ -277,14 +277,16 @@ void main() {
       expected = ['a'];
     });
 
-    test('a controller that implements MagicController is disposed through '
-        'its own dispose', () {
-      // It has none of the base class's private state, so the tearDown cannot
-      // read it; reading one threw and skipped every controller after it.
+    test('a controller that implements MagicController is left to the test, '
+        'like a plain notifier', () {
+      // Its dispose() is its own, so the tearDown cannot tell whether it ran:
+      // disposing it again after the test did would throw and skip the rest.
       Magic.put<MagicController>(_ProbeController('a'));
-      Magic.put<_ImplementingController>(_ImplementingController('b'));
+      final implementing = _ImplementingController();
+      Magic.put<_ImplementingController>(implementing);
+      implementing.dispose();
 
-      expected = ['b', 'a'];
+      expected = ['a'];
     });
 
     test('a registered plain ChangeNotifier is left to the test', () {
@@ -319,16 +321,6 @@ class _PlainNotifier extends ChangeNotifier {}
 /// [noSuchMethod].
 class _ImplementingController extends ChangeNotifier
     implements MagicController {
-  _ImplementingController(this.name);
-
-  final String name;
-
-  @override
-  void dispose() {
-    _ProbeController.disposed.add(name);
-    super.dispose();
-  }
-
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

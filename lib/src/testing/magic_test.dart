@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
-import '../http/magic_controller.dart' show magicControllerNotifierReleased;
+import '../http/magic_controller.dart'
+    show magicControllerNotifierReleased, magicControllerTracksRelease;
 
 /// Test bootstrap helper for Magic framework.
 ///
@@ -143,14 +144,20 @@ class MagicTest {
 
     for (final Object? controller in Magic.controllers.toList().reversed) {
       if (controller is! ChangeNotifier) continue;
-      if (controller is! MagicController && !plainNotifiers) continue;
-      // An override's own cleanup runs before the base guard, so a
-      // controller the test already disposed is skipped, not disposed again.
-      // A manual onClose() released nothing, so that one is still disposed.
-      if (controller is MagicController &&
-          magicControllerNotifierReleased(controller)) {
-        continue;
-      }
+
+      // 1. Only a subclass of MagicController reports its release. A class
+      //    that implements the interface disposes on its own terms, so it
+      //    goes with the plain notifiers.
+      final bool tracked =
+          controller is MagicController &&
+          magicControllerTracksRelease(controller);
+      if (!tracked && !plainNotifiers) continue;
+
+      // 2. An override's own cleanup runs before the base guard, so a
+      //    controller the test already disposed is skipped, not disposed
+      //    again. A manual onClose() released nothing, so that one is still
+      //    disposed.
+      if (tracked && magicControllerNotifierReleased(controller)) continue;
 
       if (disposed.add(controller)) {
         controller.dispose();

@@ -31,6 +31,12 @@ import 'rx_status.dart';
 /// }
 /// ```
 abstract class MagicController extends ChangeNotifier {
+  /// Records the controller as one whose release [dispose] reports; a class
+  /// that implements the interface never runs this.
+  MagicController() {
+    _releasedNotifiers[this] = false;
+  }
+
   bool _initialized = false;
   bool _disposed = false;
 
@@ -427,19 +433,29 @@ abstract class SimpleMagicController extends MagicController {
   }
 }
 
-/// The controllers whose [MagicController.dispose] released the notifier.
+/// Whether [MagicController.dispose] released each controller's notifier:
+/// `false` from construction, `true` once it has, and no entry for a class
+/// that implements [MagicController] instead of extending it.
 ///
-/// Kept outside the instance, so a class that implements [MagicController]
-/// rather than extending it is read without touching private state it does
-/// not have (that read throws).
+/// Kept outside the instance, so such a class is read without touching
+/// private state it does not have (that read throws).
 final Expando<bool> _releasedNotifiers = Expando<bool>();
+
+/// Whether [controller] extends [MagicController], so
+/// [magicControllerNotifierReleased] can tell when its notifier is released.
+///
+/// A class that implements the interface has a dispose of its own, which
+/// nothing records; `MagicTest` leaves it to the test, like a plain
+/// [ChangeNotifier].
+@internal
+bool magicControllerTracksRelease(MagicController controller) =>
+    _releasedNotifiers[controller] != null;
 
 /// Whether [MagicController.dispose] has released [controller]'s notifier.
 ///
 /// Unlike [MagicController.isDisposed], a manual [MagicController.onClose]
-/// leaves it false, and so does a controller that implements the interface
-/// with a dispose of its own. A top-level function rather than a getter, so
-/// the controller's interface gains no member; `MagicTest` reads it to dispose
+/// leaves it false. A top-level function rather than a getter, so the
+/// controller's interface gains no member; `MagicTest` reads it to dispose
 /// each registered controller exactly once, and the barrel hides it.
 @internal
 bool magicControllerNotifierReleased(MagicController controller) =>

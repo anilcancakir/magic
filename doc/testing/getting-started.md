@@ -64,7 +64,7 @@ void main() {
 - `tearDown`: disposes every `MagicController` registered with `Magic.put` (newest first), then `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` + `Translator.reset()`, so no controller leaks and a loaded catalogue or locale does not carry into the next test
 
 > [!NOTE]
-> A `MagicController` whose `dispose()` the test already called is skipped, so a test that disposes its own controller in `tearDown` (as the example below does) stays green, even when the controller overrides `dispose()`. A plain `ChangeNotifier` registered with `Magic.put` is not disposed for you: a second `dispose()` on one throws, so the test owns it.
+> A `MagicController` whose `dispose()` the test already called is skipped, so a test that disposes its own controller in `tearDown` (as the example below does) stays green, even when the controller overrides `dispose()`. A plain `ChangeNotifier` registered with `Magic.put` is not disposed for you: a second `dispose()` on one throws, so the test owns it. The same goes for a class that implements `MagicController` instead of extending it, since its `dispose()` is its own. `MagicTest.disposeBooted()` disposes both, so a test that calls it does not dispose them itself.
 
 `Gate` is a process static that `Magic.flush()` does not clear on its own, so without the extra call an ability defined in one test leaks into every later test in the same file.
 
