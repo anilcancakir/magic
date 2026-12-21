@@ -247,6 +247,16 @@ void main() {
       expected = ['a', 'b'];
     });
 
+    test('a controller the test disposed is not disposed again', () {
+      // The base dispose() is idempotent, but an override runs its own work
+      // before reaching that guard, so the tearDown must not call it twice.
+      final a = _ProbeController('a');
+      Magic.put(a);
+      a.dispose();
+
+      expected = ['a'];
+    });
+
     test('a registered plain ChangeNotifier is left to the test', () {
       final notifier = _PlainNotifier();
       Magic.put(notifier);
