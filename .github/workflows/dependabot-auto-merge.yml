@@ -53,7 +53,7 @@ jobs:
         # Fails closed: when the file list cannot be read, the assignment
         # fails the step and nothing is armed.
         run: |
-          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
           if grep -q '^\.github/workflows/' <<< "$files"; then
             echo "The PR edits a workflow, so it waits for review."
             exit 0
