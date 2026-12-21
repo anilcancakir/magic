@@ -238,6 +238,16 @@ void main() {
       expected = ['b', 'a'];
     });
 
+    test('a controller registered again counts as the newest', () {
+      // Magic.put over an existing type used to keep the old map slot, so the
+      // replacement went before a controller registered after the original.
+      Magic.put<MagicController>(_ProbeController('a'));
+      Magic.put<_ProbeController>(_ProbeController('b'));
+      Magic.put<MagicController>(_ProbeController('a2'));
+
+      expected = ['a2', 'b'];
+    });
+
     test('a controller under two types is disposed once, as the newest', () {
       final a = _ProbeController('a');
       Magic.put<MagicController>(a);

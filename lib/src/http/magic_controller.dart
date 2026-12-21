@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:meta/meta.dart' show internal;
 import 'package:wind_kit/wind_kit.dart';
 
 import '../facades/gate.dart';
@@ -33,6 +34,9 @@ abstract class MagicController extends ChangeNotifier {
   bool _initialized = false;
   bool _disposed = false;
 
+  /// Whether [dispose] has started, so a second call returns at once.
+  bool _disposing = false;
+
   /// Whether [ChangeNotifier.dispose] has run. Separate from [_disposed],
   /// which a manual [onClose] sets without releasing the notifier.
   bool _notifierDisposed = false;
@@ -42,11 +46,6 @@ abstract class MagicController extends ChangeNotifier {
 
   /// Whether the controller has been disposed.
   bool get isDisposed => _disposed;
-
-  /// Whether [dispose] has run and released the notifier. Unlike
-  /// [isDisposed], a manual [onClose] leaves it false, so an owner that has
-  /// to release a controller exactly once checks this one.
-  bool get isNotifierDisposed => _notifierDisposed;
 
   /// Called when the controller is first created.
   ///
@@ -68,16 +67,21 @@ abstract class MagicController extends ChangeNotifier {
   ///
   /// Safe to call twice: `Magic.delete` disposes the controller it removes,
   /// and an owner that also disposes it must not trip the notifier's
-  /// used-after-dispose assertion.
+  /// used-after-dispose assertion. The notifier is released even when
+  /// [onClose] throws, and the error still propagates.
   @override
   void dispose() {
-    if (_notifierDisposed) return;
-    _notifierDisposed = true;
+    if (_disposing) return;
+    _disposing = true;
 
-    if (!_disposed) {
-      onClose();
+    try {
+      if (!_disposed) {
+        onClose();
+      }
+    } finally {
+      super.dispose();
+      _notifierDisposed = true;
     }
-    super.dispose();
   }
 
   /// Refresh the UI by notifying listeners.
@@ -424,3 +428,13 @@ abstract class SimpleMagicController extends MagicController {
     onInit();
   }
 }
+
+/// Whether [MagicController.dispose] has released [controller]'s notifier.
+///
+/// Unlike [MagicController.isDisposed], a manual [MagicController.onClose]
+/// leaves it false. A top-level function rather than a getter, so the
+/// controller's interface gains no member; `MagicTest` reads it to dispose
+/// each registered controller exactly once, and the barrel hides it.
+@internal
+bool magicControllerNotifierReleased(MagicController controller) =>
+    controller._notifierDisposed;

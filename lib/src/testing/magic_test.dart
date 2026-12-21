@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
+import '../http/magic_controller.dart' show magicControllerNotifierReleased;
+
 /// Test bootstrap helper for Magic framework.
 ///
 /// Provides standardized setup/teardown for unit and widget tests.
@@ -31,8 +33,8 @@ class MagicTest {
   /// `Magic.flush()` only forgets the controllers `Magic.put` registered, so
   /// the tearDown disposes them first; otherwise a leak tracker reports each
   /// one, and a timer or subscription it holds fires into the next test. Only
-  /// a `MagicController` is disposed, and one whose `isNotifierDisposed` is
-  /// already true is skipped, so a test that disposed it itself stays green even
+  /// a `MagicController` is disposed, and one whose `dispose()` already ran
+  /// is skipped, so a test that disposed it itself stays green even
   /// when a subclass overrides `dispose()`; a registered plain
   /// `ChangeNotifier` throws on a second `dispose()`, so it stays the test's
   /// to dispose. The resets still run when a disposal throws.
@@ -122,10 +124,13 @@ class MagicTest {
   /// A controller a test already disposed itself is safe when it is a
   /// `MagicController`; a plain `ChangeNotifier` throws on a second dispose.
   static void disposeBooted() {
-    _disposeControllers(plainNotifiers: true);
-    SessionScope.detach();
-    MagicRouter.reset();
-    Magic.flush();
+    try {
+      _disposeControllers(plainNotifiers: true);
+    } finally {
+      SessionScope.detach();
+      MagicRouter.reset();
+      Magic.flush();
+    }
   }
 
   /// Dispose the registered controllers newest first, so dependents go
@@ -142,7 +147,8 @@ class MagicTest {
       // An override's own cleanup runs before the base guard, so a
       // controller the test already disposed is skipped, not disposed again.
       // A manual onClose() released nothing, so that one is still disposed.
-      if (controller is MagicController && controller.isNotifierDisposed) {
+      if (controller is MagicController &&
+          magicControllerNotifierReleased(controller)) {
         continue;
       }
 

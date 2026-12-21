@@ -74,7 +74,7 @@ export 'src/facades/route.dart';
 // HTTP & MVC
 export 'src/http/request.dart';
 export 'src/http/rx_status.dart';
-export 'src/http/magic_controller.dart';
+export 'src/http/magic_controller.dart' hide magicControllerNotifierReleased;
 export 'src/http/magic_paginator.dart';
 export 'src/http/owns_timers.dart';
 export 'src/http/kernel.dart';

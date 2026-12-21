@@ -1,6 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
+import 'package:magic/src/http/magic_controller.dart'
+    show magicControllerNotifierReleased;
+
+class _ThrowingCloseController extends MagicController {
+  @override
+  void onClose() {
+    super.onClose();
+    throw StateError('close failed');
+  }
+}
 
 class _CountingController extends MagicController {
   int closeCount = 0;
@@ -104,14 +114,23 @@ void main() {
       controller.onClose();
       expect(_notifierDisposed(controller), isFalse);
       expect(controller.isDisposed, isTrue);
-      expect(controller.isNotifierDisposed, isFalse);
+      expect(magicControllerNotifierReleased(controller), isFalse);
 
       controller.dispose();
       controller.dispose();
 
       expect(controller.closeCount, 1);
       expect(_notifierDisposed(controller), isTrue);
-      expect(controller.isNotifierDisposed, isTrue);
+      expect(magicControllerNotifierReleased(controller), isTrue);
+    });
+
+    test('still releases the notifier when onClose throws', () {
+      final controller = _ThrowingCloseController();
+
+      expect(controller.dispose, throwsStateError);
+
+      expect(_notifierDisposed(controller), isTrue);
+      expect(magicControllerNotifierReleased(controller), isTrue);
     });
   });
 }
