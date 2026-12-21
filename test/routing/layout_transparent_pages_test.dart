@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 import 'package:material_ui/material_ui.dart';
@@ -180,39 +179,34 @@ void main() {
     testWidgets('a push inside the group shows both pages only while it runs', (
       tester,
     ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      try {
-        MagicRoute.group(
-          layout: layout,
-          transparentPages: true,
-          routes: () {
-            MagicRoute.page('/a', () => const Text('a'));
-            MagicRoute.page(
-              '/b',
-              () => const Text('b'),
-            ).stacked().transition(RouteTransition.fade);
-          },
-        );
-        await mount(tester, '/a');
+      MagicRoute.group(
+        layout: layout,
+        transparentPages: true,
+        routes: () {
+          MagicRoute.page('/a', () => const Text('a'));
+          MagicRoute.page(
+            '/b',
+            () => const Text('b'),
+          ).stacked().transition(RouteTransition.fade);
+        },
+      );
+      await mount(tester, '/a');
 
-        MagicRoute.to('/b');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
+      MagicRoute.to('/b');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-        // Nothing paints under the incoming page, so the outgoing one shows
-        // through for the length of the push.
-        expect(find.text('a'), findsOneWidget);
-        expect(find.text('b'), findsOneWidget);
+      // Nothing paints under the incoming page, so the outgoing one shows
+      // through for the length of the push.
+      expect(find.text('a'), findsOneWidget);
+      expect(find.text('b'), findsOneWidget);
 
-        await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
 
-        // The pushed route is still opaque to the Navigator, which offstages
-        // the page below it once the push ends.
-        expect(find.text('a'), findsNothing);
-        expect(find.text('b'), findsOneWidget);
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-      }
+      // The pushed route is still opaque to the Navigator, which offstages
+      // the page below it once the push ends.
+      expect(find.text('a'), findsNothing);
+      expect(find.text('b'), findsOneWidget);
     });
   });
 }

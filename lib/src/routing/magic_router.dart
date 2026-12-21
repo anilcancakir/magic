@@ -605,7 +605,9 @@ class MagicRouter {
   /// registered before it. A named group joins the slot of its id's first
   /// registration. Layouts without an ID remain separate ShellRoutes. When
   /// multiple layouts share an ID, children are concatenated in registration
-  /// order and the first builder wins, with its clip.
+  /// order and the first builder wins, with its clip. `transparentPages` is
+  /// true when any of them sets it, so a group that declares nothing cannot
+  /// undo another's opt-in.
   List<LayoutDefinition> _mergeLayouts() {
     final slots = <LayoutDefinition>[];
     final slotById = <String, int>{};
