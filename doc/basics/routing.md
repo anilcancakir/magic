@@ -14,6 +14,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
     - [Layouts (Shell Routes)](#layouts-shell-routes)
         - [Wrapping Each Page](#wrapping-each-page)
         - [Shell Clipping](#shell-clipping)
+        - [See-Through Pages](#see-through-pages)
 - [Standalone Layouts](#standalone-layouts)
 - [A Layer Above Every Page](#a-layer-above-every-page)
 - [Context-Free Navigation](#context-free-navigation)
@@ -417,6 +418,28 @@ MagicRoute.group(
 ```
 
 The value goes to the `ShellRoute` and from there to its nested `Navigator`. Groups merged by one `layoutId` take the clip of the first group registered, as they take its builder. A `clipBehavior:` other than the default on a group with no `layout:` fails an assertion, since there is no shell to clip. `MagicRoute.layout()` takes the same `clipBehavior:`.
+
+<a name="see-through-pages"></a>
+#### See-Through Pages
+
+The router puts an opaque `Material` under every page, so the page below does not show through while a push animates. A layout that paints its own backdrop, such as a poster wall behind a sign-in form, is covered by that ground. Pass `transparentPages: true` to draw the pages of the shell over the layout instead:
+
+```dart
+MagicRoute.group(
+  layoutId: 'guest',
+  layout: (child) => PosterWall(child: child),
+  transparentPages: true,
+  routes: () {
+    MagicRoute.page('/login', () => LoginView());
+  },
+);
+```
+
+The page keeps a transparent `Material`, so ink, `ListTile` and the default text style work as before; only the paint goes. Pages outside such a group keep the opaque ground.
+
+During an animated push inside the shell (a `.stacked()` route) nothing paints under the incoming page, so the outgoing page shows through it for the length of the push. When the push ends the Navigator offstages the page below, because the pushed route is still opaque to it. `to()` replaces the page list, so a plain navigation has no second page and shows nothing through. A stacked route that takes `RouteTransition.none` has no animated frames, so nothing shows through.
+
+Groups merged by one `layoutId` make the shell see-through when any of them passes the flag, since a group that registers its pages into another's shell has no say over its backdrop. The flag on a group with no `layout:` fails an assertion. An overlay route opens above the shell and keeps its own presentation. `MagicRoute.layout()` takes the same `transparentPages:`.
 
 > [!TIP]
 > Use layouts for any UI that should persist across page navigation, such as sidebars, bottom navigation bars, or headers.

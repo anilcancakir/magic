@@ -393,6 +393,13 @@ class LayoutDefinition {
   /// outset focus ring of a control on its edge unless it passes [Clip.none].
   final Clip clipBehavior;
 
+  /// Whether the pages of this layout are drawn over it with no ground of their
+  /// own, so what the layout paints behind them (a poster wall, a gradient)
+  /// shows through. The default keeps the opaque page ground the router
+  /// installs under every page; see `MagicRoute.group` for how a push behaves
+  /// when it is set.
+  final bool transparentPages;
+
   /// Child routes rendered inside this layout.
   final List<RouteDefinition> children;
 
@@ -401,6 +408,7 @@ class LayoutDefinition {
     required this.builder,
     this.wrapPage,
     this.clipBehavior = Clip.hardEdge,
+    this.transparentPages = false,
     required this.children,
   });
 }

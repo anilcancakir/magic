@@ -554,7 +554,13 @@ class MagicRouter {
             );
           },
           routes: pages
-              .map((child) => _buildGoRoute(child, wrapPage: layout.wrapPage))
+              .map(
+                (child) => _buildGoRoute(
+                  child,
+                  wrapPage: layout.wrapPage,
+                  transparentPages: layout.transparentPages,
+                ),
+              )
               .toList(),
         ),
       );
@@ -635,6 +641,10 @@ class MagicRouter {
         // live in that shell.
         wrapPage: slots[slot].wrapPage ?? layout.wrapPage,
         clipBehavior: slots[slot].clipBehavior,
+        // Any group of the id may make the shell see-through, for the reason a
+        // wrapper may come from any of them.
+        transparentPages:
+            slots[slot].transparentPages || layout.transparentPages,
         children: [...slots[slot].children, ...layout.children],
       );
     }
@@ -649,8 +659,13 @@ class MagicRouter {
   /// Build a single GoRoute from a RouteDefinition.
   ///
   /// [wrapPage] is the wrapper of the layout the route lives in, applied
-  /// inside the page so it rides the page's own transition.
-  GoRoute _buildGoRoute(RouteDefinition route, {LayoutPageWrapper? wrapPage}) {
+  /// inside the page so it rides the page's own transition. [transparentPages]
+  /// is the same layout's flag for drawing the page with no ground of its own.
+  GoRoute _buildGoRoute(
+    RouteDefinition route, {
+    LayoutPageWrapper? wrapPage,
+    bool transparentPages = false,
+  }) {
     final bool Function()? canDismiss = route.overlayCanDismiss;
 
     late final GoRoute goRoute;
@@ -701,6 +716,7 @@ class MagicRouter {
           wrapPage == null ? widget : wrapPage(widget, state),
           route,
           state,
+          transparentPages: transparentPages,
         );
       },
     );
@@ -733,11 +749,15 @@ class MagicRouter {
   }
 
   /// Build the page with appropriate transition.
+  ///
+  /// [transparentPages] leaves the page with no ground of its own, for a
+  /// layout that paints a backdrop behind its pages.
   Page<dynamic> _buildPage(
     Widget child,
     RouteDefinition route,
-    GoRouterState state,
-  ) {
+    GoRouterState state, {
+    bool transparentPages = false,
+  }) {
     // The name a NavigatorObserver will read off this page.
     //
     // `GoRoute.name` names the ROUTE and never reaches `RouteSettings`, so
@@ -795,12 +815,24 @@ class MagicRouter {
     // Read through a `Builder` so the theme comes from inside `MaterialApp`.
     // The `pageBuilder` context go_router hands us sits above the app's own
     // `Theme`, and reading there would find the default rather than the host's.
-    final Widget opaqueChild = Builder(
-      builder: (context) => Material(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: child,
-      ),
-    );
+    //
+    // A page of a layout declared `transparentPages` gets a transparent
+    // `Material` instead. The layout paints a backdrop the page is drawn over,
+    // and an opaque ground would cover it. The `Material` itself stays, since
+    // a page's `InkWell` or `ListTile` throws without a `Material` ancestor
+    // and it supplies the default text style; only the paint goes. The cost is
+    // the one this ground exists to prevent: during an animated push inside
+    // the layout the outgoing page shows through the incoming one. `to()`
+    // never has that second page, and the Navigator offstages it once the
+    // push ends because the route stays opaque.
+    final Widget opaqueChild = transparentPages
+        ? Material(type: MaterialType.transparency, child: child)
+        : Builder(
+            builder: (context) => Material(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: child,
+            ),
+          );
 
     // Null means the route named nothing, which is the only case the default
     // covers. A route that explicitly asks for `none` is opting OUT of an

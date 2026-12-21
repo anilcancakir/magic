@@ -134,6 +134,20 @@ class MagicRoute {
   /// [Clip.hardEdge]. Like the layout builder, groups merged by [layoutId]
   /// take the clip of the first group registered. A clip other than the
   /// default with no [layout] has no shell to clip, and fails an assertion.
+  ///
+  /// [transparentPages] draws the pages of the shell over the layout with no
+  /// ground of their own, for a layout that paints a backdrop (a poster wall
+  /// behind a sign-in form). Every other page keeps the opaque ground the
+  /// router gives it, which exists so the outgoing page does not show through
+  /// a push. In a see-through shell nothing paints under the incoming page, so
+  /// during an animated push inside the shell (a `.stacked()` route) the
+  /// outgoing page shows through for the length of the push; the Navigator
+  /// still offstages it once the push ends, because the pushed route stays
+  /// opaque to it. `to()` replaces the page list, so a plain navigation never
+  /// has a second page underneath. Groups merged by [layoutId] make the shell
+  /// see-through when any of them asks, since a group that registers its pages
+  /// into another's shell has no say over the backdrop. The flag with no
+  /// [layout] has no pages to apply to, and fails an assertion.
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],
@@ -142,6 +156,7 @@ class MagicRoute {
     String? layoutId,
     LayoutPageWrapper? wrapPage,
     Clip clipBehavior = Clip.hardEdge,
+    bool transparentPages = false,
     required void Function() routes,
   }) {
     assert(
@@ -153,6 +168,11 @@ class MagicRoute {
       clipBehavior == Clip.hardEdge || layout != null,
       'MagicRoute.group: clipBehavior clips the shell of a layout; pass '
       'layout: too, or set it on the group of the layoutId that has one.',
+    );
+    assert(
+      !transparentPages || layout != null,
+      'MagicRoute.group: transparentPages applies to the pages of a layout; '
+      'pass layout: too, or set it on a group of the layoutId that has one.',
     );
 
     // If layout is provided, start collecting routes
@@ -194,6 +214,7 @@ class MagicRoute {
           builder: layout,
           wrapPage: wrapPage,
           clipBehavior: clipBehavior,
+          transparentPages: transparentPages,
           children: collected,
         ),
       );
@@ -220,14 +241,15 @@ class MagicRoute {
   /// middleware and a shared `layoutId`.
   ///
   /// The layout widget should include a `MagicRouterOutlet` or use
-  /// the `child` parameter to render nested content. [wrapPage] and
-  /// [clipBehavior] are the per-page hook and the shell clip [group]
-  /// describes.
+  /// the `child` parameter to render nested content. [wrapPage],
+  /// [clipBehavior] and [transparentPages] are the per-page hook, the shell
+  /// clip and the see-through pages [group] describes.
   static void layout({
     String? id,
     required Widget Function(Widget child) builder,
     LayoutPageWrapper? wrapPage,
     Clip clipBehavior = Clip.hardEdge,
+    bool transparentPages = false,
     required List<RouteDefinition> routes,
   }) {
     final layout = LayoutDefinition(
@@ -235,6 +257,7 @@ class MagicRoute {
       builder: builder,
       wrapPage: wrapPage,
       clipBehavior: clipBehavior,
+      transparentPages: transparentPages,
       children: routes,
     );
 
