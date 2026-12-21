@@ -47,9 +47,14 @@ jobs:
       - name: Arm auto-merge for the minor-and-patch group
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        # Fails closed: when the file list cannot be read, the assignment
+        # fails the step and nothing is armed.
         run: |
-          if gh pr diff "$PR_URL" --name-only | grep -q '^\.github/workflows/'; then
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          if grep -q '^\.github/workflows/' <<< "$files"; then
             echo "The PR edits a workflow, so it waits for review."
             exit 0
           fi
