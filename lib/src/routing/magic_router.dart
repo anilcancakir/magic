@@ -1478,9 +1478,10 @@ class MagicRouter {
   ///
   /// Segment by segment, with a `:param` segment matching any single non-empty
   /// one. Query and fragment are stripped first, because `to()` is given a
-  /// location and the table holds patterns.
+  /// location and the table holds patterns. A trailing slash is dropped the
+  /// way go_router drops it, so `/folder/a/` is the page `/folder/a` is.
   static bool _pathMatchesPattern(String path, String pattern) {
-    final String bare = Uri.parse(path).path;
+    final String bare = RouteConfiguration.normalizeUri(Uri.parse(path)).path;
     if (bare == pattern) return true;
 
     final List<String> actual = bare.split('/');
