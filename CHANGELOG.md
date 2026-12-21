@@ -4,9 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Changed
+### Fixed
 
-- **`MagicTest.init()` now disposes the controllers a test registered.** Its `tearDown` called `Magic.flush()`, which only forgets what `Magic.put` registered, so a leak tracker reported every controller of a widget test as not disposed, and a timer or subscription one held fired into the next test. The `tearDown` now disposes every registered `ChangeNotifier` once, newest first, before the flush, as `MagicTest.disposeBooted()` already did; the resets after it run even when a disposal throws. A test that disposes a registered plain `ChangeNotifier` itself (for example with `addTearDown(notifier.dispose)`), or reuses one instance across tests, now fails in that tearDown, because a second `dispose()` on a plain `ChangeNotifier` throws: leave the disposal to `MagicTest.init()`. A `MagicController` is safe to dispose twice. (#348) (`lib/src/testing/magic_test.dart`, `doc/testing/getting-started.md`)
+- **`MagicTest.init()` now disposes the `MagicController`s a test registered.** Its `tearDown` called `Magic.flush()`, which only forgets what `Magic.put` registered, so a leak tracker reported every listened controller of a widget test as `notDisposed`, and a timer or subscription one held fired into the next test. The `tearDown` now disposes each registered `MagicController` once, newest first, before the flush; the resets after it run even when a disposal throws. Only `MagicController` is disposed because its `dispose()` is idempotent, so a test that already disposes its controller stays green; a registered plain `ChangeNotifier` stays the test's to dispose, since a second `dispose()` on one throws. `MagicTest.disposeBooted()` still disposes both, now each instance once even when it is registered under several types. A leak tracker test (`LeakTesting.enable()`, new dev dependency `leak_tracker_flutter_testing`) failed on the old `tearDown`. (#348) (`lib/src/testing/magic_test.dart`, `test/testing/magic_test_leak_test.dart`, `doc/testing/getting-started.md`)
 
 ## [1.9.0] - 2026-12-20
 

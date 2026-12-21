@@ -209,43 +209,67 @@ void main() {
   // ---------------------------------------------------------------------------
 
   group('MagicTest.init() disposes registered controllers on tearDown', () {
+    var expected = <String>[];
+
+    // Declared before MagicTest.init(): a group runs its tearDowns in reverse
+    // order, so this one observes what init()'s tearDown left behind.
+    tearDown(() {
+      expect(_ProbeController.disposed, expected);
+      expect(Magic.controllers, isEmpty);
+    });
+
     MagicTest.init();
 
-    testWidgets('first test: registers a plain ChangeNotifier', (tester) async {
-      _DisposeProbe.disposals = 0;
-      Magic.put(_DisposeProbe());
-
-      expect(_DisposeProbe.disposals, 0);
+    setUp(() {
+      _ProbeController.disposed.clear();
+      expected = <String>[];
     });
 
-    test('second test: the tearDown disposed it exactly once', () {
-      expect(_DisposeProbe.disposals, 1);
-      expect(Magic.isRegistered<_DisposeProbe>(), isFalse);
+    testWidgets('a registered MagicController is disposed', (tester) async {
+      Magic.put(_ProbeController('a'));
+
+      expected = ['a'];
     });
 
-    test('third test: registers one notifier under two types', () {
-      _DisposeProbe.disposals = 0;
-      final probe = _DisposeProbe();
-      Magic.put<ChangeNotifier>(probe);
-      Magic.put<_DisposeProbe>(probe);
+    test('newest first, so a dependent goes before what it uses', () {
+      Magic.put<MagicController>(_ProbeController('a'));
+      Magic.put<_ProbeController>(_ProbeController('b'));
 
-      expect(_DisposeProbe.disposals, 0);
+      expected = ['b', 'a'];
     });
 
-    test('fourth test: that notifier was disposed once, not twice', () {
-      expect(_DisposeProbe.disposals, 1);
+    test('a controller under two types is disposed once, as the newest', () {
+      final a = _ProbeController('a');
+      Magic.put<MagicController>(a);
+      Magic.put<_ProbeController>(_ProbeController('b'));
+      Magic.put<Object>(a);
+
+      expected = ['a', 'b'];
+    });
+
+    test('a registered plain ChangeNotifier is left to the test', () {
+      final notifier = _PlainNotifier();
+      Magic.put(notifier);
+      // A second dispose() on a plain notifier throws, so the tearDown would
+      // fail here if it disposed this one too.
+      addTearDown(notifier.dispose);
     });
   });
 }
 
-/// Counts its disposals in a static, so a later test can read what the
-/// previous test's tearDown did.
-class _DisposeProbe extends ChangeNotifier {
-  static int disposals = 0;
+/// Logs its name on disposal, so the group's tearDown can read the order.
+class _ProbeController extends MagicController {
+  _ProbeController(this.name);
+
+  static final List<String> disposed = [];
+
+  final String name;
 
   @override
   void dispose() {
-    disposals++;
+    disposed.add(name);
     super.dispose();
   }
 }
+
+class _PlainNotifier extends ChangeNotifier {}

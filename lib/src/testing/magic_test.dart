@@ -24,16 +24,17 @@ class MagicTest {
   /// Registers:
   /// - `setUpAll`: `TestWidgetsFlutterBinding.ensureInitialized()`
   /// - `setUp`: `MagicApp.reset()` + `Magic.flush()` + `Gate.flush()`
-  /// - `tearDown`: disposes every registered `ChangeNotifier`, then
+  /// - `tearDown`: disposes every registered `MagicController`, then
   ///   `Magic.flush()` + `Gate.flush()` + `DateManager.reset()` +
   ///   `Translator.reset()`
   ///
   /// `Magic.flush()` only forgets the controllers `Magic.put` registered, so
   /// the tearDown disposes them first; otherwise a leak tracker reports each
-  /// one, and a timer or subscription it holds fires into the next test. As
-  /// with `Magic.delete`, the test must not dispose a registered plain
-  /// `ChangeNotifier` itself: a second `dispose()` on one throws. The resets
-  /// still run when a disposal throws, so the failure stays in that test.
+  /// one, and a timer or subscription it holds fires into the next test. Only
+  /// a `MagicController` is disposed, because its `dispose()` is idempotent
+  /// and a test that already disposed it stays green; a registered plain
+  /// `ChangeNotifier` throws on a second `dispose()`, so it stays the test's
+  /// to dispose. The resets still run when a disposal throws.
   ///
   /// `Gate` is a process static (`facades/gate.dart`) that `Magic.flush()`
   /// does not clear, so without the extra call an ability defined in one
@@ -49,7 +50,7 @@ class MagicTest {
     });
     tearDown(() {
       try {
-        _disposeControllers();
+        _disposeControllers(plainNotifiers: false);
       } finally {
         Magic.flush();
         Gate.flush();
@@ -120,18 +121,25 @@ class MagicTest {
   /// A controller a test already disposed itself is safe when it is a
   /// `MagicController`; a plain `ChangeNotifier` throws on a second dispose.
   static void disposeBooted() {
-    _disposeControllers();
+    _disposeControllers(plainNotifiers: true);
     SessionScope.detach();
     MagicRouter.reset();
     Magic.flush();
   }
 
-  /// Dispose every registered [ChangeNotifier], newest first so dependents
-  /// go before what they depend on, and each instance once even when it is
-  /// registered under two types. Leaves the registry to `Magic.flush()`.
-  static void _disposeControllers() {
-    for (final controller in Magic.controllers.toSet().toList().reversed) {
-      if (controller is ChangeNotifier) {
+  /// Dispose the registered controllers newest first, so dependents go
+  /// before what they depend on, and each instance once (by identity) at its
+  /// newest registration when it is registered under several types. A plain
+  /// [ChangeNotifier] is included only with [plainNotifiers]. Leaves the
+  /// registry to `Magic.flush()`.
+  static void _disposeControllers({required bool plainNotifiers}) {
+    final Set<Object> disposed = Set<Object>.identity();
+
+    for (final Object? controller in Magic.controllers.toList().reversed) {
+      if (controller is! ChangeNotifier) continue;
+      if (controller is! MagicController && !plainNotifiers) continue;
+
+      if (disposed.add(controller)) {
         controller.dispose();
       }
     }
