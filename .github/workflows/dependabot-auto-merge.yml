@@ -8,13 +8,18 @@ permissions:
   contents: read
 
 jobs:
-  auto-merge:
+  # Under `pull_request` the workflow and its actions come from the PR head,
+  # so a Dependabot bump of fetch-metadata runs its new code here. This job
+  # therefore only ever holds a read-only token.
+  metadata:
     permissions:
-      contents: write
-      pull-requests: write
-    name: Auto-merge low-risk Dependabot PRs
+      contents: read
+      pull-requests: read
+    name: Read Dependabot metadata
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    outputs:
+      dependency-group: ${{ steps.metadata.outputs.dependency-group }}
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
@@ -22,14 +27,22 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Arming auto-merge is the whole job: the merge waits for the required
-      # checks. Approval stays human on purpose and GITHUB_TOKEN could not
-      # approve anyway. Only the `minor-and-patch` group is armed: a major, a
-      # PR outside the group and a bump of the ecosystem's own 0.x packages
-      # (excluded from the group) open as separate pull requests and wait for
-      # review.
+  # Arming auto-merge is the whole job: the merge waits for the required
+  # checks. Approval stays human on purpose and GITHUB_TOKEN could not
+  # approve anyway. Only the `minor-and-patch` group is armed: a major, a
+  # PR outside the group and a bump of the ecosystem's own packages
+  # (excluded from the group) open as separate pull requests and wait for
+  # review. The write token runs no action, only the runner's own `gh`.
+  auto-merge:
+    needs: metadata
+    permissions:
+      contents: write
+      pull-requests: write
+    name: Auto-merge low-risk Dependabot PRs
+    if: needs.metadata.outputs.dependency-group == 'minor-and-patch'
+    runs-on: ubuntu-latest
+    steps:
       - name: Arm auto-merge for the minor-and-patch group
-        if: steps.metadata.outputs.dependency-group == 'minor-and-patch'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
