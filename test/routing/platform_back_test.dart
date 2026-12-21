@@ -448,6 +448,26 @@ void main() {
       expect(MagicRouter.instance.currentLocation, '/');
     });
 
+    testWidgets('a trailing slash still names where you already are', (
+      tester,
+    ) async {
+      MagicRoute.page('/', () => const SizedBox());
+      MagicRoute.page('/monitors/:id', (id) => const SizedBox()).stacked();
+
+      await pumpRouter(tester);
+
+      MagicRouter.instance.to('/monitors/42');
+      await tester.pumpAndSettle();
+      MagicRouter.instance.to('/monitors/42/');
+      await tester.pumpAndSettle();
+
+      final ctx = tester.element(find.byType(SizedBox).last);
+      Navigator.of(ctx).pop();
+      await tester.pumpAndSettle();
+
+      expect(MagicRouter.instance.currentLocation, '/');
+    });
+
     testWidgets('navigating to where you already are does not stack', (
       tester,
     ) async {
