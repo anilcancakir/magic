@@ -196,8 +196,9 @@ class MagicFeedback {
 
   /// Show a confirmation dialog.
   ///
-  /// Its route is named by [title], for a screen reader to announce; a builder
-  /// registered on [MagicViewRegistry] names its own dialog.
+  /// Its route is named by [title] for a screen reader to announce, except on
+  /// iOS, where the focus moves to the title; a builder registered on
+  /// [MagicViewRegistry] names its own dialog.
   static Future<bool> confirm({
     required String title,
     required String message,

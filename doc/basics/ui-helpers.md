@@ -146,7 +146,7 @@ if (confirmed == true) {
 }
 ```
 
-The dialog's route is named by `title`, so a screen reader has a name to announce when it opens (on iOS the focus lands on the title itself). A dialog drawn by your own confirm builder on `MagicViewRegistry` sets its own semantics.
+On every platform but iOS the dialog's route is named by `title`, so a screen reader has a name to announce when it opens. On iOS the route has no name, because the focus moves to the title and VoiceOver would read it twice. A dialog drawn by your own confirm builder on `MagicViewRegistry` sets its own semantics.
 
 ### Dangerous Actions
 

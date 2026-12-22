@@ -188,6 +188,8 @@ void main() {
         ),
         findsOne,
       );
+      // The dialog's own label, and the title the focus moves to.
+      expect(find.semantics.byLabel('Delete?'), findsExactly(2));
       semantics.dispose();
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
