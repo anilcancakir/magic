@@ -1714,9 +1714,12 @@ class MagicRouter {
       // An earlier visit left in the history would make the next `back()` land
       // on the page it is already on.
       final String target = fallback ?? path;
-      final String bare = _bareLocation(target);
+      final Uri opened = RouteConfiguration.normalizeUri(Uri.parse(target));
       final int visit = _history.lastIndexWhere(
-        (entry) => _bareLocation(entry) == bare,
+        (entry) => _isLocation(
+          RouteConfiguration.normalizeUri(Uri.parse(entry)),
+          opened,
+        ),
       );
       if (visit >= 0) _history.removeRange(visit, _history.length);
       _router!.go(target);

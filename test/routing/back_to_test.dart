@@ -426,6 +426,23 @@ void main() {
       expect(stack(), ['/']);
     });
 
+    testWidgets('keeps a history entry whose query differs from its own', (
+      tester,
+    ) async {
+      register();
+      await pumpRouter(tester);
+      await open(tester, '/list?tag=a');
+      await open(tester, '/plain');
+
+      MagicRoute.backTo('/list?tag=b');
+      await tester.pumpAndSettle();
+      expect(stack(), ['/list?tag=b']);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/list?tag=a']);
+    });
+
     testWidgets('leaves no history entry for the fallback it opened', (
       tester,
     ) async {
