@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:wind_kit/wind_kit.dart';
@@ -193,6 +194,9 @@ class MagicFeedback {
   }
 
   /// Show a confirmation dialog.
+  ///
+  /// A screen reader announces it as an alert dialog named by [title]; a
+  /// builder registered on [MagicViewRegistry] names its own dialog.
   static Future<bool> confirm({
     required String title,
     required String message,
@@ -213,6 +217,10 @@ class MagicFeedback {
     final messageClass = _getConfig(
       'view.confirm.message_class',
       'text-gray-600 dark:text-gray-400 mt-2',
+    );
+    final actionsClass = _getConfig(
+      'view.confirm.actions_class',
+      'flex flex-row justify-end gap-2 mt-6 w-full',
     );
     final cancelBtnClass = _getConfig(
       'view.confirm.button_cancel_class',
@@ -251,34 +259,46 @@ class MagicFeedback {
           );
         }
 
+        // The route scope and its name, as `AlertDialog` sets them: without
+        // the name a screen reader announces nothing when the dialog opens.
         return Center(
-          child: Material(
-            color: Colors.transparent,
-            child: WDiv(
-              className: containerClass,
-              children: [
-                WText(title, className: titleClass),
-                WText(message, className: messageClass),
-                WDiv(
-                  className: 'flex flex-row justify-end gap-2 mt-6 w-full',
-                  children: [
-                    WAnchor(
-                      onTap: () => Navigator.of(context).pop(false),
-                      child: WDiv(
-                        className: cancelBtnClass,
-                        child: WText(cancelText),
+          child: Semantics(
+            role: SemanticsRole.alertDialog,
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: title,
+            child: Material(
+              color: Colors.transparent,
+              child: WDiv(
+                className: containerClass,
+                children: [
+                  WText(title, className: titleClass),
+                  WText(message, className: messageClass),
+                  WDiv(
+                    className: actionsClass,
+                    children: [
+                      WAnchor(
+                        onTap: () => Navigator.of(context).pop(false),
+                        child: WDiv(
+                          className: cancelBtnClass,
+                          child: WText(cancelText),
+                        ),
                       ),
-                    ),
-                    WAnchor(
-                      onTap: () => Navigator.of(context).pop(true),
-                      child: WDiv(
-                        className: confirmBtnClass,
-                        child: WText(confirmText, className: confirmTextClass),
+                      WAnchor(
+                        onTap: () => Navigator.of(context).pop(true),
+                        child: WDiv(
+                          className: confirmBtnClass,
+                          child: WText(
+                            confirmText,
+                            className: confirmTextClass,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );

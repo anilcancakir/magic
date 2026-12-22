@@ -146,6 +146,8 @@ if (confirmed == true) {
 }
 ```
 
+A screen reader announces it as an alert dialog named by `title`. A dialog drawn by your own confirm builder on `MagicViewRegistry` sets its own semantics.
+
 ### Dangerous Actions
 
 Use `isDangerous: true` for destructive confirmations (styled in red):
@@ -273,6 +275,7 @@ Map<String, dynamic> get viewConfig => {
       'container_class': 'bg-white dark:bg-gray-900 rounded-xl p-6 shadow-2xl w-80',
       'title_class': 'text-lg font-bold text-gray-900 dark:text-gray-100',
       'message_class': 'text-gray-600 dark:text-gray-400 mt-2',
+      'actions_class': 'flex flex-row justify-end gap-2 mt-6 w-full',
       'button_cancel_class': 'px-4 py-2 text-gray-600 dark:text-gray-400',
       'button_confirm_class': 'px-4 py-2 bg-primary text-white rounded-lg',
       'button_confirm_text_class': 'text-white',
@@ -302,6 +305,7 @@ Map<String, dynamic> get viewConfig => {
 | `snackbar.position` | `'bottom'` (the default) or `'top'`; toasts always show at the bottom |
 | `dialog.barrier_dismissible` | Whether a tap on the barrier closes `Magic.dialog` and `Magic.confirm`; an explicit `Magic.dialog(barrierDismissible:)` wins |
 | `dialog.barrier_color`, `loading.barrier_class` | The barrier takes the `bg-*` colour of the className, `dark:` peers included; for a className without one, the dialog, confirm and loading overlays (all opened through `showDialog`) use the app's dialog theme `barrierColor` (an ambient `DialogTheme`, then `ThemeData.dialogTheme`), and `Colors.black54` when neither sets one |
+| `confirm.actions_class` | The row that holds the two buttons, the space above it (`mt-6`) included; the string replaces the default whole, so keep `flex flex-row` in it |
 | `confirm.button_confirm_text_class`, `confirm.button_danger_text_class` | The confirm label's className, picked by `isDangerous`; set it with the button class, since the label's own text colour wins over the button's |
 
 > [!TIP]

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`view.confirm.actions_class` styles the row of buttons in `Magic.confirm`.** Every other part of the card had a config key, but the row was a literal, so the 24 px above the buttons could not be changed. The default is the previous string, so an app that sets no key sees no change. (`lib/src/ui/magic_feedback.dart`, `lib/config/view.dart`) (#362)
+
+### Fixed
+
+- **A screen reader now announces `Magic.confirm` as an alert dialog named by its title.** The card had no semantics of its own, so nothing was read out when it opened. It now carries the route scope, the route name and the `alertDialog` role that Flutter's `AlertDialog` sets. A confirm builder registered on `MagicViewRegistry` still sets its own. (`lib/src/ui/magic_feedback.dart`) (#362)
+
 ## [1.10.0] - 2026-12-22
 
 ### Added

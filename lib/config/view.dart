@@ -39,6 +39,7 @@ Map<String, dynamic> defaultViewConfig = {
           'bg-white dark:bg-gray-900 rounded-xl p-6 shadow-2xl w-80',
       'title_class': 'text-lg font-bold text-gray-900 dark:text-gray-100',
       'message_class': 'text-gray-600 dark:text-gray-400 mt-2',
+      'actions_class': 'flex flex-row justify-end gap-2 mt-6 w-full',
       'button_cancel_class': 'px-4 py-2 text-gray-600 dark:text-gray-400',
       'button_confirm_class': 'px-4 py-2 bg-blue-500 text-white rounded-lg',
       'button_confirm_text_class': 'text-white',
