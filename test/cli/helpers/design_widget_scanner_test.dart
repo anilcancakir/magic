@@ -83,6 +83,18 @@ void main() {
       );
     });
 
+    test('does not flag a member of another object, whatever sits around the '
+        'dot', () {
+      expect(
+        scanUi(
+          'final a = model.Text.new;\n'
+          'final b = model. /* domain type */ Text.new;\n'
+          'final c = model\n    .\n    Text(x);\n',
+        ),
+        isEmpty,
+      );
+    });
+
     test('does not flag a member that only starts with new', () {
       expect(scanUi('final a = Text.newest;\n'), isEmpty);
     });

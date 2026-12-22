@@ -1711,10 +1711,16 @@ class MagicRouter {
       (page) => _isLocation(page.$2, wanted),
     );
     if (index < 0) {
-      // An earlier visit left in the history would make the next `back()` land
-      // on the page it is already on.
       final String target = fallback ?? path;
       final Uri opened = RouteConfiguration.normalizeUri(Uri.parse(target));
+      _router!.go(target);
+
+      // An earlier visit left in the history would make the next `back()` land
+      // on the page it is already on. An exit guard that refused, or a
+      // redirect, leaves the reader elsewhere, and then the history stands.
+      final Uri landed = _router!.routerDelegate.currentConfiguration.uri;
+      if (!_isLocation(landed, opened)) return;
+
       final int visit = _history.lastIndexWhere(
         (entry) => _isLocation(
           RouteConfiguration.normalizeUri(Uri.parse(entry)),
@@ -1722,7 +1728,6 @@ class MagicRouter {
         ),
       );
       if (visit >= 0) _history.removeRange(visit, _history.length);
-      _router!.go(target);
       return;
     }
 

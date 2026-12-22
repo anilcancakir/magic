@@ -426,6 +426,23 @@ void main() {
       expect(stack(), ['/']);
     });
 
+    testWidgets('keeps the history when an exit guard refuses the move', (
+      tester,
+    ) async {
+      register(canDismiss: () => false);
+      await pumpRouter(tester);
+      await open(tester, '/stock');
+      await open(tester, '/plain');
+      await open(tester, '/stock/sheet');
+      expect(MagicRouter.instance.historyDepth, 2);
+
+      MagicRoute.backTo('/stock');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/plain', '/stock/sheet']);
+      expect(MagicRouter.instance.historyDepth, 2);
+    });
+
     testWidgets('keeps a history entry whose query differs from its own', (
       tester,
     ) async {

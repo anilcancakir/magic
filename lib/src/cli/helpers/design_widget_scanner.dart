@@ -61,7 +61,7 @@ class DesignWidgetScanner {
               r')\s*\.\s*)?';
 
     return RegExp(
-      r'(?<![A-Za-z0-9_$.])'
+      r'(?<![A-Za-z0-9_$]|\.\s*)'
       '$qualifier($_widgets)'
       r'(?:(?:\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?\s*\('
       r'|\s*\.\s*(new)(?![A-Za-z0-9_$]))',
