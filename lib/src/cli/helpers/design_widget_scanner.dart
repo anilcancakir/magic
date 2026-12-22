@@ -18,14 +18,21 @@ class DesignWidgetScanner {
       '|ConstrainedBox|DecoratedBox|Stack|Positioned|Container|Text|Icon'
       '|Opacity';
 
-  /// The prefix `as <prefix>` of an import of a library that exports the
-  /// flagged widgets. A `show` or `hide` clause after the prefix is not read.
+  /// An import with an `as <prefix>`: group 1 holds its uri and any
+  /// conditional `if (...) 'uri'` clauses, group 2 the prefix. A `show` or
+  /// `hide` clause after the prefix is not read.
   static final RegExp _importPrefix = RegExp(
-    r'''^\s*import\s+(['"])'''
-    r'(?:package:flutter/(?:widgets|material|cupertino)\.dart'
-    r'|package:material_ui/material_ui\.dart)'
-    r'''\1\s+(?:deferred\s+)?as\s+([A-Za-z_$][A-Za-z0-9_$]*)''',
+    r'''^\s*import\s+((?:'[^'\n]*'|"[^"\n]*")'''
+    r'''(?:\s*if\s*\([^)]*\)\s*(?:'[^'\n]*'|"[^"\n]*"))*)'''
+    r'\s+(?:deferred\s+)?as\s+([A-Za-z_$][A-Za-z0-9_$]*)',
     multiLine: true,
+  );
+
+  /// A quoted uri of a library that exports the flagged widgets.
+  static final RegExp _widgetLibrary = RegExp(
+    r'''(['"])(?:package:flutter/(?:widgets|material|cupertino)\.dart'''
+    r'|package:material_ui/material_ui\.dart'
+    r'''|package:cupertino_ui/cupertino_ui\.dart)\1''',
   );
 
   /// A `// wind:` line comment followed by its reason. A bare marker is no
@@ -37,9 +44,10 @@ class DesignWidgetScanner {
   static const String _exemptConstructor = 'SizedBox.shrink';
 
   /// Builds the call pattern for a file whose Flutter imports carry
-  /// [prefixes]: an optional `<prefix>.`, a flagged widget, an optional named
-  /// constructor, optional whitespace and `(`. Whitespace (a comment has
-  /// already become a space) may sit around either dot.
+  /// [prefixes]: an optional `<prefix>.`, a flagged widget, then either an
+  /// optional named constructor (group 2), optional whitespace and `(`, or a
+  /// `.new` tear-off (group 3). Whitespace (a comment has already become a
+  /// space) may sit around either dot.
   ///
   /// The left boundary keeps `AnimatedContainer(`, `IconButton(`, `WText(`,
   /// `ImageIcon(` and `RichText(` out, and rejects a member access such as
@@ -53,21 +61,22 @@ class DesignWidgetScanner {
               r')\s*\.\s*)?';
 
     return RegExp(
-      r'(?<![A-Za-z0-9_$.])'
+      r'(?<![A-Za-z0-9_$]|\.\s*)'
       '$qualifier($_widgets)'
-      r'(?:\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?\s*\(',
+      r'(?:(?:\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?\s*\('
+      r'|\s*\.\s*(new)(?![A-Za-z0-9_$]))',
     );
   }
 
   /// Scans every `*.dart` under each of [relativePaths] (relative to
   /// [projectRoot]; one that does not exist is skipped), sorted by path, and
-  /// returns one hit per constructor call, in source order.
+  /// returns one hit per constructor call or `.new` tear-off, in source order.
   ///
   /// A file [allowlist] allows is not read; null skips nothing. A hit is
   /// dropped when a real `// wind: <reason>` line comment ends its own line, or
-  /// is the only thing on the line directly above; a marker in a string, a
-  /// block comment or a `///` doc comment is not one. `test/` is never read
-  /// unless a path names it.
+  /// stands in the run of comment-only `//` lines directly above; a marker in a
+  /// string, a block comment or a `///` doc comment is not one. `test/` is never
+  /// read unless a path names it.
   static List<DesignWidgetHit> scan(
     String projectRoot,
     Iterable<String> relativePaths, {
@@ -94,13 +103,13 @@ class DesignWidgetScanner {
       final code = DesignTokenScanner.stripComments(source, blankStrings: true);
       final prefixes = <String>{
         for (final match in _importPrefix.allMatches(withStrings))
-          if (_isCode(code, match.start + match.group(0)!.indexOf('import')))
+          if (_widgetLibrary.hasMatch(match.group(1)!) &&
+              _isCode(code, match.start + match.group(0)!.indexOf('import')))
             match.group(2)!,
       };
 
-      final markerColumns = <int, int>{
-        for (final comment in lineComments)
-          if (_marker.hasMatch(comment.text)) comment.line: comment.column,
+      final comments = <int, DesignLineComment>{
+        for (final comment in lineComments) comment.line: comment,
       };
 
       var line = 1;
@@ -110,12 +119,12 @@ class DesignWidgetScanner {
           if (code.codeUnitAt(offset) == 0x0A) line++;
         }
 
-        final constructor = match.group(2);
+        final constructor = match.group(2) ?? match.group(3);
         final widget = constructor == null
             ? match.group(1)!
             : '${match.group(1)}.$constructor';
         if (widget == _exemptConstructor) continue;
-        if (_isExempt(rawLines, markerColumns, line)) continue;
+        if (_isExempt(rawLines, comments, line)) continue;
 
         hits.add((path: path, line: line, widget: widget));
       }
@@ -130,18 +139,24 @@ class DesignWidgetScanner {
       code.startsWith('import', offset);
 
   /// Whether the hit on 1-based [line] carries a real marker comment: one that
-  /// ends the line itself, or the only thing on the line directly above.
-  /// [markerColumns] maps a line to the column its marker comment starts at.
+  /// ends the line itself, or sits in the run of comment-only `//` lines
+  /// directly above, so a reason may wrap. [comments] maps a line to its line
+  /// comment.
   static bool _isExempt(
     List<String> rawLines,
-    Map<int, int> markerColumns,
+    Map<int, DesignLineComment> comments,
     int line,
   ) {
-    if (markerColumns.containsKey(line)) return true;
+    final own = comments[line];
+    if (own != null && _marker.hasMatch(own.text)) return true;
 
-    final above = markerColumns[line - 1];
+    for (var above = line - 1; ; above--) {
+      final comment = comments[above];
+      if (comment == null || comment.text.startsWith('///')) return false;
 
-    return above != null &&
-        rawLines[line - 2].substring(0, above).trim().isEmpty;
+      final before = rawLines[above - 1].substring(0, comment.column);
+      if (before.trim().isNotEmpty) return false;
+      if (_marker.hasMatch(comment.text)) return true;
+    }
   }
 }

@@ -363,7 +363,9 @@ MagicRoute.back(fallback: '/home');
 // compared only when the path has one. Each closing page's canDismiss exit
 // guard is asked, top first, and one refusal closes nothing; a PopScope or
 // MagicForm.onWillPop is not asked.
-// Not in the stack: go() to the fallback, else to the path, as a fresh root.
+// Not in the stack: go() to the fallback, else to the path, as a fresh root,
+// however much history there is; the history is cut back to before the last
+// visit to that page, so the next back() leaves it.
 // Web: one history.go(-n) when every closing page owns its browser entry;
 // Forward reopens them one per press, and the guards are asked again when the
 // browser restores the target entry, so a guard that refuses then leaves the

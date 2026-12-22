@@ -243,6 +243,18 @@ void main() {
 
       expect(stack(), ['/stock', '/list?tab=b&page=2']);
     });
+
+    testWidgets('matches every value of a repeated query key', (tester) async {
+      register();
+      await pumpRouter(tester, initial: '/stock');
+      await open(tester, '/list?tag=b&tag=z');
+      await open(tester, '/folder/a');
+
+      MagicRoute.backTo('/list?tag=b&tag=z');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/stock', '/list?tag=b&tag=z']);
+    });
   });
 
   group('the page on top', () {
@@ -381,6 +393,104 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(stack(), ['/plain']);
+    });
+
+    testWidgets('with a repeated key that differs is not the page', (
+      tester,
+    ) async {
+      register();
+      await pumpRouter(tester, initial: '/stock');
+      await open(tester, '/list?tag=b&tag=z');
+      await open(tester, '/folder/a');
+
+      MagicRoute.backTo('/list?tag=a&tag=z', fallback: '/plain');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/plain']);
+    });
+
+    testWidgets('leaves no history entry for the page it opened', (
+      tester,
+    ) async {
+      register();
+      await pumpRouter(tester);
+      await open(tester, '/stock');
+      await open(tester, '/plain');
+
+      MagicRoute.backTo('/stock/');
+      await tester.pumpAndSettle();
+      expect(stack(), ['/stock']);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/']);
+    });
+
+    testWidgets('keeps the history when an exit guard refuses the move', (
+      tester,
+    ) async {
+      register(canDismiss: () => false);
+      await pumpRouter(tester);
+      await open(tester, '/stock');
+      await open(tester, '/plain');
+      await open(tester, '/stock/sheet');
+      expect(MagicRouter.instance.historyDepth, 2);
+
+      MagicRoute.backTo('/stock');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/plain', '/stock/sheet']);
+      expect(MagicRouter.instance.historyDepth, 2);
+    });
+
+    testWidgets('keeps the history when a guard over the target itself '
+        'refuses', (tester) async {
+      register(canDismiss: () => false);
+      await pumpRouter(tester);
+      await open(tester, '/stock');
+      await open(tester, '/plain');
+      await open(tester, '/stock');
+      await open(tester, '/stock/sheet');
+      expect(MagicRouter.instance.historyDepth, 3);
+
+      MagicRoute.backTo('/folder/z', fallback: '/stock');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/stock', '/stock/sheet']);
+      expect(MagicRouter.instance.historyDepth, 3);
+    });
+
+    testWidgets('keeps a history entry whose query differs from its own', (
+      tester,
+    ) async {
+      register();
+      await pumpRouter(tester);
+      await open(tester, '/list?tag=a');
+      await open(tester, '/plain');
+
+      MagicRoute.backTo('/list?tag=b');
+      await tester.pumpAndSettle();
+      expect(stack(), ['/list?tag=b']);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/list?tag=a']);
+    });
+
+    testWidgets('leaves no history entry for the fallback it opened', (
+      tester,
+    ) async {
+      register();
+      await pumpRouter(tester);
+      await open(tester, '/stock');
+      await open(tester, '/plain');
+
+      MagicRoute.backTo('/folder/z', fallback: '/stock');
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/']);
     });
   });
 
