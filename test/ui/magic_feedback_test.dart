@@ -160,12 +160,36 @@ void main() {
       expect(route.flagsCollection.scopesRoute, isTrue);
       expect(route.role, SemanticsRole.alertDialog);
 
-      // The title, the message and both buttons stay nodes of their own.
+      // The title (beside the route it names), the message and both buttons
+      // stay nodes of their own.
+      expect(find.semantics.byLabel('Delete?'), findsExactly(2));
       for (final String text in ['Sure?', 'Cancel', 'Confirm']) {
         expect(find.semantics.byLabel(text), findsOne, reason: text);
       }
       semantics.dispose();
     });
+
+    testWidgets('leaves the name to the focused title on iOS', (tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(harness());
+
+      unawaited(MagicFeedback.confirm(title: 'Delete?', message: 'Sure?'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.semantics.byPredicate((node) => node.flagsCollection.namesRoute),
+        findsNothing,
+      );
+      expect(
+        find.semantics.byPredicate(
+          (node) =>
+              node.role == SemanticsRole.alertDialog &&
+              node.flagsCollection.scopesRoute,
+        ),
+        findsOne,
+      );
+      semantics.dispose();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 
   group('confirm actions row', () {

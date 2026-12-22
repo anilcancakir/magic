@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show SemanticsRole;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:wind_kit/wind_kit.dart';
 
@@ -195,8 +196,8 @@ class MagicFeedback {
 
   /// Show a confirmation dialog.
   ///
-  /// A screen reader announces it as an alert dialog named by [title]; a
-  /// builder registered on [MagicViewRegistry] names its own dialog.
+  /// Its route is named by [title], for a screen reader to announce; a builder
+  /// registered on [MagicViewRegistry] names its own dialog.
   static Future<bool> confirm({
     required String title,
     required String message,
@@ -259,13 +260,14 @@ class MagicFeedback {
           );
         }
 
-        // The route scope and its name, as `AlertDialog` sets them: without
-        // the name a screen reader announces nothing when the dialog opens.
+        // Names the route by its title, so a screen reader has a name to
+        // announce. Not on iOS, where the focus lands on the title right after
+        // and VoiceOver would read it twice (`AlertDialog` does the same).
         return Center(
           child: Semantics(
             role: SemanticsRole.alertDialog,
             scopesRoute: true,
-            namesRoute: true,
+            namesRoute: defaultTargetPlatform != TargetPlatform.iOS,
             explicitChildNodes: true,
             label: title,
             child: Material(

@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **A screen reader now announces `Magic.confirm` as an alert dialog named by its title.** The card had no semantics of its own, so nothing was read out when it opened. It now carries the route scope, the route name and the `alertDialog` role that Flutter's `AlertDialog` sets. A confirm builder registered on `MagicViewRegistry` still sets its own. (`lib/src/ui/magic_feedback.dart`) (#362)
+- **`Magic.confirm` now gives screen readers its title as the dialog's name.** The dialog's route had no name to announce when it opened. The card now names it, except on iOS, where the focus lands on the title right after and VoiceOver would read it twice, and it carries the `alertDialog` role, which the web exposes as `role="alertdialog"`. A confirm builder registered on `MagicViewRegistry` still sets its own semantics. (`lib/src/ui/magic_feedback.dart`) (#362)
 
 ## [1.10.0] - 2026-12-22
 

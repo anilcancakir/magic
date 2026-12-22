@@ -146,7 +146,7 @@ if (confirmed == true) {
 }
 ```
 
-A screen reader announces it as an alert dialog named by `title`. A dialog drawn by your own confirm builder on `MagicViewRegistry` sets its own semantics.
+The dialog's route is named by `title`, so a screen reader has a name to announce when it opens (on iOS the focus lands on the title itself). A dialog drawn by your own confirm builder on `MagicViewRegistry` sets its own semantics.
 
 ### Dangerous Actions
 
