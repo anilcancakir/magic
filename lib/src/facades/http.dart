@@ -2,6 +2,7 @@ import '../foundation/magic.dart';
 import '../network/contracts/network_driver.dart';
 import '../network/drivers/fake_network_driver.dart';
 import '../network/magic_response.dart';
+import '../network/pending_request.dart';
 
 const Object _omitted = _Omitted();
 
@@ -103,6 +104,18 @@ class Http {
     return _driver.put(url, data: data, headers: headers);
   }
 
+  /// Perform a PATCH request.
+  ///
+  /// Throws an [UnsupportedError] when the bound driver does not implement
+  /// `SendsRequests`.
+  static Future<MagicResponse> patch(
+    String url, {
+    dynamic data,
+    Map<String, String>? headers,
+  }) {
+    return const PendingRequest().patch(url, data: data, headers: headers);
+  }
+
   /// Perform a DELETE request.
   static Future<MagicResponse> delete(
     String url, {
@@ -120,6 +133,19 @@ class Http {
   }) {
     return _driver.upload(url, data: data, files: files, headers: headers);
   }
+
+  // ---------------------------------------------------------------------------
+  // Per-Request Options
+  // ---------------------------------------------------------------------------
+
+  /// Start a request with its own timeout; see [PendingRequest.timeout].
+  static PendingRequest timeout(Duration duration) =>
+      const PendingRequest().timeout(duration);
+
+  /// Start a GET that is sent up to [times] times in total; see
+  /// [PendingRequest.retry].
+  static PendingRequest retry(int times, {Duration? delay}) =>
+      const PendingRequest().retry(times, delay: delay);
 
   // ---------------------------------------------------------------------------
   // Testing Utilities
@@ -150,6 +176,17 @@ class Http {
     return MagicResponse(
       data: identical(data, _omitted) ? <String, dynamic>{} : data,
       statusCode: statusCode,
+    );
+  }
+
+  /// Create the [MagicResponse] a transport failure of [kind] produces, for
+  /// use with [fake]: status code 0 and no data.
+  static MagicResponse failure(MagicNetworkFailure kind) {
+    return MagicResponse(
+      data: null,
+      statusCode: 0,
+      message: 'Faked transport failure: ${kind.name}',
+      failure: kind,
     );
   }
 

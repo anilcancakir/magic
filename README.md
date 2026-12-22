@@ -139,7 +139,7 @@ Log.info('Loaded plans for ${Config.get<String>('app.name')}');
 | `MagicRoute`, `Session` | Navigation without context; flash data across one navigation |
 | `Storage`, `Vault`, `Launch` | Files, secure storage, opening URLs, mail, phone and SMS |
 
-Fails when: a facade runs before `await Magic.init()` returns (its service is not bound yet); code calls `Http.patch` (there is no `patch` verb; `put` and `update` send PUT, which suits only an endpoint that accepts it, and a Laravel endpoint that takes only PATCH accepts `Http.post` with `'_method': 'PATCH'` in the body); `Launch` runs without `LaunchServiceProvider` in `app.providers`.
+Fails when: a facade runs before `await Magic.init()` returns (its service is not bound yet); code calls `Http.put` or `Http.update` against an endpoint that takes only PATCH (they send PUT; use `Http.patch`); `Launch` runs without `LaunchServiceProvider` in `app.providers`.
 
 ## Models
 

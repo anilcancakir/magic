@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../contracts/magic_network_interceptor.dart';
 import '../contracts/network_driver.dart';
+import '../contracts/sends_requests.dart';
+import '../magic_request_options.dart';
 import '../magic_response.dart';
 
 /// Callback signature for dynamic request handling.
@@ -37,7 +40,7 @@ class StrayRequestException extends StateError implements Exception {
 /// final response = await fake.get('/users/42');
 /// fake.assertSent((r) => r.url.contains('users'));
 /// ```
-class FakeNetworkDriver implements NetworkDriver {
+class FakeNetworkDriver implements NetworkDriver, SendsRequests {
   /// Recorded request/response pairs.
   final List<(MagicRequest, MagicResponse)> recorded = [];
 
@@ -66,6 +69,25 @@ class FakeNetworkDriver implements NetworkDriver {
   /// Later calls take priority over earlier ones (inserted at index 0).
   FakeNetworkDriver stub(String urlPattern, MagicResponse response) {
     _stubs.insert(0, _Stub.pattern(urlPattern, response));
+    return this;
+  }
+
+  /// Register a URL pattern stub that answers with [responses] in order, then
+  /// keeps repeating the last one.
+  ///
+  /// Each attempt of a retried request takes the next answer:
+  ///
+  /// ```dart
+  /// fake.stubSequence('orders', [
+  ///   Http.failure(MagicNetworkFailure.timeout),
+  ///   Http.response({'data': []}),
+  /// ]);
+  /// ```
+  FakeNetworkDriver stubSequence(
+    String urlPattern,
+    List<MagicResponse> responses,
+  ) {
+    _stubs.insert(0, _Stub.sequence(urlPattern, responses));
     return this;
   }
 
@@ -198,6 +220,25 @@ class FakeNetworkDriver implements NetworkDriver {
   }
 
   // ---------------------------------------------------------------------------
+  // SendsRequests
+  // ---------------------------------------------------------------------------
+
+  /// Records every attempt and retries as a real driver does, without the
+  /// waits. The timeout is ignored: stub `Http.failure` to script one.
+  @override
+  Future<MagicResponse> send(
+    MagicRequest request,
+    MagicRequestOptions options,
+  ) async {
+    for (int attempt = 1; ; attempt++) {
+      final answer = await _handle(request);
+      if (options.delayBeforeRetry(answer, attempt: attempt) == null) {
+        return answer;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // NetworkDriver — RESTful Resource Methods
   // ---------------------------------------------------------------------------
 
@@ -291,17 +332,22 @@ class FakeNetworkDriver implements NetworkDriver {
 
 class _Stub {
   final RegExp? _pattern;
-  final MagicResponse? _response;
+  final List<MagicResponse> _responses;
   final FakeRequestHandler? _handler;
+  int _answered = 0;
 
   _Stub.pattern(String pattern, MagicResponse response)
-    : _pattern = RegExp('^${RegExp.escape(pattern).replaceAll(r'\*', '.*')}\$'),
-      _response = response,
+    : this.sequence(pattern, [response]);
+
+  _Stub.sequence(String pattern, List<MagicResponse> responses)
+    : assert(responses.isNotEmpty, 'A sequence needs at least one response.'),
+      _pattern = RegExp('^${RegExp.escape(pattern).replaceAll(r'\*', '.*')}\$'),
+      _responses = responses,
       _handler = null;
 
   _Stub.callback(FakeRequestHandler handler)
     : _pattern = null,
-      _response = null,
+      _responses = const [],
       _handler = handler;
 
   FutureOr<MagicResponse?> match(MagicRequest request) {
@@ -315,7 +361,7 @@ class _Stub {
 
     final pattern = _pattern!;
     if (pattern.hasMatch(url) || pattern.hasMatch(normalizedUrl)) {
-      return _response;
+      return _responses[min(_answered++, _responses.length - 1)];
     }
 
     return null;

@@ -218,6 +218,38 @@ void main() {
     expect(guard.cachedToken, 'new-token');
   });
 
+  test('a PATCH is sent again after a refresh, with its body', () async {
+    Config.set('auth', <String, dynamic>{
+      'defaults': <String, dynamic>{'guard': 'api'},
+      'guards': <String, dynamic>{
+        'api': <String, dynamic>{'driver': 'refreshing'},
+      },
+    });
+    Auth.manager
+      ..extend('refreshing', (_) => _RefreshingGuard())
+      ..forgetGuards();
+    guard = Auth.guard() as BaseGuard;
+    await guard.login(<String, dynamic>{
+      'token': 'old-token',
+      'refresh_token': 'old-refresh',
+    }, _User()..setRawAttributes({'id': 1}, sync: true));
+    panel.answerWith = (path, authorization) => switch ((path, authorization)) {
+      ('/refresh', _) => (200, '{"token": "rotated-token"}'),
+      (_, 'Bearer rotated-token') => (200, '{}'),
+      _ => null,
+    };
+
+    final response = await Http.patch('/profile', data: {'bio': 'hello'});
+
+    expect(panel.presented, [
+      'Bearer old-token',
+      'Bearer old-token',
+      'Bearer rotated-token',
+    ]);
+    expect(response.statusCode, 200);
+    expect(panel.bodies.last, contains('hello'));
+  });
+
   test('an upload retried after a refresh sends its body again', () async {
     // `Http.upload` posts a Dio `FormData`, which is single use: a second
     // `finalize()` throws, the retry's catch swallowed it, and the caller got
