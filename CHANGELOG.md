@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **`view.confirm.actions_class` styles the row of buttons in `Magic.confirm`.** Every other part of the card had a config key, but the row was a literal, so the 24 px above the buttons could not be changed. The default is the previous string, so an app that sets no key sees no change. (`lib/src/ui/magic_feedback.dart`, `lib/config/view.dart`) (#362)
+- **`view.confirm.actions_class` styles the row of buttons in `Magic.confirm`.** Every other part of the card had a config key, but the row was a literal, so the 24 px above the buttons could not be changed. The default is the previous string, so an app that sets no key sees no change; `magic:install` writes the key into a new app's `lib/config/view.dart`. (`lib/src/ui/magic_feedback.dart`, `lib/config/view.dart`, `assets/stubs/install/view_config.stub`) (#362)
 
 ### Fixed
 
