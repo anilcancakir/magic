@@ -1717,9 +1717,12 @@ class MagicRouter {
 
       // An earlier visit left in the history would make the next `back()` land
       // on the page it is already on. An exit guard that refused, or a
-      // redirect, leaves the reader elsewhere, and then the history stands.
-      final Uri landed = _router!.routerDelegate.currentConfiguration.uri;
-      if (!_isLocation(landed, opened)) return;
+      // redirect, leaves the reader elsewhere, and then the history stands. The
+      // page on top is asked: the stack's own uri skips the pages pushed on it.
+      final Uri? landed = _pagesOf(_router!.routerDelegate.currentConfiguration)
+          .lastOrNull
+          ?.$2;
+      if (landed == null || !_isLocation(landed, opened)) return;
 
       final int visit = _history.lastIndexWhere(
         (entry) => _isLocation(

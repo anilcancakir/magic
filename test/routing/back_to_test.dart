@@ -443,6 +443,23 @@ void main() {
       expect(MagicRouter.instance.historyDepth, 2);
     });
 
+    testWidgets('keeps the history when a guard over the target itself '
+        'refuses', (tester) async {
+      register(canDismiss: () => false);
+      await pumpRouter(tester);
+      await open(tester, '/stock');
+      await open(tester, '/plain');
+      await open(tester, '/stock');
+      await open(tester, '/stock/sheet');
+      expect(MagicRouter.instance.historyDepth, 3);
+
+      MagicRoute.backTo('/folder/z', fallback: '/stock');
+      await tester.pumpAndSettle();
+
+      expect(stack(), ['/stock', '/stock/sheet']);
+      expect(MagicRouter.instance.historyDepth, 3);
+    });
+
     testWidgets('keeps a history entry whose query differs from its own', (
       tester,
     ) async {
