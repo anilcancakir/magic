@@ -225,6 +225,17 @@ Http.response({
 }, 422)
 ```
 
+`Http.failure(kind)` builds the answer of a request nobody answered (status `0`), and `stubSequence` answers a list in order, so you can test a retry; the fake does not wait between attempts:
+
+```dart
+Http.fake().stubSequence('orders', [
+  Http.failure(MagicNetworkFailure.timeout),
+  Http.response({'data': []}),
+]);
+
+final response = await Http.retry(2).get('/orders'); // 200
+```
+
 <a name="unfaking"></a>
 ## Unfaking
 

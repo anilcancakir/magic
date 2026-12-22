@@ -251,6 +251,19 @@ void main() {
       expect(options.delayBeforeRetry(answer(503, '11'), attempt: 1), isNull);
     });
 
+    test('reads Retry-After however the header is cased', () {
+      final MagicResponse stubbed = MagicResponse(
+        data: null,
+        statusCode: 503,
+        headers: <String, dynamic>{'Retry-After': '7'},
+      );
+
+      expect(
+        options.delayBeforeRetry(stubbed, attempt: 1),
+        const Duration(seconds: 7),
+      );
+    });
+
     test('backs off as usual on a Retry-After that is not seconds', () {
       for (final String value in <String>[
         'Wed, 21 Oct 2026 07:28:00 GMT',

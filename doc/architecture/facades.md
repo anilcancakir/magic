@@ -204,7 +204,11 @@ MagicRoute.layout(builder: (child) => AppLayout(child: child), routes: []);
 await Http.get('/users', query: {'page': 1});
 await Http.post('/users', data: {...});
 await Http.put('/users/1', data: {...});
+await Http.patch('/users/1', data: {...});
 await Http.delete('/users/1');
+
+// Options for one request, before the verb
+await Http.timeout(const Duration(seconds: 4)).retry(3).get('/users');
 
 // RESTful shortcuts
 await Http.index('users');

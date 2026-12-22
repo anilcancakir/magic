@@ -58,7 +58,7 @@ class MagicRequestOptions {
     if (attempt >= (attempts ?? 1) || !_isTransient(answer)) return null;
 
     // 2. The server knows better than a formula when it will be back.
-    final int? retryAfter = int.tryParse('${answer.headers['retry-after']}');
+    final int? retryAfter = _retryAfter(answer.headers);
     if (retryAfter != null && retryAfter >= 0) {
       final Duration asked = Duration(seconds: retryAfter);
 
@@ -67,6 +67,16 @@ class MagicRequestOptions {
 
     // 3. Otherwise back off.
     return retryDelay * (pow(2, attempt - 1) * (1 + _random.nextDouble() / 2));
+  }
+
+  /// The seconds a `Retry-After` asks for, or null without one. Header names
+  /// ignore case, and a stub or another adapter may not lower it.
+  static int? _retryAfter(Map<String, dynamic> headers) {
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (key.toLowerCase() == 'retry-after') return int.tryParse('$value');
+    }
+
+    return null;
   }
 
   /// Whether the same request may well succeed a moment later.
