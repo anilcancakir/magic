@@ -15,7 +15,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- **`wind_kit` 1.19.0 or newer is required, and `magic:install` writes `^1.19.0` into an app.** A rebuild costs less than half of what it did in 1.18.0; its changelog lists the classes that changed meaning (`self-*` in a flex, `active:`). `WindStyle.alignment` is gone there, so an app that reads it, or passes `alignment:` to `WindStyle`, no longer compiles: use `alignSelf` and `justifySelf`. `pubspec.yaml`, `install.yaml`
+- **BREAKING: `WindStyle.alignment` is gone with `wind_kit` 1.19.0, which this release requires.** `package:magic/magic.dart` re-exports `wind_kit`, so an app that reads `style.alignment`, or passes `alignment:` to `WindStyle`, no longer compiles: use `alignSelf` and `justifySelf`. `active:` and `self-*` in a flex changed meaning there too, see its changelog. A rebuild costs less than half of what it did on 1.18.0. `magic:install` writes `wind_kit: ^1.19.0` into an app. `pubspec.yaml`, `install.yaml`
 - **The test-only `MagicRouter.browserBack` hook (`@visibleForTesting`) now takes the number of history entries to step.** Its type moved from `void Function()?` to `void Function(int steps)?` so `backTo` can step over several pages in one `history.go(-n)`. A test that sets the hook writes `(_) => backs++` instead of `() => backs++`. Nothing outside magic's own tests assigns it. (`lib/src/routing/magic_router.dart`, `test/routing/web_history_test.dart`)
 
 ### Fixed
