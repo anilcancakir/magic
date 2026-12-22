@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`view.confirm.actions_class` styles the row of buttons in `Magic.confirm`.** Every other part of the card had a config key, but the row was a literal, so the 24 px above the buttons could not be changed. The default is the previous string, so an app that sets no key sees no change; `magic:install` writes the key into a new app's `lib/config/view.dart`. (`lib/src/ui/magic_feedback.dart`, `lib/config/view.dart`, `assets/stubs/install/view_config.stub`) (#362)
+
+### Fixed
+
+- **`Magic.confirm` now gives screen readers its title as the dialog's name.** The dialog's route had no name to announce when it opened. The card now names it, except on iOS, where the focus lands on the title right after and VoiceOver would read it twice, and it carries the `alertDialog` role, which the web exposes as `role="alertdialog"`. A confirm builder registered on `MagicViewRegistry` still sets its own semantics. (`lib/src/ui/magic_feedback.dart`) (#362)
+
 ## [1.10.0] - 2026-12-22
 
 ### Added

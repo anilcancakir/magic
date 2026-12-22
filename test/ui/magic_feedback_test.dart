@@ -144,6 +144,85 @@ void main() {
     });
   });
 
+  group('confirm semantics', () {
+    testWidgets('names the dialog route by its title', (tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(harness());
+
+      unawaited(MagicFeedback.confirm(title: 'Delete?', message: 'Sure?'));
+      await tester.pumpAndSettle();
+
+      final SemanticsNode route = find.semantics
+          .byPredicate((node) => node.flagsCollection.namesRoute)
+          .evaluate()
+          .single;
+      expect(route.label, 'Delete?');
+      expect(route.flagsCollection.scopesRoute, isTrue);
+      expect(route.role, SemanticsRole.alertDialog);
+
+      // The title (beside the route it names), the message and both buttons
+      // stay nodes of their own.
+      expect(find.semantics.byLabel('Delete?'), findsExactly(2));
+      for (final String text in ['Sure?', 'Cancel', 'Confirm']) {
+        expect(find.semantics.byLabel(text), findsOne, reason: text);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('leaves the name to the focused title on iOS', (tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(harness());
+
+      unawaited(MagicFeedback.confirm(title: 'Delete?', message: 'Sure?'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.semantics.byPredicate((node) => node.flagsCollection.namesRoute),
+        findsNothing,
+      );
+      expect(
+        find.semantics.byPredicate(
+          (node) =>
+              node.role == SemanticsRole.alertDialog &&
+              node.flagsCollection.scopesRoute,
+        ),
+        findsOne,
+      );
+      // The dialog's own label, and the title the focus moves to.
+      expect(find.semantics.byLabel('Delete?'), findsExactly(2));
+      semantics.dispose();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('confirm actions row', () {
+    double gapAboveButtons(WidgetTester tester) =>
+        tester.getTopLeft(find.text('Cancel')).dy -
+        tester.getBottomLeft(find.text('Sure?')).dy;
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.pumpWidget(harness());
+      unawaited(MagicFeedback.confirm(title: 'Delete?', message: 'Sure?'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('sits 24 px under the message by default', (tester) async {
+      await open(tester);
+
+      // mt-6 and the button's own py-2.
+      expect(gapAboveButtons(tester), 24 + 8);
+    });
+
+    testWidgets('reads view.confirm.actions_class', (tester) async {
+      Config.set(
+        'view.confirm.actions_class',
+        'flex flex-row justify-end gap-2 mt-2 w-full',
+      );
+      await open(tester);
+
+      expect(gapAboveButtons(tester), 8 + 8);
+    });
+  });
+
   group('snackbar position', () {
     testWidgets('defaults to the bottom of the screen', (tester) async {
       await tester.pumpWidget(harness());
