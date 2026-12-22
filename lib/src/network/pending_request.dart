@@ -25,8 +25,9 @@ class PendingRequest {
 
   const PendingRequest([this._options = const MagicRequestOptions()]);
 
-  /// Limit each of connecting, sending and receiving to [duration], on every
-  /// attempt. [Duration.zero] means no limit.
+  /// Limit connecting, sending and each wait for data to [duration], on every
+  /// attempt. A body that keeps arriving may take longer in all.
+  /// [Duration.zero] means no limit.
   PendingRequest timeout(Duration duration) =>
       PendingRequest(_options.copyWith(timeout: duration));
 

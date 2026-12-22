@@ -228,6 +228,50 @@ void main() {
   });
 
   group('Http.retry', () {
+    // `dart:io` rewraps the text of the operating system when the body breaks
+    // off, so the words differ by platform.
+    for (final String words in const [
+      'Connection closed while receiving data',
+      'Software caused connection abort',
+      'Read failed',
+      'Write failed',
+      'Operation timed out',
+      'Broken pipe',
+      'Bad file descriptor',
+    ]) {
+      test('tries again after "$words"', () async {
+        final _FailingAdapter adapter = _FailingAdapter(HttpException(words));
+        driver.configureDriver(
+          (dio.Dio client) => client.httpClientAdapter = adapter,
+        );
+
+        final MagicResponse response = await Http.retry(
+          2,
+          delay: soon,
+        ).get('/items');
+
+        expect(response.failure, MagicNetworkFailure.connection);
+        expect(adapter.calls, 2);
+      });
+    }
+
+    test('does not try a broken answer again', () async {
+      final _FailingAdapter adapter = _FailingAdapter(
+        const HttpException('Invalid header field name'),
+      );
+      driver.configureDriver(
+        (dio.Dio client) => client.httpClientAdapter = adapter,
+      );
+
+      final MagicResponse response = await Http.retry(
+        2,
+        delay: soon,
+      ).get('/items');
+
+      expect(response.failure, MagicNetworkFailure.unknown);
+      expect(adapter.calls, 1);
+    });
+
     test('a 503 and then a 200 answers the 200', () async {
       statuses = <int>[503];
 

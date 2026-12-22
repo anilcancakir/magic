@@ -200,11 +200,11 @@ final response = await Http.timeout(const Duration(seconds: 4))
     .get('/orders');
 ```
 
-- `timeout` limits each of connect, send and receive, per attempt; it is not a limit on the whole call. `Duration.zero` is no limit.
+- `timeout` limits connect, send and each wait for data (first byte, next chunk), per attempt; it is not a limit on the whole call. `Duration.zero` is no limit.
 - `retry(times)` is the TOTAL number of attempts and works with `get` only. A write after `retry` throws a `StateError` and sends nothing, since repeating it may act twice.
 - Tried again: `MagicNetworkFailure.connection`, `MagicNetworkFailure.timeout`, 502, 503, 504. Final: every other status (500 and all 4xx included), `certificate`, `unknown`. The last answer is returned as it is.
 - The wait is `delay` (default 200 ms), doubled per attempt, plus up to half as jitter. A `Retry-After` in seconds replaces it up to 10; a longer one ends the retries.
-- Interceptors hear a retried request ONCE: one `onRequest`, then `onResponse` or `onError` with the final answer, all attempts under one request id.
+- Interceptors hear a retried request ONCE: one `onRequest`, then `onResponse` or `onError` with the final answer, all attempts under one request id and with the headers of that `onRequest`. A token another request refreshed during a wait is not picked up: that attempt ends in a 401 the caller reads.
 - `patch`, `timeout` and `retry` need a driver that implements `SendsRequests` (`send(MagicRequest, MagicRequestOptions)`) beside `NetworkDriver`; `DioNetworkDriver` and `FakeNetworkDriver` do. Any other driver gets an `UnsupportedError`. Never add a member to `NetworkDriver` itself: every class that implements it would stop compiling.
 
 ## MagicResponse API
@@ -232,7 +232,7 @@ All `Http` methods return a `MagicResponse`, which wraps the HTTP response and p
 | `statusCode` | `int` | HTTP status code |
 | `headers` | `Map<String, dynamic>` | Response headers |
 | `message` | `String?` | Optional status message |
-| `failure` | `MagicNetworkFailure?` | Why nobody answered: `connection`, `timeout`, `certificate` or `unknown`. `null` for an answer of any status, set when `statusCode` is `0`. Branch on it, never on `message`. An interceptor reads `MagicError.failure`. On the web a refused certificate and a CORS refusal are both `connection`. |
+| `failure` | `MagicNetworkFailure?` | Why nobody answered: `connection`, `timeout`, `certificate` or `unknown`. `null` for an answer of any status, set when `statusCode` is `0`; a body that cannot be decoded (HTML labelled as JSON) is status `0` and `unknown`. Branch on it, never on `message`. An interceptor reads `MagicError.failure`. On the web a refused certificate and a CORS refusal are both `connection`. |
 | `id` | `int?` | The id `DioNetworkDriver` stamped on the request this answers; equal to `MagicRequest.id` and `MagicError.id` for the same request. Pairs concurrent requests regardless of completion order. `null` from `Http.fake` or a hand-built response. |
 | `operator[]` | `dynamic` | Shorthand for `data[key]` when data is a Map |
 

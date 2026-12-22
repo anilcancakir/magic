@@ -220,7 +220,7 @@ A plain `Http.get()` is untouched by this: one attempt, with the `timeout` from 
 <a name="a-timeout-for-one-request"></a>
 ### A Timeout for One Request
 
-`timeout` replaces the driver's timeout for this request. It limits each of connecting, sending and receiving, on every attempt, so it is not a limit on the whole call: three attempts of four seconds and the waits between them can take longer than twelve. `Duration.zero` means no limit.
+`timeout` replaces the driver's timeout for this request. It limits connecting, sending, and each wait for data (the first byte, then the next chunk), on every attempt. So it is not a limit on the whole call: a body that keeps arriving may take longer, and three attempts of four seconds and the waits between them can take longer than twelve. `Duration.zero` means no limit.
 
 When a 401 makes the auth layer refresh the token and send the request again, that second request uses the driver's own timeout.
 
@@ -242,6 +242,8 @@ The wait after the first attempt is 200 ms, or the `delay` you pass, and it doub
 > `retry` is for reads. `post`, `put`, `patch` and `delete` after it throw a `StateError` and send nothing: a write that timed out may have reached the server, so repeating it may act twice.
 
 **Interceptors hear a retried request once.** `onRequest` runs once, before the first attempt, and `onResponse` or `onError` runs once, with the final answer; every attempt goes out under the same request id. An interceptor that reports errors therefore never reports a 503 that the next attempt cured, and one that counts requests counts one, not three.
+
+Every attempt also carries the headers that one `onRequest` wrote. When another request refreshes the token during a wait, the next attempt still presents the old one, is refused with a 401 and is not sent again: the caller reads the 401.
 
 > [!NOTE]
 > `Http.patch`, `Http.timeout` and `Http.retry` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other verb keeps working.
@@ -461,14 +463,14 @@ response.failure         // Why nobody answered, null when somebody did
 <a name="when-nobody-answered"></a>
 ### When Nobody Answered
 
-A response with status code `0` has no server behind it, and `response.failure` says why:
+A response with status code `0` holds no answer to read, and `response.failure` says why:
 
 | `MagicNetworkFailure` | What happened |
 |:---|:---|
 | `connection` | No connection was made, or it was lost before the whole answer arrived |
-| `timeout` | Connecting, sending or receiving took longer than the timeout |
+| `timeout` | Connecting, sending or a wait for data took longer than the timeout |
 | `certificate` | The server's certificate was refused |
-| `unknown` | Anything else, a cancelled request included |
+| `unknown` | Anything else: a cancelled request, or an answer whose body could not be decoded, such as an HTML page labelled as JSON |
 
 ```dart
 final response = await Http.get('/orders');
@@ -481,7 +483,7 @@ final notice = switch (response.failure) {
 };
 ```
 
-It is `null` for every answer from a server, a 500 included. An interceptor reads the same value from `MagicError.failure`; `MagicError.response` stays `null` for a transport failure.
+It is `null` for every answer the driver could read, a 500 included. An interceptor reads the same value from `MagicError.failure`; `MagicError.response` stays `null` for a transport failure.
 
 > [!NOTE]
 > A browser does not say why a request failed, so on the web a refused certificate and a CORS refusal are both `connection`.

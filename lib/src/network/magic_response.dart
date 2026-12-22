@@ -109,8 +109,10 @@ class MagicResponse {
   /// response no driver produced (a fake, a hand-built one).
   final int? id;
 
-  /// Why no server answered: null for an answer of any status, set when
-  /// [statusCode] is 0.
+  /// Why there is no answer to read: null for an answer of any status, set when
+  /// [statusCode] is 0. A body the driver cannot decode (an HTML page labelled
+  /// as JSON) is no answer either, whatever status it came with:
+  /// [MagicNetworkFailure.unknown].
   final MagicNetworkFailure? failure;
 
   /// Creates a new MagicResponse instance.

@@ -14,8 +14,8 @@ class MagicRequestOptions {
 
   static final Random _random = Random();
 
-  /// The limit on each of connecting, sending and receiving, per attempt.
-  /// Null keeps the driver's own.
+  /// The limit on connecting, on sending and on each wait for data (the first
+  /// byte, then the next chunk), per attempt. Null keeps the driver's own.
   final Duration? timeout;
 
   /// How many times the request may be sent in total. Null when no retry was

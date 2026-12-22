@@ -23,9 +23,12 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
 
   /// How `dart:io` words a connection lost after it was made, which Dio leaves
   /// as [DioExceptionType.unknown]. Matched as text because naming the types
-  /// would import `dart:io` into the web build.
+  /// would import `dart:io` into the web build. An `HttpException` carries the
+  /// words of `dart:io` itself or those of the operating system.
   static final RegExp _lostConnection = RegExp(
-    '^(SocketException: |(Http|Handshake)Exception: Connection )',
+    '^(SocketException: |(Http|Handshake)Exception: '
+    '(Connection |Software caused connection abort|Read failed|Write failed|'
+    'Operation timed out|Broken pipe|Bad file descriptor))',
   );
 
   /// Process-wide rather than per driver: two drivers must never hand the
