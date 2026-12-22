@@ -10,7 +10,10 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
 - [Making Requests](#making-requests)
     - [GET Requests](#get-requests)
     - [POST Requests](#post-requests)
-    - [PUT & DELETE](#put--delete)
+    - [PUT, PATCH & DELETE](#put-patch--delete)
+- [Timeout and Retry](#timeout-and-retry)
+    - [A Timeout for One Request](#a-timeout-for-one-request)
+    - [Retrying a Read](#retrying-a-read)
 - [RESTful Resources](#restful-resources)
 - [Paginated Collections](#paginated-collections)
     - [A Source That Is Not a URL](#a-source-that-is-not-a-url)
@@ -18,6 +21,7 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
     - [Rendering It Lazily](#rendering-it-lazily)
 - [Handling Responses](#handling-responses)
     - [Response Properties](#response-properties)
+    - [When Nobody Answered](#when-nobody-answered)
     - [Validation Errors](#validation-errors)
 - [File Uploads](#file-uploads)
 - [Interceptors](#interceptors)
@@ -29,7 +33,7 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
 <a name="introduction"></a>
 ## Introduction
 
-Every request method on the `Http` facade returns a `MagicResponse` and never throws: a failed request is a value you read, including a transport failure, which arrives as status code `0`. The one exception is `Http.upload()`, which reads the files before it sends anything: a path in `files` that cannot be read throws a `FileSystemException`, and an unsupported file value throws an `ArgumentError` (see [File Uploads](#file-uploads)).
+Every request method on the `Http` facade returns a `MagicResponse` and does not throw for a failed request: a failure is a value you read, including a transport failure, which arrives as status code `0`. `Http.upload()` is the exception, because it reads the files before it sends anything: a path in `files` that cannot be read throws a `FileSystemException`, and an unsupported file value throws an `ArgumentError` (see [File Uploads](#file-uploads)). Two mistakes in the code itself throw as well: retrying a write, and a custom driver that cannot send the request (see [Timeout and Retry](#timeout-and-retry)).
 
 ```dart
 final response = await Http.get('/users');
@@ -181,8 +185,8 @@ if (response.successful) {
 }
 ```
 
-<a name="put--delete"></a>
-### PUT & DELETE
+<a name="put-patch--delete"></a>
+### PUT, PATCH & DELETE
 
 ```dart
 // PUT - Full update
@@ -191,9 +195,58 @@ await Http.put('/users/1', data: {
   'email': 'jane@example.com',
 });
 
+// PATCH - Partial update
+await Http.patch('/users/1', data: {
+  'name': 'Jane Doe',
+});
+
 // DELETE
 await Http.delete('/users/1');
 ```
+
+<a name="timeout-and-retry"></a>
+## Timeout and Retry
+
+`Http.timeout()` and `Http.retry()` start a `PendingRequest`: a request with its own options, sent by the verb you call last (`get`, `post`, `put`, `patch` or `delete`, with the same parameters as on the facade). It is immutable, so you can keep one and send from it many times.
+
+```dart
+final response = await Http.timeout(const Duration(seconds: 4))
+    .retry(3)
+    .get('/orders');
+```
+
+A plain `Http.get()` is untouched by this: one attempt, with the `timeout` from the network config.
+
+<a name="a-timeout-for-one-request"></a>
+### A Timeout for One Request
+
+`timeout` replaces the driver's timeout for this request. It limits connecting, sending, and each wait for data (the first byte, then the next chunk), on every attempt. So it is not a limit on the whole call: a body that keeps arriving may take longer, and three attempts of four seconds and the waits between them can take longer than twelve. `Duration.zero` means no limit.
+
+When a 401 makes the auth layer refresh the token and send the request again, that second request uses the driver's own timeout.
+
+<a name="retrying-a-read"></a>
+### Retrying a Read
+
+`retry(times)` sends a GET up to `times` times **in total**, while the attempt ends in one of these:
+
+| Tried again | Final |
+|:---|:---|
+| a `connection` or `timeout` failure (see [When Nobody Answered](#when-nobody-answered)) | a `certificate` or `unknown` failure |
+| 502, 503, 504 | every other status, 500 and all 4xx included |
+
+The last answer comes back as it is, so read it the way you read any other.
+
+The wait after the first attempt is 200 ms, or the `delay` you pass, and it doubles after each further one, plus up to half of that again at random so that clients which failed together do not come back together. A `Retry-After` header in seconds replaces that wait when it is at most 10, and ends the retries when it is longer. The date form of the header is ignored. On the web the browser hides the header from a cross-origin client unless the server lists it in `Access-Control-Expose-Headers`.
+
+> [!WARNING]
+> `retry` is for reads. `post`, `put`, `patch` and `delete` after it throw a `StateError` and send nothing: a write that timed out may have reached the server, so repeating it may act twice.
+
+**Interceptors hear a retried request once.** `onRequest` runs once, before the first attempt, and `onResponse` or `onError` runs once, with the final answer; every attempt goes out under the same request id. An interceptor that reports errors therefore never reports a 503 that the next attempt cured, and one that counts requests counts one, not three.
+
+Every attempt also carries the headers that one `onRequest` wrote. When another request refreshes the token during a wait, the next attempt still presents the old one, is refused with a 401 and is not sent again: the caller reads the 401.
+
+> [!NOTE]
+> `Http.patch`, `Http.timeout` and `Http.retry` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other verb keeps working.
 
 <a name="restful-resources"></a>
 ## RESTful Resources
@@ -404,7 +457,36 @@ response.statusCode       // HTTP status code
 response.data            // Parsed response body
 response['key']          // Direct access to data key
 response.dataAs<List>()  // Typed access
+response.failure         // Why nobody answered, null when somebody did
 ```
+
+<a name="when-nobody-answered"></a>
+### When Nobody Answered
+
+A response with status code `0` holds no answer to read, and `response.failure` says why:
+
+| `MagicNetworkFailure` | What happened |
+|:---|:---|
+| `connection` | No connection was made, or it was lost before the whole answer arrived |
+| `timeout` | Connecting, sending or a wait for data took longer than the timeout |
+| `certificate` | The server's certificate was refused |
+| `unknown` | Anything else: a cancelled request, or an answer whose body could not be decoded, such as an HTML page labelled as JSON |
+
+```dart
+final response = await Http.get('/orders');
+
+final notice = switch (response.failure) {
+  null => null, // a server answered: read the status code
+  MagicNetworkFailure.connection => trans('network.offline'),
+  MagicNetworkFailure.timeout => trans('network.slow'),
+  _ => trans('network.failed'),
+};
+```
+
+It is `null` for every answer the driver could read, a 500 included. An interceptor reads the same value from `MagicError.failure`; `MagicError.response` stays `null` for a transport failure.
+
+> [!NOTE]
+> A browser does not say why a request failed, so on the web a refused certificate and a CORS refusal are both `connection`.
 
 <a name="validation-errors"></a>
 ### Validation Errors
@@ -589,12 +671,32 @@ Http.fake({
 Http.unfake();
 ```
 
+`Http.failure(kind)` builds the answer of a transport failure, and `stubSequence` answers a list in order, then keeps repeating its last entry. Together they test a retry. The fake follows the same retry rules as the real driver but does not wait, and it records every attempt:
+
+```dart
+final fake = Http.fake()
+  ..stubSequence('orders', [
+    Http.failure(MagicNetworkFailure.timeout),
+    Http.response({'data': []}),
+  ]);
+
+final response = await Http.retry(3).get('/orders');
+
+expect(response.successful, isTrue);
+fake.assertSentCount(2);
+```
+
+The fake ignores `Http.timeout()`: stub a `timeout` failure rather than a slow answer.
+
 <a name="gotchas"></a>
 ## Gotchas
 
 | Mistake | Fix |
 |:---|:---|
-| Wrapping `Http` calls in `try`/`catch` for a failed request | The request methods never throw: read `response.successful`. A timeout or dead link is a `MagicResponse` with status code `0`, not an exception |
+| Wrapping `Http` calls in `try`/`catch` for a failed request | A failed request does not throw: read `response.successful`. A timeout or dead link is a `MagicResponse` with status code `0` and a `failure`, not an exception |
+| Matching on `response.message` to tell a timeout from a dead link | Read `response.failure`: the message is English text from the HTTP client |
+| `Http.retry(3).post(...)` | Throws a `StateError`: a repeated write may act twice. Retry a `get`, or let the user send the write again |
+| Expecting `retry(3)` to mean three more attempts | It is the total: one request and at most two repeats |
 | Passing a file path to `Http.upload()` without a `try`/`catch` | The files are read before the request, outside the driver's `DioException` handling, so an unreadable path throws a `FileSystemException`. Catch it around `upload()` |
 | Looking for `Http.addInterceptor` or passing a Dio `Interceptor` to the driver | Extend `MagicNetworkInterceptor` and call `addInterceptor` on `Magic.make<NetworkDriver>('network')`; reach Dio's own types through `DioNetworkDriver.configureDriver` |
 | Relying on header name casing on the web | Casing is preserved on mobile and desktop only; the browser lowercases names, so do not build a web feature on a case-sensitive header |

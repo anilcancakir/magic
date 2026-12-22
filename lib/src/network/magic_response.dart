@@ -1,3 +1,23 @@
+/// Why nobody answered a request.
+///
+/// Set on [MagicResponse.failure] and [MagicError.failure] exactly when no
+/// server answered.
+enum MagicNetworkFailure {
+  /// No connection was made, or it was lost before the whole answer arrived.
+  /// On the web a refused certificate and a CORS refusal land here too: the
+  /// browser does not say which it was.
+  connection,
+
+  /// Connecting, sending or receiving took longer than the timeout.
+  timeout,
+
+  /// The server's certificate was refused, so nothing was sent.
+  certificate,
+
+  /// Anything else, a cancelled request included.
+  unknown,
+}
+
 /// Magic Network Request.
 ///
 /// Driver-agnostic request options for HTTP requests.
@@ -40,11 +60,15 @@ class MagicError {
   /// The original request.
   final MagicRequest? request;
 
-  /// The response (if any).
+  /// The response, or null when no server answered; see [failure].
   final MagicResponse? response;
 
   /// Error message.
   final String? message;
+
+  /// Why no server answered, or null when one did. Read from [response] when
+  /// it is not given.
+  final MagicNetworkFailure? failure;
 
   /// HTTP status code (if available).
   int get statusCode => response?.statusCode ?? 0;
@@ -55,7 +79,12 @@ class MagicError {
   /// The id of the request that failed; see [MagicRequest.id].
   int? get id => request?.id ?? response?.id;
 
-  MagicError({this.request, this.response, this.message});
+  MagicError({
+    this.request,
+    this.response,
+    this.message,
+    MagicNetworkFailure? failure,
+  }) : failure = failure ?? response?.failure;
 }
 
 /// The Magic Network Response wrapper.
@@ -80,14 +109,29 @@ class MagicResponse {
   /// response no driver produced (a fake, a hand-built one).
   final int? id;
 
+  /// Why there is no answer to read: null for an answer of any status, set when
+  /// [statusCode] is 0. A body the driver cannot decode (an HTML page labelled
+  /// as JSON) is no answer either, whatever status it came with:
+  /// [MagicNetworkFailure.unknown].
+  final MagicNetworkFailure? failure;
+
   /// Creates a new MagicResponse instance.
+  ///
+  /// A [statusCode] of 0 without a [failure] gets
+  /// [MagicNetworkFailure.unknown].
   MagicResponse({
     required this.data,
     required this.statusCode,
     this.headers = const {},
     this.message,
     this.id,
-  });
+    MagicNetworkFailure? failure,
+  }) : assert(
+         failure == null || statusCode == 0,
+         'A response a server answered has no transport failure.',
+       ),
+       failure =
+           failure ?? (statusCode == 0 ? MagicNetworkFailure.unknown : null);
 
   /// Check if the response was successful (2xx status code).
   bool get successful => statusCode >= 200 && statusCode < 300;
@@ -97,7 +141,8 @@ class MagicResponse {
   /// Status 0 is a transport failure (a timeout, a dead link, no connectivity):
   /// `DioNetworkDriver` answers it with no data because nobody answered. It is
   /// neither [successful] nor [clientError] nor [serverError], but a caller that
-  /// asks whether the request failed has to get a yes.
+  /// asks whether the request failed has to get a yes. [failure] says which
+  /// kind it was.
   bool get failed => statusCode == 0 || statusCode >= 400;
 
   /// Check if the response was a client error (4xx).

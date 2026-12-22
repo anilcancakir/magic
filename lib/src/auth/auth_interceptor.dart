@@ -226,6 +226,12 @@ class AuthInterceptor extends MagicNetworkInterceptor {
             data: request.data,
             headers: _stringHeaders(request.headers),
           );
+        case 'PATCH':
+          return await Http.patch(
+            request.url,
+            data: request.data,
+            headers: _stringHeaders(request.headers),
+          );
         case 'DELETE':
           return await Http.delete(
             request.url,

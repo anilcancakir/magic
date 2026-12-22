@@ -155,6 +155,14 @@ final response = await Http.put('/profile', data: {
 });
 ```
 
+#### `patch(String url, {dynamic data, Map<String, String>? headers})`
+
+Perform a PATCH request for a partial update.
+
+```dart
+final response = await Http.patch('/profile', data: {'bio': 'Updated bio'});
+```
+
 #### `delete(String url, {Map<String, String>? headers})`
 
 Perform a DELETE request.
@@ -182,6 +190,23 @@ Files parameter accepts:
 - `Uint8List` or `List<int>`: Raw bytes (filename derived from field name)
 - `MultipartFile`: Dio's multipart type (advanced)
 
+### Timeout and Retry per Request
+
+`Http.timeout(Duration)` and `Http.retry(int times, {Duration? delay})` return an immutable `PendingRequest` with `timeout`, `retry`, `get`, `post`, `put`, `patch` and `delete`.
+
+```dart
+final response = await Http.timeout(const Duration(seconds: 4))
+    .retry(3)
+    .get('/orders');
+```
+
+- `timeout` limits connect, send and each wait for data (first byte, next chunk), per attempt; it is not a limit on the whole call. `Duration.zero` is no limit.
+- `retry(times)` is the TOTAL number of attempts and works with `get` only. A write after `retry` throws a `StateError` and sends nothing, since repeating it may act twice.
+- Tried again: `MagicNetworkFailure.connection`, `MagicNetworkFailure.timeout`, 502, 503, 504. Final: every other status (500 and all 4xx included), `certificate`, `unknown`. The last answer is returned as it is.
+- The wait is `delay` (default 200 ms), doubled per attempt, plus up to half as jitter. A `Retry-After` in seconds replaces it up to 10; a longer one ends the retries.
+- Interceptors hear a retried request ONCE: one `onRequest`, then `onResponse` or `onError` with the final answer, all attempts under one request id and with the headers of that `onRequest`. A token another request refreshed during a wait is not picked up: that attempt ends in a 401 the caller reads.
+- `patch`, `timeout` and `retry` need a driver that implements `SendsRequests` (`send(MagicRequest, MagicRequestOptions)`) beside `NetworkDriver`; `DioNetworkDriver` and `FakeNetworkDriver` do. Any other driver gets an `UnsupportedError`. Never add a member to `NetworkDriver` itself: every class that implements it would stop compiling.
+
 ## MagicResponse API
 
 All `Http` methods return a `MagicResponse`, which wraps the HTTP response and provides helper methods for error handling.
@@ -191,7 +216,7 @@ All `Http` methods return a `MagicResponse`, which wraps the HTTP response and p
 | Property | Type | Description |
 |:---------|:-----|:------------|
 | `successful` | `bool` | Status code 200-299 |
-| `failed` | `bool` | Status code >= 400 |
+| `failed` | `bool` | Status code >= 400, or 0 (nobody answered) |
 | `clientError` | `bool` | Status code 400-499 |
 | `serverError` | `bool` | Status code >= 500 |
 | `unauthorized` | `bool` | Status code 401 |
@@ -207,6 +232,7 @@ All `Http` methods return a `MagicResponse`, which wraps the HTTP response and p
 | `statusCode` | `int` | HTTP status code |
 | `headers` | `Map<String, dynamic>` | Response headers |
 | `message` | `String?` | Optional status message |
+| `failure` | `MagicNetworkFailure?` | Why nobody answered: `connection`, `timeout`, `certificate` or `unknown`. `null` for an answer of any status, set when `statusCode` is `0`; a body that cannot be decoded (HTML labelled as JSON) is status `0` and `unknown`. Branch on it, never on `message`. An interceptor reads `MagicError.failure`. On the web a refused certificate and a CORS refusal are both `connection`. |
 | `id` | `int?` | The id `DioNetworkDriver` stamped on the request this answers; equal to `MagicRequest.id` and `MagicError.id` for the same request. Pairs concurrent requests regardless of completion order. `null` from `Http.fake` or a hand-built response. |
 | `operator[]` | `dynamic` | Shorthand for `data[key]` when data is a Map |
 
@@ -645,6 +671,23 @@ Http.response({'message': 'Not found'}, 404)     // 404, Map
 Http.response([{'id': 1}, {'id': 2}], 200)       // 200, List
 ```
 
+### `Http.failure(MagicNetworkFailure kind)` → `MagicResponse`
+
+The answer of a transport failure: status 0, `null` data. With `stubSequence` it scripts a retry, which the fake runs without waiting and records per attempt. The fake ignores `Http.timeout()`.
+
+```dart
+final fake = Http.fake()
+  ..stubSequence('orders', [
+    Http.failure(MagicNetworkFailure.timeout),
+    Http.response({'data': []}),
+  ]);
+
+final response = await Http.retry(3).get('/orders');
+
+expect(response.successful, isTrue);
+fake.assertSentCount(2);
+```
+
 ### `Http.unfake()` → `void`
 
 Removes the fake from the IoC container and restores the original singleton binding. Call in `tearDown`.
@@ -665,6 +708,7 @@ tearDown(() {
 | `assertSentCount(int expected)` | Pass if exactly `expected` requests were recorded. |
 | `preventStrayRequests()` | Throw `StrayRequestException` for unmatched requests. |
 | `stub(String pattern, MagicResponse)` | Add a URL pattern stub after construction. |
+| `stubSequence(String pattern, List<MagicResponse>)` | Answer in order, then keep repeating the last one. |
 | `reset()` | Clear recorded requests and stubs without restoring real driver. |
 | `recorded` | `List<(MagicRequest, MagicResponse)>` of all request/response pairs. |
 

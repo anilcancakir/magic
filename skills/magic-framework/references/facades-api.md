@@ -228,7 +228,10 @@ Resolves `Magic.make<NetworkDriver>('network')`.
 | `Http.get(String url, {Map<String, dynamic>? query, Map<String, String>? headers})` | `Future<MagicResponse>` | GET with optional query params. |
 | `Http.post(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | POST with body. |
 | `Http.put(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PUT with body. |
+| `Http.patch(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PATCH with body. |
 | `Http.delete(String url, {Map<String, String>? headers})` | `Future<MagicResponse>` | DELETE. |
+| `Http.timeout(Duration duration)` | `PendingRequest` | Limit for one request; call a verb on it. |
+| `Http.retry(int times, {Duration? delay})` | `PendingRequest` | Total attempts of a `get`; any other verb after it throws a `StateError`. |
 | `Http.upload(String url, {required Map<String, dynamic> data, required Map<String, dynamic> files, Map<String, String>? headers})` | `Future<MagicResponse>` | Multipart file upload. |
 
 **Testing utilities:**
@@ -237,6 +240,7 @@ Resolves `Magic.make<NetworkDriver>('network')`.
 |-----------|-------------|-------|
 | `Http.fake([dynamic stubs])` | `FakeNetworkDriver` | Swap real driver for testing. No args = all 200. Map = URL pattern stubs (`*` wildcard). `FakeRequestHandler` = callback stub. |
 | `Http.response([dynamic data, int statusCode = 200])` | `MagicResponse` | Build a stub response. Use as values in the `fake()` stubs map. |
+| `Http.failure(MagicNetworkFailure kind)` | `MagicResponse` | Stub a request nobody answered (status `0`). `fake.stubSequence(pattern, [...])` answers a list in order. |
 | `Http.unfake()` | `void` | Restore real driver. Call in `tearDown`. |
 
 ```dart

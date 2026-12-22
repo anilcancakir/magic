@@ -5,15 +5,31 @@ import 'package:dio/dio.dart';
 import '../../storage/magic_file.dart';
 import '../contracts/network_driver.dart';
 import '../contracts/magic_network_interceptor.dart';
+import '../contracts/sends_requests.dart';
+import '../magic_request_options.dart';
 import '../magic_response.dart';
 
 /// The Dio-based Network Driver.
 ///
 /// Translates between Dio types and Magic types for interceptors.
-class DioNetworkDriver implements NetworkDriver {
+class DioNetworkDriver implements NetworkDriver, SendsRequests {
   /// Where a request's id travels in [RequestOptions.extra], so every hop
   /// that only sees Dio's options (an error, a response) can still name it.
   static const String _requestIdKey = 'magic.request_id';
+
+  /// Where the [MagicNetworkFailure] of an interceptor's own answer travels in
+  /// [Response.extra]: Dio's response has nowhere else to say why it is empty.
+  static const String _failureKey = 'magic.failure';
+
+  /// How `dart:io` words a connection lost after it was made, which Dio leaves
+  /// as [DioExceptionType.unknown]. Matched as text because naming the types
+  /// would import `dart:io` into the web build. An `HttpException` carries the
+  /// words of `dart:io` itself or those of the operating system.
+  static final RegExp _lostConnection = RegExp(
+    '^(SocketException: |(Http|Handshake)Exception: '
+    '(Connection |Software caused connection abort|Read failed|Write failed|'
+    'Operation timed out|Broken pipe|Bad file descriptor))',
+  );
 
   /// Process-wide rather than per driver: two drivers must never hand the
   /// same id to two different requests a consumer is pairing.
@@ -113,6 +129,7 @@ class DioNetworkDriver implements NetworkDriver {
             request: magicRequest,
             response: magicResponse,
             message: error.message,
+            failure: _failureOf(error),
           );
 
           final result = await interceptor.onError(magicError);
@@ -127,6 +144,7 @@ class DioNetworkDriver implements NetworkDriver {
                 headers: Headers.fromMap(
                   result.headers.map((k, v) => MapEntry(k, [v.toString()])),
                 ),
+                extra: {_failureKey: result.failure},
               ),
             );
           } else {
@@ -301,6 +319,87 @@ class DioNetworkDriver implements NetworkDriver {
     }
   }
 
+  /// An app's interceptors hear a retried request once, however many attempts
+  /// it took: one `onRequest`, then the final answer or the final error.
+  @override
+  Future<MagicResponse> send(
+    MagicRequest request,
+    MagicRequestOptions options,
+  ) async {
+    final Dio client = options.attempts == null ? _dio : _retrying(options);
+
+    try {
+      final response = await client.request<dynamic>(
+        request.url,
+        data: request.data,
+        queryParameters: request.queryParameters,
+        options: Options(
+          method: request.method,
+          headers: request.headers,
+          connectTimeout: options.timeout,
+          // Dio's web adapter warns about a send timeout with nothing to send.
+          sendTimeout: request.data == null ? null : options.timeout,
+          receiveTimeout: options.timeout,
+        ),
+      );
+      return _toMagicResponse(response);
+    } on DioException catch (e) {
+      return _handleError(e);
+    }
+  }
+
+  /// [_dio] with the repeat put where Dio puts its own dispatch: behind every
+  /// request interceptor and ahead of every response and error one.
+  ///
+  /// Repeating the whole call instead would hand each attempt to the app's
+  /// interceptors, so an error reporter would report a failure the next
+  /// attempt cured. Resolving from an error interceptor would skip
+  /// `onResponse`, and the request would never be seen to finish.
+  Dio _retrying(MagicRequestOptions options) {
+    final Dio transport = _sharingTransport();
+
+    return _sharingTransport()
+      ..interceptors.addAll([
+        ..._dio.interceptors,
+        InterceptorsWrapper(
+          onRequest: (request, handler) async {
+            for (int attempt = 1; ; attempt++) {
+              Response<dynamic>? response;
+              DioException? error;
+              try {
+                response = await transport.fetch<dynamic>(request);
+              } on DioException catch (e) {
+                error = e;
+              }
+
+              final Duration? wait = options.delayBeforeRetry(
+                error == null
+                    ? _toMagicResponse(response!)
+                    : _handleError(error),
+                attempt: attempt,
+              );
+              if (wait == null) {
+                return error == null
+                    ? handler.resolve(response!, true)
+                    : handler.reject(error, true);
+              }
+
+              await Future<void>.delayed(wait);
+            }
+          },
+        ),
+      ]);
+  }
+
+  /// A Dio with [_dio]'s options, adapter and transformer and no interceptors.
+  /// Never closed: the adapter is [_dio]'s.
+  Dio _sharingTransport() {
+    return Dio(_dio.options)
+      ..httpClientAdapter = _dio.httpClientAdapter
+      ..transformer = _dio.transformer
+      ..interceptors.clear(keepImplyContentTypeInterceptor: false);
+  }
+
   /// Process files map to handle various input types.
   Future<Map<String, dynamic>> _processFiles(Map<String, dynamic> files) async {
     final result = <String, dynamic>{};
@@ -368,6 +467,7 @@ class DioNetworkDriver implements NetworkDriver {
       headers: response.headers.map.map((k, v) => MapEntry(k, v.join(', '))),
       message: response.statusMessage,
       id: _requestId(response.requestOptions),
+      failure: response.extra[_failureKey] as MagicNetworkFailure?,
     );
   }
 
@@ -380,6 +480,36 @@ class DioNetworkDriver implements NetworkDriver {
           {},
       message: e.message,
       id: _requestId(e.requestOptions),
+      failure: _failureOf(e),
     );
+  }
+
+  /// Why nobody answered, or null when [e] carries an answer.
+  static MagicNetworkFailure? _failureOf(DioException e) {
+    if (e.response != null) return null;
+
+    // A wildcard rather than a case per value: Dio adds values in a minor
+    // release, which would stop an exhaustive switch from compiling.
+    return switch (e.type) {
+      DioExceptionType.connectionError => MagicNetworkFailure.connection,
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.transformTimeout => MagicNetworkFailure.timeout,
+      DioExceptionType.badCertificate => MagicNetworkFailure.certificate,
+      DioExceptionType.unknown => _failureOfCause('${e.error}'),
+      _ => MagicNetworkFailure.unknown,
+    };
+  }
+
+  /// What `dart:io` said went wrong, for the errors Dio passes on unnamed.
+  static MagicNetworkFailure _failureOfCause(String cause) {
+    if (cause.contains('CERTIFICATE_VERIFY_FAILED')) {
+      return MagicNetworkFailure.certificate;
+    }
+
+    return _lostConnection.hasMatch(cause)
+        ? MagicNetworkFailure.connection
+        : MagicNetworkFailure.unknown;
   }
 }

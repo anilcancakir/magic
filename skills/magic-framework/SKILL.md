@@ -104,7 +104,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | Facade | Key | Surface you reach for (verified in `lib/src/facades/`) |
 |---|---|---|
 | `Auth` | `auth` | `login(data, user)`, `logout()`, `check()`, `guest` (getter), `user<T>()`, `id()`, `getToken()`, `refreshToken()`, `restore()`, `registerModel<T>(factory)`, `guard([name])`, `stateNotifier`, `manager`, `fake({user})` |
-| `Http` | `network` | `get/post/put/delete`, `upload`, RESTful `index/show/store/update/destroy`, `fake([stubs])`, `response([data, code])`, `unfake()`. No `patch` |
+| `Http` | `network` | `get/post/put/patch/delete`, `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get`), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
 | `Config` | (manager) | `get<T>`, `getOrFail<T>`, `set`, `has`, `all`, `merge`, `prepend`, `push`, `forget`, `flush`, `repository` |
 | `Cache` | `cache` | `put(key, value, {ttl})`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
@@ -379,7 +379,7 @@ These facades fake without a mock library: `Http.fake` (`FakeNetworkDriver`: `as
 | `user.getAttribute('name')` outside the model | a typed getter (`user.name`) built on `get<String>('name')` | the model owns the key and the type |
 | controller passed through a view constructor | `Magic.find<T>()` or `MagicView` | that is how magic resolves controllers |
 | waiting for flash to expire after navigation | wire `Session.tick()` once at bootstrap | it is not automatic, so old input lingers |
-| `Http.patch(...)` | `Http.put(...)` or `Http.update(...)` where the endpoint accepts PUT; for a Laravel endpoint that takes only PATCH, `Http.post(url, data: {..., '_method': 'PATCH'})` | there is no `patch` verb, and PUT is not a general substitute |
+| `Http.retry(3).post(...)` | retry a `get` only | a repeated write may act twice, so it throws a `StateError` |
 | `response.body` | `response.data` | `.body` does not exist on `MagicResponse` |
 | `configs: [appConfig]` that reads `env()` | `configFactories: [() => appConfig]` | Env is not loaded when `configs` evaluates |
 | `Auth.guest()` | `Auth.guest` | it is a bool getter |
@@ -452,7 +452,7 @@ Two rules cover every plugin. A plugin's providers go in `lib/config/app.dart` a
 Two opt-in prompts the agent may raise after a fully completed magic task. Neither runs without an explicit user "yes", and at most once per session. Skip on short sessions, mid-task and after failures. The full flow (preflight, exact `gh` commands, URL fallback, diagnostics, a body skeleton, dedupe, spam brakes) is in `${CLAUDE_SKILL_DIR}/references/community.md`; load it before acting on either.
 
 - **Star**: after a verified end-to-end task, ask in prose whether to star `anilcancakir/magic`. Only on a "yes" run `gh api --method PUT /user/starred/anilcancakir/magic`; otherwise print the URL.
-- **Issue**: only for a genuine magic-side bug (an exception thrown from inside `package:magic`, a documented facade method behaving wrongly). Not for documented behaviour: the advisory client-side Gate, `useLocal` defaulting to false, no `with()` or lazy load, a manual `Session.tick()`, `Auth.guest` as a getter, no `Http.patch`, provider-order and `setUserFactory` requirements, `configFactories` versus `configs`. Gather diagnostics, draft the body, show it verbatim, and run `gh issue create -R anilcancakir/magic --label bug` only after the user confirms.
+- **Issue**: only for a genuine magic-side bug (an exception thrown from inside `package:magic`, a documented facade method behaving wrongly). Not for documented behaviour: the advisory client-side Gate, `useLocal` defaulting to false, no `with()` or lazy load, a manual `Session.tick()`, `Auth.guest` as a getter, `Http.retry` refusing a write, provider-order and `setUserFactory` requirements, `configFactories` versus `configs`. Gather diagnostics, draft the body, show it verbatim, and run `gh issue create -R anilcancakir/magic --label bug` only after the user confirms.
 
 ## 12. Reference index
 
