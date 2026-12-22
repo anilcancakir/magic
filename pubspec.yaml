@@ -1,6 +1,6 @@
 name: magic
 description: "The full-stack framework for Flutter: Eloquent-style models, auth, routing, realtime and payments, ready on every device."
-version: 1.9.0
+version: 1.10.0
 homepage: https://anilcancakir.com/magic
 repository: https://github.com/anilcancakir/magic
 issue_tracker: https://github.com/anilcancakir/magic/issues
@@ -21,9 +21,9 @@ dependencies:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
-  # wind_kit 1.12.0 is the first release under this name and builds on
-  # material_ui, so the SDK floor above is its floor.
-  wind_kit: ^1.12.0
+  # wind_kit builds on material_ui, so the SDK floor above is its floor. 1.19.0
+  # is what this release is tested on: it halves the cost of a rebuild.
+  wind_kit: ^1.19.0
   meta: ^1.19.0
   dio: ^5.11.1
   flutter_dotenv: ^6.0.1

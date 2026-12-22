@@ -2913,7 +2913,7 @@ void main() async {
         );
         final pubspec = File(p.join(root.path, 'pubspec.yaml'))
             .readAsStringSync();
-        expect(pubspec, contains('wind_kit: ^1.12.0'));
+        expect(pubspec, contains('wind_kit: ^1.19.0'));
         expect(pubspec, contains('material_ui: ^1.11.0'));
       },
     );
