@@ -34,7 +34,10 @@ abstract class MagicController extends ChangeNotifier {
   /// Records the controller as one whose release [dispose] reports; a class
   /// that implements the interface never runs this.
   MagicController() {
-    _releasedNotifiers[this] = false;
+    assert(() {
+      _releasedNotifiers[this] = false;
+      return true;
+    }());
   }
 
   bool _initialized = false;
@@ -84,7 +87,10 @@ abstract class MagicController extends ChangeNotifier {
     } finally {
       _disposed = true;
       super.dispose();
-      _releasedNotifiers[this] = true;
+      assert(() {
+        _releasedNotifiers[this] = true;
+        return true;
+      }());
     }
   }
 
@@ -438,7 +444,9 @@ abstract class SimpleMagicController extends MagicController {
 /// that implements [MagicController] instead of extending it.
 ///
 /// Kept outside the instance, so such a class is read without touching
-/// private state it does not have (that read throws).
+/// private state it does not have (that read throws). Written only with
+/// asserts on: `MagicTest` alone reads it, so a release or profile build has
+/// no entries and does not pay for them.
 final Expando<bool> _releasedNotifiers = Expando<bool>();
 
 /// Whether [controller] extends [MagicController], so
