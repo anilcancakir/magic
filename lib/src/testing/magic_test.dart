@@ -38,7 +38,8 @@ class MagicTest {
   /// is skipped, so a test that disposed it itself stays green even
   /// when a subclass overrides `dispose()`; a registered plain
   /// `ChangeNotifier` throws on a second `dispose()`, so it stays the test's
-  /// to dispose. The resets still run when a disposal throws.
+  /// to dispose. When a disposal throws, the other controllers are still
+  /// disposed and the resets still run; the first error then fails the test.
   ///
   /// `Gate` is a process static (`facades/gate.dart`) that `Magic.flush()`
   /// does not clear, so without the extra call an ability defined in one
@@ -137,10 +138,12 @@ class MagicTest {
   /// Dispose the registered controllers newest first, so dependents go
   /// before what they depend on, and each instance once (by identity) at its
   /// newest registration when it is registered under several types. A plain
-  /// [ChangeNotifier] is included only with [plainNotifiers]. Leaves the
-  /// registry to `Magic.flush()`.
+  /// [ChangeNotifier] is included only with [plainNotifiers]. A `dispose()`
+  /// that throws does not stop the rest; the first error is rethrown after
+  /// the last one. Leaves the registry to `Magic.flush()`.
   static void _disposeControllers({required bool plainNotifiers}) {
     final Set<Object> disposed = Set<Object>.identity();
+    (Object, StackTrace)? failure;
 
     for (final Object? controller in Magic.controllers.toList().reversed) {
       if (controller is! ChangeNotifier) continue;
@@ -160,8 +163,16 @@ class MagicTest {
       if (tracked && magicControllerNotifierReleased(controller)) continue;
 
       if (disposed.add(controller)) {
-        controller.dispose();
+        try {
+          controller.dispose();
+        } catch (error, stackTrace) {
+          failure ??= (error, stackTrace);
+        }
       }
+    }
+
+    if (failure case (final Object error, final StackTrace stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 

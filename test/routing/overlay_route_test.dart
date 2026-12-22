@@ -159,6 +159,21 @@ void main() {
       expect(reportedInformation().uri.toString(), '/items/new?sku=42');
     });
 
+    testWidgets('a base written with a trailing slash still gets its sheet', (
+      tester,
+    ) async {
+      MagicRoute.page('/stock', () => const _StockPage());
+      MagicRoute.page(
+        '/stock/sheet',
+        () => const Text('sheet'),
+      ).overlay(base: '/stock/');
+      MagicRouter.instance.setInitialLocation('/stock/sheet');
+      await pumpRouter(tester);
+
+      expect(find.text('sheet'), findsOneWidget);
+      expect(stockRoute(tester).isActive, isTrue);
+    });
+
     testWidgets('a base that is not a registered route fails at boot', (
       tester,
     ) async {
