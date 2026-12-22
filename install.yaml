@@ -36,7 +36,7 @@ plugin_name: magic
 dependencies:
   pubspec:
     material_ui: ^1.11.0
-    wind_kit: ^1.12.0
+    wind_kit: ^1.19.0
 
 publish:
   # NOTE: install/app_config (lib/config/app.dart) is INTENTIONALLY OMITTED

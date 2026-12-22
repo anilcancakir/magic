@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-22
+
 ### Added
 
 - **`Http.patch`, a timeout and a retry for one request, and `response.failure`, which says why nobody answered.** There was no PATCH verb, the timeout was one number per driver, a GET answered 503 and then 200 returned the 503, and a timeout and a refused connection both came back as status `0` with only an English message to tell them apart. `Http.timeout(Duration)` and `Http.retry(times, {delay})` start an immutable `PendingRequest`: `Http.timeout(const Duration(seconds: 4)).retry(3).get('/orders')`. The timeout limits connect, send and each wait for data of each attempt, not the whole call. `retry` is the total number of attempts of a GET; it repeats a `connection` or `timeout` failure and a 502, 503 or 504, waits `delay` (200 ms) doubled per attempt with jitter, honours a `Retry-After` of up to ten seconds, and throws a `StateError` before a write, since a repeated write may act twice. An interceptor hears a retried request once, with the final answer, and every attempt carries the headers it wrote. `MagicResponse.failure` and `MagicError.failure` hold a `MagicNetworkFailure` (`connection`, `timeout`, `certificate`, `unknown`), null for every answer the driver could read; status `0`, `message` and a null `MagicError.response` stay as they were. In tests `Http.failure(kind)` stubs a transport failure and `FakeNetworkDriver.stubSequence` answers a list in order, and the fake retries without waiting. `NetworkDriver` is unchanged, so a class that implements it still compiles: the new calls need the second contract, `SendsRequests`, and throw an `UnsupportedError` on a driver without it. `AuthInterceptor` sends a refused PATCH again after a token refresh, as it does the other verbs. (`lib/src/network/`, `lib/src/facades/http.dart`, `lib/src/auth/auth_interceptor.dart`, `test/auth/auth_interceptor_loopback_test.dart`, `test/network/pending_request_test.dart`, `test/network/pending_request_loopback_test.dart`, `doc/basics/http-client.md`, `skills/magic-framework/`)
@@ -13,6 +15,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **`wind_kit` 1.19.0 or newer is required, and `magic:install` writes `^1.19.0` into an app.** A rebuild costs less than half of what it did in 1.18.0; its changelog lists the classes that changed meaning (`self-*` in a flex, `active:`). `pubspec.yaml`, `install.yaml`
 - **The test-only `MagicRouter.browserBack` hook (`@visibleForTesting`) now takes the number of history entries to step.** Its type moved from `void Function()?` to `void Function(int steps)?` so `backTo` can step over several pages in one `history.go(-n)`. A test that sets the hook writes `(_) => backs++` instead of `() => backs++`. Nothing outside magic's own tests assigns it. (`lib/src/routing/magic_router.dart`, `test/routing/web_history_test.dart`)
 
 ### Fixed
