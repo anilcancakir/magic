@@ -92,6 +92,38 @@ class MagicRoute {
     return route;
   }
 
+  /// Register the page shown for a path no route matches.
+  ///
+  /// It answers `to()`, a deep link and a cold start alike, under the address
+  /// that was asked for, so [back], a reload and the browser's history work as
+  /// on any page. [handler] gets the asked path, decoded and without its
+  /// query. The definition takes `title()`, `middleware()`, `transition()` and
+  /// `stacked()`, and a group gives it a layout and middleware; a group's
+  /// `prefix` does not apply, since there is one page for the whole app. The
+  /// last registration wins, so an app can replace a plugin's.
+  ///
+  /// Without one a missed path is only logged, and the page showing stays. A
+  /// middleware that throws while redirecting is logged either way.
+  ///
+  /// ```dart
+  /// MagicRoute.group(
+  ///   layoutId: 'app',
+  ///   layout: (child) => AppLayout(child: child),
+  ///   routes: () {
+  ///     MagicRoute.notFound((path) => NotFoundView(path: path))
+  ///         .title('Page not found');
+  ///   },
+  /// );
+  /// ```
+  static RouteDefinition notFound(Widget Function(String path) handler) {
+    final route = RouteDefinition.notFound(handler);
+    final List<dynamic> middleware = _currentGroup?.middleware ?? const [];
+    if (middleware.isNotEmpty) route.middleware(middleware);
+
+    MagicRouter.instance.addRoute(route);
+    return route;
+  }
+
   /// DEPRECATED: Use [page] instead.
   /// Kept for basic compatibility during refactor.
   @Deprecated('Use MagicRoute.page() instead')

@@ -189,6 +189,7 @@ MagicRoute.isBuilt;
 
 // Route definition
 MagicRoute.page('/path', () => Widget());
+MagicRoute.notFound((path) => NotFoundView(path: path)); // No route matches
 MagicRoute.group(prefix: '/admin', routes: () {});
 
 // Layout shell; clipBehavior defaults to Clip.hardEdge, go_router's own
