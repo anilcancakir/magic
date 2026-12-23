@@ -129,7 +129,15 @@ void main() {
       ]);
     });
 
-    test('is refused by name for patch, timeout and retry', () async {
+    test('still gets a delete whose query is empty', () async {
+      // An interceptor that repeats a request passes on the map the driver
+      // handed it, which is empty rather than null.
+      await Http.delete('/d', query: <String, dynamic>{});
+
+      expect(driver.calls, <String>['delete /d']);
+    });
+
+    test('is refused by name for what only SendsRequests can send', () async {
       final Matcher refused = throwsA(
         isA<UnsupportedError>().having(
           (UnsupportedError error) => error.message,
@@ -139,6 +147,14 @@ void main() {
       );
 
       await expectLater(Http.patch('/a'), refused);
+      await expectLater(
+        Http.delete('/a', data: <String, dynamic>{'password': 'x'}),
+        refused,
+      );
+      await expectLater(
+        Http.delete('/a', query: <String, dynamic>{'force': 1}),
+        refused,
+      );
       await expectLater(
         Http.timeout(const Duration(seconds: 1)).get('/a'),
         refused,
@@ -337,6 +353,23 @@ void main() {
             request.data['name'] == 'Ada' &&
             request.headers['X-Probe'] == 'yes',
       );
+    });
+
+    test('records the body and the query of a delete', () async {
+      final FakeNetworkDriver fake = Http.fake();
+
+      await Http.delete(
+        '/user',
+        data: <String, dynamic>{'password': 'secret'},
+        query: <String, dynamic>{'force': 1},
+        headers: <String, String>{'X-Probe': 'yes'},
+      );
+
+      final MagicRequest request = fake.recorded.single.$1;
+      expect(request.method, 'DELETE');
+      expect(request.data, <String, dynamic>{'password': 'secret'});
+      expect(request.queryParameters, <String, dynamic>{'force': 1});
+      expect(request.headers['X-Probe'], 'yes');
     });
 
     test('Http.failure stubs a transport failure of a kind', () async {

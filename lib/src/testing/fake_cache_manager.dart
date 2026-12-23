@@ -1,5 +1,6 @@
 import '../cache/cache_manager.dart';
 import '../cache/cache_store.dart';
+import '../cache/stores_forever.dart';
 
 /// A cache operation as [FakeCacheManager] recorded it.
 typedef FakeCacheCall = ({String operation, String key, dynamic value});
@@ -44,6 +45,12 @@ class FakeCacheManager extends CacheManager {
   }
 
   @override
+  Future<void> forever(String key, dynamic value) async {
+    await _store.forever(key, value);
+    recorded.add((operation: 'forever', key: key, value: value));
+  }
+
+  @override
   bool has(String key) => _store.has(key);
 
   @override
@@ -83,9 +90,11 @@ class FakeCacheManager extends CacheManager {
     }
   }
 
-  /// Assert that [key] was stored via [put] at least once.
+  /// Assert that [key] was stored via [put] or [forever] at least once.
   void assertPut(String key) {
-    final wasPut = recorded.any((r) => r.operation == 'put' && r.key == key);
+    final wasPut = recorded.any(
+      (r) => (r.operation == 'put' || r.operation == 'forever') && r.key == key,
+    );
     if (!wasPut) {
       throw AssertionError(
         'Expected cache key "$key" to have been put but it was never stored.',
@@ -108,7 +117,7 @@ class FakeCacheManager extends CacheManager {
 // Internal in-memory store
 // ---------------------------------------------------------------------------
 
-class _InMemoryCacheStore implements CacheStore {
+class _InMemoryCacheStore implements CacheStore, StoresForever {
   final Map<String, dynamic> _data = {};
 
   @override
@@ -120,6 +129,11 @@ class _InMemoryCacheStore implements CacheStore {
 
   @override
   Future<void> put(String key, dynamic value, {Duration? ttl}) async {
+    _data[key] = value;
+  }
+
+  @override
+  Future<void> forever(String key, dynamic value) async {
     _data[key] = value;
   }
 

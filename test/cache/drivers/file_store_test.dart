@@ -68,6 +68,40 @@ void main() {
       expect(store.get('short'), null);
     });
 
+    test('it keeps a forever value whatever the default ttl is', () async {
+      // An elapsed default expires a plain put at once, so a store that still
+      // applied it to `forever` would lose the value here.
+      Config.set('cache.ttl', -1);
+
+      await store.forever('kept', true);
+      await store.put('lost', true);
+
+      expect(store.get('kept'), isTrue);
+      expect(store.has('kept'), isTrue);
+      expect(store.get('lost'), isNull);
+    });
+
+    test('it drops the expiry of a key stored again with forever', () async {
+      await store.put('k', 'old', ttl: const Duration(milliseconds: -1));
+      await store.forever('k', 'new');
+      expect(store.get('k'), 'new');
+
+      await store.put('k', 'short', ttl: const Duration(milliseconds: -1));
+      expect(store.get('k'), isNull);
+    });
+
+    test('it removes a forever value with forget() and flush()', () async {
+      await store.forever('a', 1);
+      await store.forever('b', 2);
+
+      await store.forget('a');
+      expect(store.has('a'), isFalse);
+      expect(store.has('b'), isTrue);
+
+      await store.flush();
+      expect(store.has('b'), isFalse);
+    });
+
     test('it verifies existence with has()', () async {
       await store.put('exists', 'yep');
       expect(store.has('exists'), isTrue);

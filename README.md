@@ -231,6 +231,7 @@ final bool canEdit = Gate.allows('update-post', post);
 | Member | Does |
 |:---|:---|
 | `Auth.login(data, user)`, `logout()`, `restore()`, `refreshToken()` | Start, end, restore and refresh a session |
+| `Auth.refreshUser<T>()` | Read the user again from the backend; null when nothing was applied |
 | `Auth.check()`, `Auth.guest`, `Auth.user<T>()`, `Auth.id()` | Read the session; `guest` is a getter |
 | `Auth.manager.setUserFactory(factory)` | Rebuild the user from the stored session |
 | `Gate.define`, `before`, `allows`, `denies`, `Policy` | Abilities, a super-admin bypass, checks, model policies |
@@ -322,6 +323,7 @@ final List<dynamic> plans = await Cache.remember<List<dynamic>>(
 | Member | Does |
 |:---|:---|
 | `Cache.put(key, value, {ttl})`, `get(key, {defaultValue})` | Write and read |
+| `Cache.forever(key, value)` | Write with no expiry: it stays until `forget` or `flush` |
 | `Cache.has`, `forget`, `flush` | Check, remove one key, clear |
 | `Cache.remember<T>(key, ttl, callback)` | Read, or compute and store |
 

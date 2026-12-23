@@ -74,7 +74,10 @@ abstract class NetworkDriver {
     Map<String, String>? headers,
   });
 
-  /// Perform a DELETE request.
+  /// Perform a DELETE request with neither a body nor query parameters.
+  ///
+  /// `Http.delete` sends one that has either through `SendsRequests`: a
+  /// parameter added here breaks every class that implements this contract.
   Future<MagicResponse> delete(String url, {Map<String, String>? headers});
 
   /// Upload files via multipart form data.

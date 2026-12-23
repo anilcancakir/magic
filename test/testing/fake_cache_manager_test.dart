@@ -202,6 +202,24 @@ void main() {
       expect(Cache.get('greeting'), equals('hello'));
     });
 
+    test('facade forever() is stored, recorded and counts as a put', () async {
+      final fake = Cache.fake();
+
+      await Cache.forever('tip_closed', true);
+
+      expect(Cache.get('tip_closed'), isTrue);
+      expect(fake.recorded.first, (
+        operation: 'forever',
+        key: 'tip_closed',
+        value: true,
+      ));
+      fake.assertHas('tip_closed');
+      fake.assertPut('tip_closed');
+
+      await Cache.forget('tip_closed');
+      fake.assertMissing('tip_closed');
+    });
+
     test('facade has() routes through fake', () async {
       Cache.fake();
 

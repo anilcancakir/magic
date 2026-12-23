@@ -33,6 +33,22 @@ class _RefreshingGuard extends BaseGuard {
       );
 }
 
+/// A [_RefreshingGuard] whose token refresh waits for [open] before it asks.
+class _HeldRefreshGuard extends _RefreshingGuard {
+  _HeldRefreshGuard(this.held, this.open);
+
+  final Completer<void> held;
+  final Completer<void> open;
+
+  @override
+  Future<bool> refreshToken() async {
+    if (!held.isCompleted) held.complete();
+    await open.future;
+
+    return super.refreshToken();
+  }
+}
+
 /// Holds the [hold]-th request to [path] (counting from zero) before the
 /// interceptors added after it see it, as Dio's queued chain can.
 class _GateInterceptor extends MagicNetworkInterceptor {
@@ -95,6 +111,9 @@ class _Panel {
   /// Every request body the server received, in arrival order.
   final List<String> bodies = [];
 
+  /// Every request query the server received, in arrival order.
+  final List<String> queries = [];
+
   static Future<_Panel> start() async =>
       _Panel._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
 
@@ -103,6 +122,7 @@ class _Panel {
   Future<void> _answer(HttpRequest request) async {
     final authorization = request.headers.value('authorization');
     presented.add(authorization);
+    queries.add(request.uri.query);
     bodies.add(await utf8.decoder.bind(request).join());
 
     if (holdWhen?.call(authorization) ?? false) {
@@ -218,7 +238,7 @@ void main() {
     expect(guard.cachedToken, 'new-token');
   });
 
-  test('a PATCH is sent again after a refresh, with its body', () async {
+  Future<void> signInRefreshable() async {
     Config.set('auth', <String, dynamic>{
       'defaults': <String, dynamic>{'guard': 'api'},
       'guards': <String, dynamic>{
@@ -238,6 +258,10 @@ void main() {
       (_, 'Bearer rotated-token') => (200, '{}'),
       _ => null,
     };
+  }
+
+  test('a PATCH is sent again after a refresh, with its body', () async {
+    await signInRefreshable();
 
     final response = await Http.patch('/profile', data: {'bio': 'hello'});
 
@@ -248,6 +272,90 @@ void main() {
     ]);
     expect(response.statusCode, 200);
     expect(panel.bodies.last, contains('hello'));
+  });
+
+  test(
+    'a DELETE is sent again after a refresh, with its body and query',
+    () async {
+      await signInRefreshable();
+
+      final response = await Http.delete(
+        '/user',
+        data: {'password': 'secret'},
+        query: {'force': 1},
+      );
+
+      expect(panel.presented.last, 'Bearer rotated-token');
+      expect(response.statusCode, 200);
+      expect(panel.bodies.last, contains('secret'));
+      expect(panel.queries.last, 'force=1');
+    },
+  );
+
+  test('refreshUser survives an expired token, notifying once', () async {
+    await signInRefreshable();
+    panel.answerWith = (path, authorization) => switch ((path, authorization)) {
+      ('/refresh', _) => (200, '{"token": "rotated-token"}'),
+      ('/user', 'Bearer rotated-token') => (200, '{"id": 1, "plan": "pro"}'),
+      _ => null,
+    };
+    var notifications = 0;
+    guard.stateNotifier.addListener(() => notifications++);
+
+    final user = await Auth.refreshUser<_User>();
+
+    expect(user?.getAttribute('plan'), 'pro');
+    expect(guard.cachedToken, 'rotated-token');
+    expect(notifications, 1);
+  });
+
+  test('a refresh another request started does not end refreshUser', () async {
+    // Both requests carry the expired token. The first refusal starts the
+    // refresh, and the second must wait for it instead of signing out.
+    await signInRefreshable();
+    final refreshHeld = Completer<void>();
+    final openRefresh = Completer<void>();
+    guard = _HeldRefreshGuard(refreshHeld, openRefresh);
+    Auth.manager
+      ..extend('refreshing', (_) => guard)
+      ..forgetGuards();
+    await guard.login(<String, dynamic>{
+      'token': 'old-token',
+      'refresh_token': 'old-refresh',
+    }, _User()..setRawAttributes({'id': 1}, sync: true));
+    panel.answerWith = (path, authorization) => switch ((path, authorization)) {
+      ('/refresh', _) => (200, '{"token": "rotated-token"}'),
+      ('/user', 'Bearer rotated-token') => (200, '{"id": 1, "plan": "pro"}'),
+      (_, 'Bearer rotated-token') => (200, '{}'),
+      _ => null,
+    };
+
+    final plans = Http.get('/plans');
+    await refreshHeld.future;
+    final refreshing = Auth.refreshUser<_User>();
+    final second = Auth.refreshUser<_User>();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    openRefresh.complete();
+
+    expect((await plans).statusCode, 200);
+    await refreshing;
+    expect((await second)?.getAttribute('plan'), 'pro');
+    expect(guard.check(), isTrue);
+    expect(guard.cachedToken, 'rotated-token');
+  });
+
+  test('refreshUser refused for good signs out, notifying once', () async {
+    // The interceptor signs out first, and the guard's own reading of the
+    // same 401 must not do it a second time.
+    await signInRefreshable();
+    panel.answerWith = null;
+    var notifications = 0;
+    guard.stateNotifier.addListener(() => notifications++);
+
+    expect(await Auth.refreshUser<_User>(), isNull);
+
+    expect(guard.check(), isFalse);
+    expect(notifications, 1);
   });
 
   test('an upload retried after a refresh sends its body again', () async {

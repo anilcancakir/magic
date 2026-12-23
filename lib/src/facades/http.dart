@@ -117,11 +117,27 @@ class Http {
   }
 
   /// Perform a DELETE request.
+  ///
+  /// Throws an [UnsupportedError] when [data] or a non-empty [query] is given
+  /// and the bound driver does not implement `SendsRequests`:
+  /// [NetworkDriver.delete] takes neither. A DELETE without them needs no more
+  /// than [NetworkDriver].
   static Future<MagicResponse> delete(
     String url, {
+    dynamic data,
+    Map<String, dynamic>? query,
     Map<String, String>? headers,
   }) {
-    return _driver.delete(url, headers: headers);
+    if (data == null && (query == null || query.isEmpty)) {
+      return _driver.delete(url, headers: headers);
+    }
+
+    return const PendingRequest().delete(
+      url,
+      data: data,
+      query: query,
+      headers: headers,
+    );
   }
 
   /// Upload files via multipart form data.

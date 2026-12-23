@@ -20,9 +20,23 @@ class Cache {
   /// **Parameters:**
   /// - [key]: The key to store the value under.
   /// - [value]: The value to store (must be supported by GetStorage).
-  /// - [ttl]: Optional duration after which the item expires.
+  /// - [ttl]: Optional duration after which the item expires. Without it the
+  ///   configured `cache.ttl` applies; use [forever] for no expiry.
   static Future<void> put(String key, dynamic value, {Duration? ttl}) {
     return _service.put(key, value, ttl: ttl);
+  }
+
+  /// Store an item that never expires: it stays until [forget], [flush] or a
+  /// later [put] of the same key.
+  ///
+  /// ```dart
+  /// await Cache.forever('tips.welcome_closed', true);
+  /// ```
+  ///
+  /// Throws an [UnsupportedError] when the configured driver does not
+  /// implement `StoresForever`. `FileStore` does.
+  static Future<void> forever(String key, dynamic value) {
+    return _service.forever(key, value);
   }
 
   /// Retrieve an item from the cache.

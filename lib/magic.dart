@@ -84,6 +84,7 @@ export 'src/http/middleware/authorize_middleware.dart';
 
 // Cache
 export 'src/cache/cache_store.dart';
+export 'src/cache/stores_forever.dart';
 export 'src/cache/cache_manager.dart';
 export 'src/cache/cache_service_provider.dart';
 export 'src/cache/drivers/file_store.dart';
@@ -155,6 +156,7 @@ export 'src/data/repository_query.dart';
 export 'src/auth/authenticatable.dart';
 export 'src/auth/auth_result.dart';
 export 'src/auth/contracts/guard.dart';
+export 'src/auth/contracts/refreshes_user.dart';
 export 'src/auth/auth_manager.dart';
 export 'src/auth/guards/base_guard.dart';
 export 'src/auth/guards/bearer_token_guard.dart';

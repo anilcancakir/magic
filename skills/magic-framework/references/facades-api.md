@@ -39,6 +39,7 @@ Proxies calls to the default guard via the `AuthManager` singleton.
 | `Auth.hasToken()` | `Future<bool>` | Check if a stored token exists. |
 | `Auth.getToken()` | `Future<String?>` | Read the stored token. |
 | `Auth.refreshToken()` | `Future<bool>` | Manually refresh the token; returns success flag. |
+| `Auth.refreshUser<T extends Model>()` | `Future<T?>` | Read the user again from the backend after a server-side change; null when nothing was applied. Notifies once, dispatches `AuthRestored`. A 401 or 403 signs out. |
 | `Auth.registerModel<T>(Authenticatable Function(Map<String, dynamic>) factory)` | `void` | Alias for `manager.setUserFactory()`. |
 | `Auth.guard([String? name])` | `Guard` | Access a named guard; defaults to default guard. |
 | `Auth.manager` | `AuthManager` | Underlying manager for advanced configuration. |
@@ -80,7 +81,8 @@ Resolves `Magic.make<CacheManager>('cache')`.
 
 | Signature | Return Type | Notes |
 |-----------|-------------|-------|
-| `Cache.put(String key, dynamic value, {Duration? ttl})` | `Future<void>` | Store item with optional expiration. |
+| `Cache.put(String key, dynamic value, {Duration? ttl})` | `Future<void>` | Store item; without `ttl` it expires after the configured `cache.ttl` (3600 seconds). |
+| `Cache.forever(String key, dynamic value)` | `Future<void>` | Store item with no expiry, until `forget` or `flush`. A custom driver needs the `StoresForever` contract, else `UnsupportedError`. |
 | `Cache.get(String key, {dynamic defaultValue})` | `dynamic` | Retrieve item; returns `defaultValue` if missing or expired. |
 | `Cache.has(String key)` | `bool` | Synchronous existence check. |
 | `Cache.forget(String key)` | `Future<void>` | Remove a single cache item. |
@@ -229,7 +231,7 @@ Resolves `Magic.make<NetworkDriver>('network')`.
 | `Http.post(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | POST with body. |
 | `Http.put(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PUT with body. |
 | `Http.patch(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PATCH with body. |
-| `Http.delete(String url, {Map<String, String>? headers})` | `Future<MagicResponse>` | DELETE. |
+| `Http.delete(String url, {dynamic data, Map<String, dynamic>? query, Map<String, String>? headers})` | `Future<MagicResponse>` | DELETE, with an optional body and query params. |
 | `Http.timeout(Duration duration)` | `PendingRequest` | Limit for one request; call a verb on it. |
 | `Http.retry(int times, {Duration? delay})` | `PendingRequest` | Total attempts of a `get`; any other verb after it throws a `StateError`. |
 | `Http.upload(String url, {required Map<String, dynamic> data, required Map<String, dynamic> files, Map<String, String>? headers})` | `Future<MagicResponse>` | Multipart file upload. |
