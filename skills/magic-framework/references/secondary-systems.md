@@ -699,23 +699,23 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 | `weekOfYear` | `int` | Week number in year. |
 | `daysInMonth` | `int` | Days in current month. |
 | `quarter` | `int` | Quarter (1-4). |
-| `toDateTime` | `DateTime` | Underlying DateTime. |
+| `toDateTime` | `DateTime` | Underlying DateTime, a `TZDateTime` in a named zone. |
 
 #### Manipulation (All return new Carbon instance)
 
 | Method | Parameters | Return Type | Description |
 |:-------|:-----------|:------------|:------------|
-| `add(duration)` | `Duration duration` | `Carbon` | Add a duration. |
-| `subtract(duration)` | `Duration duration` | `Carbon` | Subtract a duration. |
-| `addDays(count)` | `int count` | `Carbon` | Add N days. |
-| `addWeeks(count)` | `int count` | `Carbon` | Add N weeks. |
+| `add(duration)` | `Duration duration` | `Carbon` | Add an exact amount of time (`Duration(days: 1)` is 24 hours). |
+| `subtract(duration)` | `Duration duration` | `Carbon` | Subtract an exact amount of time. |
+| `addDays(count)` | `int count` | `Carbon` | Same time of day N dates later, also across a clock change. Build a list of days with this, never with `add(Duration(days: n))`. |
+| `addWeeks(count)` | `int count` | `Carbon` | Same time of day N weeks later. |
 | `addMonths(count)` | `int count` | `Carbon` | Add N months. |
 | `addYears(count)` | `int count` | `Carbon` | Add N years. |
 | `addHours(count)` | `int count` | `Carbon` | Add N hours. |
 | `addMinutes(count)` | `int count` | `Carbon` | Add N minutes. |
 | `addSeconds(count)` | `int count` | `Carbon` | Add N seconds. |
-| `subDays(count)` | `int count` | `Carbon` | Subtract N days. |
-| `subWeeks(count)` | `int count` | `Carbon` | Subtract N weeks. |
+| `subDays(count)` | `int count` | `Carbon` | Same time of day N dates earlier. |
+| `subWeeks(count)` | `int count` | `Carbon` | Same time of day N weeks earlier. |
 | `subMonths(count)` | `int count` | `Carbon` | Subtract N months. |
 | `subYears(count)` | `int count` | `Carbon` | Subtract N years. |
 | `subHours(count)` | `int count` | `Carbon` | Subtract N hours. |
@@ -734,7 +734,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 | `endOfMonth()` | `Carbon` | Last day of month at 23:59:59. |
 | `startOfYear()` | `Carbon` | January 1 at 00:00:00. |
 | `endOfYear()` | `Carbon` | December 31 at 23:59:59. |
-| `setTimezone(timezone)` | `Carbon` | Convert to different timezone. |
+| `setTimezone(timezone)` | `Carbon` | The same instant in another zone; every later step stays in it. |
 
 #### Formatting
 
@@ -754,7 +754,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 |:-------|:-----------|:------------|:------------|
 | `isAfter(other)` | `Carbon other` | `bool` | Check if after another date. |
 | `isBefore(other)` | `Carbon other` | `bool` | Check if before another date. |
-| `isSame(other, [unit])` | `Carbon other`, `Unit unit` | `bool` | Check if same day/month/year. |
+| `isSame(other, [unit])` | `Carbon other`, `Unit unit` | `bool` | Check if same day/month/year, in the zone of `this`. |
 | `isBetween(start, end, [unit])` | `Carbon start`, `Carbon end`, `Unit unit` | `bool` | Check if between two dates. |
 | `isToday()` | - | `bool` | Check if this is today. |
 | `isYesterday()` | - | `bool` | Check if this is yesterday. |
@@ -769,7 +769,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 
 | Method | Parameters | Return Type | Description |
 |:-------|:-----------|:------------|:------------|
-| `diffInDays(other)` | `Carbon other` | `int` | Days between dates. |
+| `diffInDays(other)` | `Carbon other` | `int` | Whole calendar days by date and time of day, in the zone of `this`; 23 or 25 hours from midnight to midnight is 1. |
 | `diffInHours(other)` | `Carbon other` | `int` | Hours between dates. |
 | `diffInMinutes(other)` | `Carbon other` | `int` | Minutes between dates. |
 | `diffInSeconds(other)` | `Carbon other` | `int` | Seconds between dates. |
