@@ -34,6 +34,7 @@ class _Harness {
     bool listens = true,
     AutovalidateMode? autovalidateMode,
     ValueListenable<bool>? showEmail,
+    List<Rule>? emailRules,
   }) async {
     tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
       SystemChannels.accessibility,
@@ -78,8 +79,9 @@ class _Harness {
         children: [
           ValueListenableBuilder<bool>(
             valueListenable: emailShown,
-            builder: (_, bool shown, _) =>
-                shown ? field('email', [Required()]) : const SizedBox.shrink(),
+            builder: (_, bool shown, _) => shown
+                ? field('email', emailRules ?? [Required()])
+                : const SizedBox.shrink(),
           ),
           field('password', [Min(6)]),
         ],
@@ -272,6 +274,101 @@ void main() {
 
       expect(harness.takeSpoken(), [taken]);
       expect(find.text(taken), findsOneWidget);
+    });
+  });
+
+  group('MagicForm tells the same text on two fields apart', () {
+    testWidgets('when the second shows it later', (tester) async {
+      final harness = _Harness(tester);
+      await harness.pump();
+      await harness.refuse({
+        'email': ['validation.min.string'],
+      });
+      expect(harness.takeSpoken(), ['validation.min.string']);
+
+      await harness.type(harness.password, ['sec', 'secr']);
+      expect(harness.takeSpoken(), ['validation.min.string']);
+    });
+
+    testWidgets('when the first has left the page', (tester) async {
+      final harness = _Harness(tester);
+      final showEmail = ValueNotifier<bool>(true);
+      addTearDown(showEmail.dispose);
+      await harness.pump(showEmail: showEmail);
+      await harness.refuse({
+        'email': ['validation.min.string'],
+      });
+      harness.takeSpoken();
+
+      showEmail.value = false;
+      await harness.settle();
+      await harness.type(harness.password, ['sec']);
+      expect(harness.takeSpoken(), ['validation.min.string']);
+
+      showEmail.value = true;
+      await harness.settle();
+      expect(harness.takeSpoken(), isEmpty);
+    });
+  });
+
+  group('MagicForm corrects the last refused field', () {
+    for (final bool listens in [true, false]) {
+      for (final AutovalidateMode? mode in [null, AutovalidateMode.onUnfocus]) {
+        testWidgets('live until it is clean, mode ${mode?.name}, '
+            '${listens ? 'rebuilt by the controller' : 'rebuilt by typing'}', (
+          tester,
+        ) async {
+          final harness = _Harness(tester);
+          harness.controller.setErrorsFromMap({
+            'email': [taken],
+          });
+          await harness.pump(
+            listens: listens,
+            autovalidateMode: mode,
+            emailRules: [Required(), Email()],
+          );
+          await harness.settle();
+          expect(harness.takeSpoken(), [taken]);
+
+          await harness.type(harness.email, ['b', 'bo', 'bob@']);
+          expect(find.text('validation.email'), findsOneWidget);
+          expect(harness.takeSpoken(), ['validation.email']);
+
+          await harness.type(harness.email, ['']);
+          expect(find.text('validation.required'), findsOneWidget);
+          expect(harness.takeSpoken(), ['validation.required']);
+
+          await harness.type(harness.email, ['bob@example.org']);
+          expect(find.textContaining('validation.'), findsNothing);
+          expect(harness.takeSpoken(), isEmpty);
+
+          // Clean once, it waits for a submit like every other field.
+          await harness.type(harness.email, ['bob@']);
+          expect(find.textContaining('validation.'), findsNothing);
+        });
+      }
+    }
+
+    testWidgets('and leaves the announcing to a form that validates live', (
+      tester,
+    ) async {
+      final harness = _Harness(tester);
+      await harness.pump(
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        emailRules: [Required(), Email()],
+      );
+      await harness.refuse({
+        'email': [taken],
+      });
+      harness.takeSpoken();
+
+      await harness.type(harness.email, ['b']);
+      expect(find.text('validation.email'), findsOneWidget);
+      expect(harness.takeSpoken().toSet(), {'validation.email'});
+
+      await harness.type(harness.email, ['bob@example.org']);
+      expect(find.text('validation.email'), findsNothing);
+      expect(harness.takeSpoken(), isEmpty);
     });
   });
 

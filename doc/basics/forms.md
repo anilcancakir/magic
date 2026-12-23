@@ -365,7 +365,8 @@ When the controller bound to a `MagicFormData` instance implements `ValidatesReq
 - `handleApiError(response)` calls `setErrorsFromResponse(response)`, which parses the Laravel `{"errors": {"field": ["msg"]}}` format and populates `validationErrors`.
 - `MagicForm` detects `hasRelevantErrors` on the form data and validates every field while one stands, so server-side errors display inline next to each field.
 - `MagicFormData` attaches listeners to each field controller so `clearFieldError(field)` fires as soon as the user types, removing stale errors one field at a time.
-- A screen reader hears the errors once, when they arrive: all of one refusal in a single announcement, in field order. An error is spoken again when its text changes, and when a new refusal brings it back, not while the user types in another field. Android takes no announcements, so there the error text is heard only when the field makes it a live region, as `TextFormField` does.
+- When the last server error goes, a field that still shows an error (a refused address the user is retyping, `validation.email` after the first letter) keeps validating on every change until it is clean. The other fields wait for the next submit, or follow the form's own `autovalidateMode`.
+- A screen reader hears the errors once, when they arrive: all of one refusal in a single announcement, in field order. An error is spoken again when the text on its field changes, and when a new refusal brings it back, not while the user types in another field. Android takes no announcements, so there the error text is heard only when the field makes it a live region, as `TextFormField` does.
 
 **Available mixin members:**
 

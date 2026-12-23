@@ -16,9 +16,11 @@ import 'magic_form_data.dart';
 /// `MagicForm` wraps Flutter's [Form] widget and shows the controller's
 /// server-side validation errors on their fields.
 ///
-/// While such an error stands, every field validates live. A screen reader
-/// hears an error once, when it arrives (all that arrive together in one
-/// announcement), and again when its text changes or a new submit is refused.
+/// While such an error stands, every field validates live, and a field that
+/// still shows an error when the last one goes does so until it is clean. A
+/// screen reader hears an error once, when it arrives (all that arrive together
+/// in one announcement), and again when its text changes or a new submit is
+/// refused.
 ///
 /// ## Usage with MagicFormData (Recommended)
 ///
@@ -163,8 +165,20 @@ class _MagicFormState extends State<MagicForm> {
   /// refusal even with the same texts. Editing a field only removes its key.
   Map<String, String>? _refusal;
 
-  /// The error texts a screen reader already heard for [_refusal].
-  final Set<String> _announced = <String>{};
+  /// What a screen reader last heard of each field since [_refusal] arrived,
+  /// null for a field without an error.
+  final Map<FormFieldState<dynamic>, String?> _heard =
+      <FormFieldState<dynamic>, String?>{};
+
+  /// Server errors that were heard from a field that has left the page. It
+  /// comes back as another [FormFieldState], known only by its text.
+  final List<String> _heardFromLeft = <String>[];
+
+  /// The fields that still showed an error when the last server error went.
+  ///
+  /// The person is correcting one of them, so each validates on every change
+  /// until it is clean, also where the form's own mode waits for a submit.
+  final Set<FormFieldState<dynamic>> _uncorrected = <FormFieldState<dynamic>>{};
 
   /// The fields that validated since [_refusal] arrived.
   final Set<FormFieldState<dynamic>> _validated = <FormFieldState<dynamic>>{};
@@ -177,6 +191,14 @@ class _MagicFormState extends State<MagicForm> {
 
   Iterable<FormFieldState<dynamic>> get _fields =>
       _formKey.currentState?.fields ?? const <FormFieldState<dynamic>>[];
+
+  /// Whether Flutter's form validates, and announces, on a change by itself.
+  bool get _validatesLive => switch (widget.autovalidateMode) {
+    null || AutovalidateMode.disabled || AutovalidateMode.onUnfocus => false,
+    AutovalidateMode.always ||
+    AutovalidateMode.onUserInteraction ||
+    AutovalidateMode.onUserInteractionIfError => true,
+  };
 
   @override
   void didChangeDependencies() {
@@ -228,21 +250,23 @@ class _MagicFormState extends State<MagicForm> {
     // 1. The last error is gone: take it off its field, and leave the fields
     //    that show nothing to the form's own mode.
     if (errors == null) {
-      if (_refusal == null) return;
-      _refusal = null;
-      _announced.clear();
-      _validated.clear();
-      for (final FormFieldState<dynamic> field in _fields) {
-        if (field.hasError) field.validate();
+      if (_refusal != null) {
+        _refusal = null;
+        _validated.clear();
+        _uncorrected.addAll(
+          _fields.where((FormFieldState<dynamic> field) => field.hasError),
+        );
       }
+      _validateUncorrected();
 
       return;
     }
 
     // 2. A new refusal is news, also when it says the same.
+    _uncorrected.clear();
     if (!identical(errors, _refusal)) {
       _refusal = errors;
-      _announced.clear();
+      _forgetHeard();
     }
 
     // 3. Show what stands now, and say what is new in it.
@@ -252,8 +276,27 @@ class _MagicFormState extends State<MagicForm> {
     _validated
       ..clear()
       ..addAll(_fields);
-    _announceNewErrors(errors);
+    _announceNewErrors(_fields, errors);
     _watchForLateFields();
+  }
+
+  /// Validates the [_uncorrected] fields and lets go of those that are clean.
+  void _validateUncorrected() {
+    if (_uncorrected.isEmpty) return;
+
+    _uncorrected.retainAll(_fields.toSet());
+    for (final FormFieldState<dynamic> field in _uncorrected) {
+      field.validate();
+    }
+    if (_validatesLive) {
+      _uncorrected.clear();
+    } else {
+      _announceNewErrors(_uncorrected, const <String, String>{});
+      _uncorrected.removeWhere(
+        (FormFieldState<dynamic> field) => !field.hasError,
+      );
+    }
+    if (_uncorrected.isEmpty) _forgetHeard();
   }
 
   /// Asks for one look at the end of the next frame, whenever that comes.
@@ -276,25 +319,43 @@ class _MagicFormState extends State<MagicForm> {
       if (!_validated.add(field)) continue;
       if (field.widget.enabled && !field.isValid) field.validate();
     }
-    _announceNewErrors(errors);
+    _announceNewErrors(_fields, errors);
     _watchForLateFields();
   }
 
-  /// Announces the error texts on show that were not announced yet.
-  void _announceNewErrors(Map<String, String> errors) {
-    final Set<String> shown = <String>{
-      for (final FormFieldState<dynamic> field in _fields)
-        if (field.errorText case final String text when text.isNotEmpty) text,
-    };
-    final Set<String> fresh = shown.difference(_announced);
+  void _forgetHeard() {
+    _heard.clear();
+    _heardFromLeft.clear();
+  }
 
-    // A server error stays heard while its field is scrolled away; a client
-    // error that went and came back is new.
-    _announced
-      ..retainWhere((String text) {
-        return shown.contains(text) || errors.containsValue(text);
-      })
-      ..addAll(fresh);
+  /// Announces the error texts on [fields] that were not heard from them yet,
+  /// where [errors] are the server errors that stand.
+  void _announceNewErrors(
+    Iterable<FormFieldState<dynamic>> fields,
+    Map<String, String> errors,
+  ) {
+    // 1. A server error stays heard while its field is scrolled away; a client
+    //    error that went and came back is new.
+    final Set<FormFieldState<dynamic>> present = _fields.toSet();
+    _heard.removeWhere((FormFieldState<dynamic> field, String? text) {
+      if (present.contains(field)) return false;
+      if (text != null) _heardFromLeft.add(text);
+
+      return true;
+    });
+    _heardFromLeft.removeWhere((String text) => !errors.containsValue(text));
+
+    // 2. A text is new per field: two fields can say the same.
+    final Set<String> fresh = <String>{};
+    for (final FormFieldState<dynamic> field in fields) {
+      final bool isNew = !_heard.containsKey(field);
+      final String? before = _heard[field];
+      final String? text = field.hasError ? field.errorText : null;
+      _heard[field] = text;
+      if (text == null || text.isEmpty || text == before) continue;
+      if (isNew && _heardFromLeft.remove(text)) continue;
+      fresh.add(text);
+    }
 
     // Where a platform takes no announcements (Android), the error text has to
     // be a live region, which is up to the field.
@@ -335,7 +396,7 @@ class _MagicFormState extends State<MagicForm> {
   /// Flutter's form rebuilds itself on a change, but this widget validates.
   void _handleChanged() {
     widget.onChanged?.call();
-    if (_refusal != null) setState(() {});
+    if (_refusal != null || _uncorrected.isNotEmpty) setState(() {});
   }
 
   @override

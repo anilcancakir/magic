@@ -350,7 +350,7 @@ Magic handles Laravel-style 422 error responses end-to-end:
 1. **API call** returns 422 with `{"errors": {"email": ["Already taken."]}}`.
 2. **Controller** calls `handleApiError(response)` (or `setErrorsFromResponse(response)` directly).
 3. **`validationErrors`** is populated and `refreshUI()` repaints the view.
-4. **`MagicForm`** detects `form.hasRelevantErrors`, validates its fields and announces the errors once.
+4. **`MagicForm`** detects `form.hasRelevantErrors`, validates its fields and announces the errors once. A field that still shows an error when the last server error goes keeps validating live until it is clean.
 5. **`rules()` / `FormValidator.rules()`** checks `controller.hasError(field)` first; if found, returns the server message directly.
 6. Error appears automatically under the form field with no extra widget code.
 
