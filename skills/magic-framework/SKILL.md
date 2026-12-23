@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.15
+version: 0.4.16
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.11.1 | Skill v0.4.15 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.11.1 | Skill v0.4.16 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -323,6 +323,8 @@ SessionScope.attach();
 ```dart
 Number.currency(1234.5, code: 'TRY', locale: 'tr');   // '₺1.234,50'
 Str.upper('istanbul', locale: 'tr');                   // 'İSTANBUL', dotted-i aware
+Str.ucfirst('istanbul', locale: 'tr');                 // 'İstanbul', rest untouched
+Arr.join(['a', 'b', 'c'], ', ', ' and ');              // 'a, b and c'
 Cast.intOr(Arr.get(payload, 'meta.priority'), 0);      // Arr does no type check; compose with Cast
 ```
 
