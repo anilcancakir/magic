@@ -268,6 +268,38 @@ void main() {
       expect(find.text('home'), findsOneWidget);
     });
 
+    testWidgets('and records no page a link opened nothing on', (tester) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester, initial: '/gone');
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/plain');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(find.text('missing /gone'), findsOneWidget);
+      expect(MagicRouter.instance.historyDepth, 0);
+    });
+
+    testWidgets('nor does backTo() record one', (tester) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester);
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/plain');
+
+      MagicRoute.backTo('/gone');
+      await tester.pumpAndSettle();
+      expect(find.text('missing /gone'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+    });
+
     testWidgets('not to a sheet that refused a link and was closed since', (
       tester,
     ) async {
