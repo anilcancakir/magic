@@ -1,5 +1,3 @@
-import 'package:jiffy/jiffy.dart';
-
 import '../../../support/carbon.dart';
 import '../model.dart';
 import 'casts_attributes.dart';
@@ -77,8 +75,9 @@ class UtcDateTimeCast implements CastsAttributes<Carbon> {
     try {
       return Carbon.parse(raw).millisecondsSinceEpoch ==
           moment.millisecondsSinceEpoch;
-    } on JiffyException {
-      // A text nobody can read names no time, and the new one replaces it.
+    } on Exception {
+      // `Carbon.parse` throws a `JiffyException` or a `FormatException` for a
+      // text it cannot read. That names no time, so the new one replaces it.
       return false;
     }
   }
