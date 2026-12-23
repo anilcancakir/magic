@@ -4,16 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Added
+## [1.14.0] - 2026-12-23
 
-- **`MagicRoute.topLocation` names the page on top of the stack, a pushed page included.** Work that ends in a navigation has to know whether the person is still on the page it started from, and `MagicRouter.instance.currentLocation` cannot say: it names the page built last, which over a layout can be the page beneath a pushed one, and it changes only when a page builds. `topLocation`, on `MagicRouter` too, changes as soon as a navigation is applied and holds the path and the query. It is null before the first page is open. A dialog or a sheet that is not a route is no location. (`lib/src/routing/magic_router.dart`, `lib/src/facades/route.dart`) (#402)
+### BREAKING
 
-### Changed
-
-- **BREAKING: a `Carbon` in a named zone hands out its zone, not a bare clock reading.** This concerns a date from `Carbon.now(zone)` or `setTimezone(zone)`. Write `format('yyyy-MM-ddTHH:mm:ss')` where the bare reading is wanted, and `toDateTime.toUtc()` for an API. (`lib/src/support/carbon.dart`) (#398)
+- **A `Carbon` in a named zone hands out its zone, not a bare clock reading.** This concerns a date from `Carbon.now(zone)` or `setTimezone(zone)`. Write `format('yyyy-MM-ddTHH:mm:ss')` where the bare reading is wanted, and `toDateTime.toUtc()` for an API. (`lib/src/support/carbon.dart`) (#398)
   - `toIso8601String()` ends in the offset (`2026-10-31T21:30:00.000+09:00`). A server rule for a format without an offset refuses it, and an unencoded `+` in a hand-built query is read as a space. `Carbon.parse` of the new string gives a UTC date until `setTimezone`. Bound into a local database, the value is stored with the offset beside older rows without one.
   - `toDateTime` answers a `TZDateTime`. Its `toLocal()` converts to the zone `DateManager` set, which is not always the device's.
   - `==` needs the same instant and the same zone; the same reading in two zones was equal before.
+
+### Added
+
+- **`MagicRoute.topLocation` names the page on top of the stack, a pushed page included.** Work that ends in a navigation has to know whether the person is still on the page it started from, and `MagicRouter.instance.currentLocation` cannot say: it names the page built last, which over a layout can be the page beneath a pushed one, and it changes only when a page builds. `topLocation`, on `MagicRouter` too, changes as soon as a navigation is applied and holds the path and the query. It is null before the first page is open. A dialog or a sheet that is not a route is no location. (`lib/src/routing/magic_router.dart`, `lib/src/facades/route.dart`) (#402)
 
 ### Fixed
 
