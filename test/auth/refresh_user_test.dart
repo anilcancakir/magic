@@ -123,7 +123,54 @@ class _ManualDriver extends FakeNetworkDriver {
   );
 }
 
+enum _Role { member, owner }
+
+class _RoleUser extends _User {
+  @override
+  Map<String, dynamic> get casts => const {
+    'role': EnumCast(_Role.values),
+    'roles': ListCast(EnumCast(_Role.values)),
+  };
+}
+
 void main() {
+  group('BaseGuard.cacheUser', () {
+    setUp(() {
+      MagicApp.reset();
+      Magic.flush();
+      Vault.fake();
+    });
+
+    tearDown(() {
+      Vault.unfake();
+      Log.unfake();
+    });
+
+    test('keeps a user whose model casts to an enum', () async {
+      final log = Log.fake();
+      final guard = BearerTokenGuard(
+        userFactory: (data) => _RoleUser()..setRawAttributes(data, sync: true),
+      );
+      final user = _RoleUser()
+        ..setRawAttributes({
+          'id': 1,
+          'role': 'owner',
+          'roles': ['member', 'unheard-of'],
+        });
+
+      await guard.cacheUser(user);
+
+      log.assertNothingLogged();
+      expect(jsonDecode((await Vault.get('auth_user'))!), {
+        'id': 1,
+        'role': 'owner',
+        'roles': ['member', 'unheard-of'],
+      });
+      final cached = await guard.loadCachedUser();
+      expect(cached?.getAttribute('role'), _Role.owner);
+    });
+  });
+
   late BearerTokenGuard guard;
   late int notifications;
 

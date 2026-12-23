@@ -457,7 +457,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   /// Cache user data to Vault.
   Future<void> cacheUser(Authenticatable user) async {
     try {
-      final data = user.toMap();
+      final data = Model.encodable(user, user.toMap());
       await Vault.put(userCacheKey, jsonEncode(data));
     } catch (e) {
       Log.warning('Auth: Failed to cache user: $e');

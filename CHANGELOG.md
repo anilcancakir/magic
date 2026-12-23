@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A model with an `EnumCast` or a list of enums can be encoded and saved.** `toMap()` holds the enum itself, so `toJson()` threw `Converting object to an encodable object failed`, and `save()` handed the request and the local store an object neither could take. Both now give a value JSON cannot hold in its stored form: an enum as its name, a list of enums as a list of names. A name the enum does not know went out as `null`, which erased it, and is now kept. `toMap()` and `toArray()` answer what they did, and everything that could be encoded before goes out unchanged. (`lib/src/database/eloquent/model.dart`, `lib/src/database/eloquent/concerns/interacts_with_persistence.dart`, `doc/eloquent/mutators.md`)
+- **A signed-in user whose model casts to an enum is cached.** The guard encoded `toMap()` itself, which holds the enum, so the write failed with a warning in the log and every cold start waited for the API with no user to show. It now writes an enum as its name, as `toJson()` does. A related model that was assigned rather than read also keeps a name its enum does not know, which `toJson()` and `save()` still sent as `null`. (`lib/src/auth/guards/base_guard.dart`, `lib/src/database/eloquent/model.dart`, `doc/security/authentication.md`)
 
 ## [1.14.0] - 2026-12-23
 
