@@ -424,7 +424,8 @@ class MagicRoute {
   ///
   /// Tries native pop first, then the internal history stack.
   /// When both are empty, navigates to [fallback] if provided. On the web a
-  /// page this router pushed closes through the browser's Back instead; see
+  /// page this router opened closes through the browser's Back instead, when
+  /// the entry before is known to be the page it was opened from; see
   /// [MagicRouter.back].
   ///
   /// ```dart
@@ -453,6 +454,9 @@ class MagicRoute {
   }
 
   /// Replace the current route.
+  ///
+  /// The replaced route is left out of the history, and on the web its entry
+  /// in the browser is overwritten; see [MagicRouter.replace].
   ///
   /// ```dart
   /// MagicRoute.replace('/home');

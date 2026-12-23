@@ -190,8 +190,33 @@ class MagicRouter {
   /// next push finds it was never reported on its own.
   LocalKey? _lastOwnedPush;
 
+  /// The run of browser entries the router can vouch for, ending at the
+  /// current one: each entry sits directly after the one before it here.
+  ///
+  /// `record` is what [_history] was given when the entry was added by a
+  /// `go()`, null for any other. The last entry is the browser's current one
+  /// only while its `info` is the very object the provider holds: every
+  /// report and every move of the browser brings a new object, so a change
+  /// made behind the router's back is told apart even when it shows an equal
+  /// stack.
+  final List<({RouteInformation info, String? record})> _trail = [];
+
+  /// The entries the last steps back went over, nearest last, each with the
+  /// history record its step consumed.
+  ///
+  /// The browser's Forward reopens them one by one and takes the record back,
+  /// so [back] still knows the page before. Any other navigation empties it.
+  final List<({RouteInformation info, String? record})> _ahead = [];
+
+  /// Identifies the navigation whose entry [_trail] waits for, dropped by any
+  /// other one before the entry is reported.
+  Object? _pendingEntry;
+
   /// The browser entry a step back left, while the browser has not answered.
   RouteInformation? _stepFrom;
+
+  /// How many entries the step back in flight goes over.
+  int _stepCount = 0;
 
   /// Navigations asked for while a step back was in flight, run once the
   /// browser has answered so the restored stack does not replace them.
@@ -1085,9 +1110,108 @@ class MagicRouter {
     final RouteInformation? stack = _router!.routeInformationParser
         .restoreRouteInformation(_router!.routerDelegate.currentConfiguration);
 
-    return stack != null &&
-        stack.uri.toString() == value.uri.toString() &&
-        jsonEncode(stack.state) == jsonEncode(value.state);
+    return stack != null && _isSameStack(stack, value);
+  }
+
+  /// Whether two reported entries hold the same encoded stack and address.
+  static bool _isSameStack(RouteInformation a, RouteInformation b) {
+    return a.uri.toString() == b.uri.toString() &&
+        jsonEncode(a.state) == jsonEncode(b.state);
+  }
+
+  /// Run [navigate] and note in [_trail] the browser entry it is reported as.
+  ///
+  /// [record] is the location a `go()` left in [_history]; it is kept only
+  /// when the entry being left shows that location. [overwrites] is for a
+  /// navigation reported over the current entry instead of after it.
+  ///
+  /// Nothing is noted when the browser's current entry is not the stack being
+  /// left (two navigations in one frame share one report), or when anything
+  /// else moves the router or the browser before the report.
+  void _navigateOnTrail(
+    VoidCallback navigate, {
+    String? record,
+    bool overwrites = false,
+  }) {
+    if (browserBack == null) {
+      navigate();
+      return;
+    }
+
+    if (!_isReportedStack()) {
+      _trail.clear();
+      navigate();
+      return;
+    }
+
+    // 1. Start over when the browser is on an entry the trail does not end at.
+    final RouteInformation from = _router!.routeInformationProvider.value;
+    if (!identical(_trail.lastOrNull?.info, from)) {
+      _trail
+        ..clear()
+        ..add((info: from, record: null));
+    }
+
+    // 2. go_router applies the navigation here and the `Router` registers its
+    //    report for the end of the frame, so the callback below runs after it.
+    navigate();
+    final Object pending = _pendingEntry = Object();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_router == null || !identical(_pendingEntry, pending)) return;
+      _pendingEntry = null;
+      if (!_isReportedStack()) return;
+
+      final String? kept = overwrites
+          ? _trail.removeLast().record
+          : (from.uri.toString() == record ? record : null);
+      _trail.add((info: _router!.routeInformationProvider.value, record: kept));
+      if (_trail.length > _maxOwnEntries) _trail.removeAt(0);
+    });
+  }
+
+  /// Whether the entry before the browser's current one is the page the last
+  /// [_history] record names, so leaving [top] can step back to it.
+  ///
+  /// Never for a page with an exit guard: the `go()` asks it once, before
+  /// anything moves, while a step would ask when the browser has moved.
+  bool _canStepToRecord(RouteMatch? top) {
+    if (browserBack == null || _trail.length < 2) return false;
+    if (top == null || _exitGuards.containsKey(top.route)) return false;
+
+    return _trail.last.record == _history.last &&
+        identical(_trail.last.info, _router!.routeInformationProvider.value) &&
+        _isReportedStack();
+  }
+
+  /// Follow the step back the browser just answered: drop the entries it went
+  /// over from [_trail], with the history records they consumed.
+  ///
+  /// An answer that is not the entry expected there (a navigation overtook
+  /// the step) leaves the history alone and ends the trail.
+  void _landStep() {
+    final RouteInformation landed = _router!.routeInformationProvider.value;
+    final int index = _trail.length - 1 - _stepCount;
+    if (index < 0 ||
+        !identical(_trail.last.info, _stepFrom) ||
+        landed.state is RouteInformationState ||
+        !_isSameStack(landed, _trail[index].info)) {
+      _trail.clear();
+      _ahead.clear();
+      return;
+    }
+
+    for (final entry in _trail.sublist(index + 1).reversed) {
+      final bool consumes =
+          _history.isNotEmpty && _history.last == entry.record;
+      _ahead.add((
+        info: entry.info,
+        record: consumes ? _history.removeLast() : null,
+      ));
+    }
+    final String? record = _trail[index].record;
+    _trail
+      ..removeRange(index, _trail.length)
+      ..add((info: landed, record: record));
   }
 
   /// Push [location], noting it on the web when it gets an entry of its own.
@@ -1104,7 +1228,7 @@ class MagicRouter {
       _lastOwnedPush = null;
     }
 
-    _router!.push(location);
+    _navigateOnTrail(() => _router!.push(location));
     if (!ownEntry) return;
 
     final RouteMatch? top =
@@ -1194,6 +1318,7 @@ class MagicRouter {
   void _stepBrowserBack([VoidCallback? onGivenUp, int steps = 1]) {
     final RouteInformation from = _router!.routeInformationProvider.value;
     _stepFrom = from;
+    _stepCount = steps;
     _onStepGivenUp = onGivenUp;
     _stepTimer?.cancel();
     _stepTimer = Timer(_stepTimeout, () => _giveUpStep(from));
@@ -1218,8 +1343,14 @@ class MagicRouter {
   /// Provider listener on the web: a value other than the one a step back
   /// left is the browser's answer (or a navigation that overtook it).
   void _onRouteInformation() {
-    if (_stepFrom == null || _isStepInFlight) return;
+    _pendingEntry = null;
+    if (_isStepInFlight) return;
+    if (_stepFrom == null) {
+      _followForward();
+      return;
+    }
 
+    _landStep();
     _settleStep();
   }
 
@@ -1240,6 +1371,25 @@ class MagicRouter {
       }
     });
     WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// Give the history back the record of a page the browser's Forward
+  /// reopened, or forget the pages ahead when the router moved elsewhere.
+  ///
+  /// The page reopened is left through the history all the same: [_trail]
+  /// does not follow a move the browser made on its own.
+  void _followForward() {
+    if (_ahead.isEmpty) return;
+
+    final RouteInformation value = _router!.routeInformationProvider.value;
+    if (value.state is RouteInformationState ||
+        !_isSameStack(value, _ahead.last.info)) {
+      _ahead.clear();
+      return;
+    }
+
+    final String? record = _ahead.removeLast().record;
+    if (record != null) _recordHistory(record);
   }
 
   /// Run [navigate] once nothing that closes the top page is still pending.
@@ -1276,9 +1426,11 @@ class MagicRouter {
 
   /// Give up the top page's claim to its own browser entry.
   ///
-  /// A replace keeps the page key, and the router reports the new stack as
-  /// a NEW entry, so the entry before is the replaced page rather than the
-  /// page beneath: stepping back from it would reopen the replaced page.
+  /// For a replace that does not overwrite the browser's entry (a query swap,
+  /// or a [replace] of a page not reported yet). It keeps the page key, and
+  /// the router reports the new stack as a NEW entry, so the entry before is
+  /// the replaced page rather than the page beneath: stepping back from it
+  /// would reopen the replaced page.
   void _disownTop() {
     final RouteMatch? top =
         _router!.routerDelegate.currentConfiguration.lastOrNull;
@@ -1479,7 +1631,7 @@ class MagicRouter {
       _recordHistory(current);
     }
 
-    _router!.go(target);
+    _navigateOnTrail(() => _router!.go(target), record: current);
   }
 
   /// Whether navigating to [path] should push rather than replace.
@@ -1622,7 +1774,11 @@ class MagicRouter {
   /// On the web, closing a page that `to()` or `push()` pushed over a page
   /// the browser already held an entry for steps the browser history back
   /// instead, so the browser adds no entry and its Back does not reopen the
-  /// page. A second call before the browser has answered does nothing.
+  /// page. Leaving a page that `to()` opened by replacing the stack steps back
+  /// as well, while the entry before is known to hold the page it was opened
+  /// from; a page with a `canDismiss` guard is left through the history. A
+  /// second call before the browser has answered does nothing, and when it
+  /// never answers the page stays and the history keeps its record.
   ///
   /// ```dart
   /// MagicRoute.back();
@@ -1655,8 +1811,15 @@ class MagicRouter {
       return;
     }
 
-    // 3. Fall back to history stack.
+    // 3. Fall back to history stack, through the browser when the entry
+    //    before is the page recorded last. The step consumes the record once
+    //    the browser has answered it.
     if (_history.isNotEmpty) {
+      if (_canStepToRecord(top)) {
+        _stepBrowserBack();
+        return;
+      }
+
       final previous = _history.removeLast();
       _router!.go(previous);
       return;
@@ -1827,6 +1990,10 @@ class MagicRouter {
   /// that was active *before* the replaced route, not the replaced route
   /// itself. This matches the "swap in place" semantic: the user never
   /// consciously visited the old route, so it shouldn't appear in history.
+  /// On the web the browser's current entry is overwritten for the same
+  /// reason, so [back] and the browser's Back both skip the replaced route.
+  /// Only a route replaced before the browser was told of it, in the frame it
+  /// opened in, gets a new entry: overwriting would lose the one before.
   ///
   /// ```dart
   /// MagicRoute.replace('/home');
@@ -1839,8 +2006,19 @@ class MagicRouter {
     }
 
     _whenSettled(() {
-      _disownTop();
-      _router!.replace(path);
+      // The entry overwritten has to be the replaced page's own, or the one
+      // lost would be the page before it.
+      final BuildContext? context = navigatorKey.currentContext;
+      if (browserBack == null || context == null || !_isReportedStack()) {
+        _disownTop();
+        _navigateOnTrail(() => _router!.replace(path));
+        return;
+      }
+
+      _navigateOnTrail(
+        () => Router.neglect(context, () => _router!.replace(path)),
+        overwrites: true,
+      );
     });
   }
 
