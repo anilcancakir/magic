@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show internal, listEquals;
+
 import '../../perf/magic_perf_hooks.dart';
 import '../../support/carbon.dart';
 import 'casts/casts_attributes.dart';
+import 'casts/enum_cast.dart';
+import 'casts/list_cast.dart';
 import 'casts/utc_datetime_cast.dart';
 import 'exceptions/mass_assignment_exception.dart';
 
@@ -653,7 +657,120 @@ abstract class Model {
   /// final json = user.toJson();
   /// // '{"id":1,"name":"John","email":"john@test.com"}'
   /// ```
-  String toJson() => jsonEncode(toMap());
+  ///
+  /// A value JSON cannot hold appears in its stored form, see [encodable].
+  String toJson() => jsonEncode(encodable(this, toMap()));
+
+  /// [map], the answer of [model]'s [toMap], with every value JSON cannot hold
+  /// in its stored form: an enum as its name, any other value as its
+  /// [CastsAttributes.set] gives it. A list stays a list.
+  ///
+  /// A value that can be encoded is left as it is. The one other change is a
+  /// name an [EnumCast] does not know, which [toMap] answers as null: it is
+  /// kept, or saving the model would erase it.
+  ///
+  /// Static, so the name cannot meet a member of an app's model.
+  @internal
+  static Map<String, dynamic> encodable(
+    Model model,
+    Map<String, dynamic> map,
+  ) => {
+    for (final MapEntry(:key, :value) in map.entries)
+      key:
+          _encodableRelation(model._relationCache[key], value) ??
+          model._encodableAttribute(key, value),
+  };
+
+  /// [value] as the [related] model or models encode it, or null when it is
+  /// not the map or the list of maps they were turned into.
+  static Object? _encodableRelation(Object? related, Object? value) {
+    if (related is Model && value is Map<String, dynamic>) {
+      return encodable(related, value);
+    }
+    if (related is List<Model> &&
+        value is List<Map<String, dynamic>> &&
+        related.length == value.length) {
+      return [
+        for (final (int index, Model model) in related.indexed)
+          encodable(model, value[index]),
+      ];
+    }
+
+    return null;
+  }
+
+  Object? _encodableAttribute(String key, Object? value) {
+    final Object? cast = casts[key];
+    final Object? raw = _attributes[key];
+
+    if (value == null) {
+      final bool isUnknownName =
+          cast is EnumCast && raw != null && getAttribute(key) == null;
+
+      return isUnknownName ? raw : null;
+    }
+
+    if (cast is ListCast && value is List) {
+      return [
+        for (final item in _withUnknownNames(key, cast, value))
+          _encodableValue(key, cast.inner, item),
+      ];
+    }
+
+    return _encodableValue(key, cast, value);
+  }
+
+  /// [value], the list [cast] answers, with the names its enum does not know
+  /// back in their place. A list [toMap] did not take from the attribute has
+  /// none.
+  List<dynamic> _withUnknownNames(
+    String key,
+    ListCast<dynamic> cast,
+    List<dynamic> value,
+  ) {
+    final CastsAttributes<dynamic> inner = cast.inner;
+    if (inner is! EnumCast || !listEquals(value, getAttribute(key) as List?)) {
+      return value;
+    }
+
+    return [
+      for (final item in ListCast.itemsOf(_attributes[key]))
+        inner.get(this, key, item) ?? item,
+    ];
+  }
+
+  Object? _encodableValue(String key, Object? cast, Object? value) {
+    if (_canEncode(value)) return value;
+
+    return cast is CastsAttributes
+        ? cast.set(this, key, value)
+        : _withEnumNames(value);
+  }
+
+  static bool _canEncode(Object? value) {
+    if (value == null || value is String || value is num || value is bool) {
+      return true;
+    }
+
+    try {
+      jsonEncode(value);
+
+      return true;
+    } on JsonUnsupportedObjectError {
+      return false;
+    }
+  }
+
+  /// Names the enums in a value without a class-based cast, at any depth.
+  static Object? _withEnumNames(Object? value) => switch (value) {
+    _ when _canEncode(value) => value,
+    final Enum named => named.name,
+    final List<dynamic> list => list.map(_withEnumNames).toList(),
+    final Map<String, dynamic> map => map.map(
+      (String key, dynamic item) => MapEntry(key, _withEnumNames(item)),
+    ),
+    _ => value,
+  };
 
   /// Create a model instance from a Map.
   ///

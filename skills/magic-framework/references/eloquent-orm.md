@@ -179,7 +179,9 @@ enum MonitorStatus { up, down, paused }
 - Old bare texts are read as local time and rewritten at the next save. Until then the two forms sort wrongly against each other. A bare text copied from a UTC API answer is read wrong: fetch it with `Http`, since `findById` and `refresh` of a `useLocal` model answer from the local row.
 - `where()` knows no casts, and a local `Carbon` is bound without its zone: pass `UtcDateTimeCast.textOf(carbon)`.
 - Writing back what was read leaves the model clean, also when the old text had another form.
-- `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. A subclass changes the reading, not what `toMap()` writes. Not inside `ListCast`.
+- `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. A subclass changes the reading, not what `toMap()` writes.
+
+`toMap()` and `toArray()` answer what `get` answers (the enum itself). `toJson()` and the body of `save()` hold the same, with a value JSON cannot hold in its stored form: an enum as its name, a list of enums as a list of names. An enum name the app does not know is `null` in `toMap()` and kept in the other two.
 
 Mix string-token and class-based entries in the same `casts` map - resolution happens per key.
 
