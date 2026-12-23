@@ -558,6 +558,9 @@ abstract class Model {
   /// final map = user.toMap();
   /// // {'id': 1, 'name': 'John', 'email': 'john@test.com'}
   /// ```
+  ///
+  /// An attribute with a [CastsAttributes] cast appears in its stored form
+  /// (an enum as its name), so the map can be encoded and sent.
   Map<String, dynamic> toMap() {
     // 1. Calculate final hidden and visible sets
     final finalHidden = {...hidden, ..._hidden};
@@ -616,6 +619,10 @@ abstract class Model {
         serialized[entry.key] = casts[entry.key] is UtcDateTimeCast
             ? UtcDateTimeCast.textOf(value)
             : value.format('yyyy-MM-ddTHH:mm:ss');
+      } else if (casts[entry.key] is CastsAttributes) {
+        // What the cast stored, since JSON cannot hold an enum. It also keeps a
+        // value the cast could not read, which would be saved as null.
+        serialized[entry.key] = _attributes[entry.key];
       } else {
         serialized[entry.key] = value;
       }

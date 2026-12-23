@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
@@ -154,6 +156,84 @@ void main() {
     });
   });
 
+  group('toMap() gives the stored form of', () {
+    test('an enum, a list of enums and a value of the app', () {
+      final monitor = Monitor()
+        ..status = MonitorStatus.active
+        ..tags = [Tag.urgent, Tag.review]
+        ..setAttribute('name', 'API');
+
+      final expected = {
+        'status': 'active',
+        'tags': '["urgent","review"]',
+        'name': 'api',
+      };
+      expect(monitor.toMap(), expected);
+      expect(jsonDecode(monitor.toJson()), expected);
+      expect(monitor.toString(), contains('"status":"active"'));
+    });
+
+    test('a list as the API sent it, and null', () {
+      final monitor = Monitor()
+        ..setRawAttributes({
+          'status': null,
+          'tags': ['urgent', 'blocked'],
+        });
+
+      expect(monitor.toMap(), {
+        'status': null,
+        'tags': ['urgent', 'blocked'],
+      });
+    });
+
+    test('a name the enum does not know, so a save does not erase it', () {
+      final monitor = Monitor()
+        ..setRawAttributes({'status': 'archived', 'tags': '["urgent","new"]'});
+
+      expect(monitor.status, isNull);
+      expect(monitor.toMap(), {
+        'status': 'archived',
+        'tags': '["urgent","new"]',
+      });
+    });
+
+    test('a list of dates', () {
+      final model = _DatedModel()
+        ..setAttribute('seen_at', [DateTime.utc(2026, 1, 1, 10)]);
+
+      expect(jsonDecode(model.toJson()), {
+        'seen_at': '["2026-01-01T10:00:00.000Z"]',
+      });
+    });
+
+    test('a hidden attribute not at all', () {
+      final monitor = Monitor()..status = MonitorStatus.active;
+
+      expect(monitor.makeHidden(['status']).toMap(), isEmpty);
+    });
+  });
+
+  test('a strict enum still refuses an unknown name in toMap()', () {
+    final monitor = StrictMonitor()..setRawAttributes({'status': 'archived'});
+
+    expect(monitor.toMap, throwsArgumentError);
+  });
+
+  test('save() sends the stored form', () async {
+    final fake = Http.fake({
+      'saved_monitors*': Http.response({
+        'data': {'id': 1},
+      }, 201),
+    });
+    addTearDown(Http.unfake);
+    final monitor = _SavedMonitor()
+      ..setAttribute('status', MonitorStatus.paused);
+
+    expect(await monitor.save(), isTrue);
+
+    expect(fake.recorded.single.$1.data, {'status': 'paused'});
+  });
+
   group('Backwards compatibility', () {
     test('string-based casts keep working', () {
       final legacy = _LegacyModel();
@@ -164,6 +244,32 @@ void main() {
       expect(legacy.getAttribute('count'), 42);
     });
   });
+}
+
+class _DatedModel extends Model {
+  @override
+  String get table => 'dated';
+
+  @override
+  String get resource => 'dated';
+
+  @override
+  Map<String, dynamic> get casts => const {
+    'seen_at': ListCast(UtcDateTimeCast()),
+  };
+}
+
+class _SavedMonitor extends Model with InteractsWithPersistence {
+  @override
+  String get table => 'saved_monitors';
+
+  @override
+  String get resource => 'saved_monitors';
+
+  @override
+  Map<String, dynamic> get casts => const {
+    'status': EnumCast(MonitorStatus.values),
+  };
 }
 
 class _LegacyModel extends Model {
