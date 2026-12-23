@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`MagicForm` announces a server error once, not on every keystroke.** While one stood, the form ran in `AutovalidateMode.always`, and Flutter's `Form` announces its first error on every rebuild in that mode, so a refused email was read out again with each letter typed into the password. A screen reader now hears a refusal once, when it arrives, with all its errors in one announcement (only the first was spoken before), and an error again when its text changes or a new submit is refused, also with the same text. Fields still validate live while a server error stands; a client error that appears then is spoken once too. The error of the last refused field now leaves the screen when that field is edited, as the others already did; it stayed until the next submit when the page rebuilt with its controller. A field that still shows an error then, such as an address being retyped, validates on every change until it is clean. A test that reads `Form.autovalidateMode` during a server error finds `disabled` instead of `always`, since `MagicForm` validates the fields itself. (`lib/src/ui/magic_form.dart`) (#399)
+
 ## [1.13.0] - 2026-12-23
 
 ### Added
