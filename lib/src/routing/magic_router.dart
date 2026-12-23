@@ -1666,12 +1666,23 @@ class MagicRouter {
       );
     }
 
-    final String location = _withReadableQuery(path);
+    final String location = _tidied(_withReadableQuery(path));
     _whenSettled(
       () => clearHistory
           ? _toClearingHistory(location, queryParameters)
           : _to(location, queryParameters),
     );
+  }
+
+  /// [location] as [_handleRedirect] would send it on when no route takes it
+  /// as it is, so [_to] decides for the route that opens in the end.
+  String _tidied(String location) {
+    if (_notFoundRoute == null) return location;
+
+    final Uri uri = Uri.parse(location);
+    final Uri carriable = NotFoundGoRoute.carriable(uri);
+
+    return carriable == uri ? location : carriable.toString();
   }
 
   /// [_to] with nothing recorded, and the history emptied unless the
@@ -1852,9 +1863,8 @@ class MagicRouter {
   bool _opensNotFound(String path) {
     if (_notFoundRoute == null) return false;
 
-    final Uri uri = RouteConfiguration.normalizeUri(Uri.parse(path));
     final RouteMatchList match = _router!.configuration.findMatch(
-      NotFoundGoRoute.carriable(uri),
+      RouteConfiguration.normalizeUri(Uri.parse(path)),
     );
 
     return match.lastOrNull?.route is NotFoundGoRoute;

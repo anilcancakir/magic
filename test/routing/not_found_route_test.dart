@@ -145,6 +145,26 @@ void main() {
       expect(find.text('missing /b'), findsOneWidget);
     });
 
+    testWidgets('and to() pushes a stacked page behind slashes, once', (
+      tester,
+    ) async {
+      registerPages();
+      MagicRoute.page('/list', () => const Text('list')).stacked();
+      registerNotFound();
+      await pumpRouter(tester);
+
+      MagicRoute.to('/list//');
+      await tester.pumpAndSettle();
+      expect(find.text('list'), findsOneWidget);
+      expect(MagicRouter.instance.routerConfig.canPop(), isTrue);
+
+      MagicRoute.to('/list//');
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+    });
+
     testWidgets('and opens a page behind slashes on a cold start', (
       tester,
     ) async {
