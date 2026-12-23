@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Locale;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -181,6 +182,28 @@ void main() {
         expect(() => form.dispose(), throwsA(isA<AssertionError>()));
       },
     );
+
+    test('a form disposed while persist waits answers its result', () async {
+      final answer = Completer<bool>();
+      final form = _TestForm(onPersist: (_) => answer.future);
+      final submit = form.submit();
+
+      form.dispose();
+      answer.complete(true);
+
+      expect(await submit, isTrue);
+    });
+
+    test('and false when persist is refused', () async {
+      final answer = Completer<bool>();
+      final form = _TestForm(onPersist: (_) => answer.future);
+      final submit = form.submit();
+
+      form.dispose();
+      answer.completeError(ValidationException({'name': 'taken'}));
+
+      expect(await submit, isFalse);
+    });
 
     test('a form created per State (never put) disposes cleanly', () {
       final form = _TestForm();
