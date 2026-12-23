@@ -303,6 +303,20 @@ class MagicRouter {
   // Router Configuration
   // ---------------------------------------------------------------------------
 
+  /// Whether [routerConfig] has been read, so the router exists and can
+  /// navigate. False again after [reset].
+  ///
+  /// `Magic.init` reads it after every provider has booted, so code that can
+  /// run during boot (a listener for a logout `Auth.restore()` causes) asks
+  /// this to choose between [to] and [setInitialLocation]; before the build
+  /// every navigation method throws.
+  ///
+  /// The two differ against a deep link the platform opens at a cold start (on
+  /// the web, the address the browser is on): a link to any path but `/` wins
+  /// over [setInitialLocation], while a [to] issued after the build wins over
+  /// the link, mounted or not.
+  bool get isBuilt => _isBuilt;
+
   /// Get the GoRouter configuration for MaterialApp.router.
   ///
   /// ```dart
