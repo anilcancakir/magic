@@ -226,7 +226,7 @@ class AuthController extends MagicController with ValidatesRequests { ... }
 | `validationErrors` | `Map<String, String>` | Current validation errors, keyed by field name |
 | `validate(data, rules)` | `Map<String, dynamic>` | Run rules; throws `ValidationException` and populates `validationErrors` |
 | `setErrorsFromResponse(response)` | `void` | Populate field errors from a `MagicResponse` (Laravel 422 format) |
-| `handleApiError(response, {fallback})` | `void` | Handles 422 (sets field errors) and other errors (sets generic error) automatically |
+| `handleApiError(response, {fallback})` | `void` | Handles 422 (sets field errors) and other errors automatically: the server's sentence on a 4xx, else `fallback`, else `magic.connection_failed`, `magic.timed_out`, `magic.too_many_requests`, `magic.unavailable`, `magic.server_error` or `magic.request_failed` (English while no catalogue has the key) |
 | `hasError(field)` | `bool` | True if `field` has a validation error |
 | `getError(field)` | `String?` | Returns error message for `field`, or null |
 | `firstError` | `String?` | First error message in the bag, or null |

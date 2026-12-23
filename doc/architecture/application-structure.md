@@ -49,7 +49,7 @@ class PauseMonitor extends MagicAction<String, void> {
   Future<void> handle(String monitorId) async {
     final response = await Http.update('monitors', monitorId, {'status': 'paused'});
     if (!response.successful) {
-      throw Exception(response.errorMessage ?? 'Failed to pause monitor');
+      throw ActionRequestFailed('pause monitor', response);
     }
   }
 }

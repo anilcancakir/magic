@@ -130,7 +130,7 @@ mixin ValidatesRequests on MagicController implements HasValidationErrors
 | `validationErrors` | `Map<String, String>` | Field → first error message. Mutable. |
 | `validate` | `Map<String, dynamic> validate(Map<String, dynamic> data, Map<String, List<Rule>> rules)` | Runs rules, populates `validationErrors`, throws `ValidationException` on failure. |
 | `setErrorsFromResponse` | `void setErrorsFromResponse(MagicResponse response)` | Maps 422 response errors to `validationErrors` and notifies listeners. |
-| `handleApiError` | `void handleApiError(MagicResponse response, {String? fallback})` | Auto-dispatch: 422 → `setErrorsFromResponse`; other errors → `setError(msg)`. Returns nothing - use an early return after calling it. |
+| `handleApiError` | `void handleApiError(MagicResponse response, {String? fallback})` | Auto-dispatch: 422 → `setErrorsFromResponse`; other errors → `setError(msg)`, where `msg` is the server's sentence on a 4xx, else `fallback`, else a translatable `magic.*` default (never "The connection errored" or "Server Error"). Returns nothing - use an early return after calling it. |
 | `hasError` | `bool hasError(String field)` | True if `field` has an error. |
 | `getError` | `String? getError(String field)` | First error for field, or `null`. |
 | `firstError` | `String?` | First error across all fields. |

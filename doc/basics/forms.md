@@ -373,7 +373,7 @@ When the controller bound to a `MagicFormData` instance implements `ValidatesReq
 | `validate(data, rules)` | Run rules; returns validated data or throws `ValidationException` |
 | `validateRequest(request, data)` | Run a `FormRequest` (authorize, prepare, rules); returns the prepared data or throws |
 | `setErrorsFromResponse(response)` | Populate field errors from a 422 `MagicResponse` |
-| `handleApiError(response, {fallback})` | Combined handler: sets field errors for 422, generic error otherwise |
+| `handleApiError(response, {fallback})` | Combined handler: sets field errors for 422, otherwise the server's sentence, `fallback` or a translatable default |
 | `clearErrors()` | Remove all validation errors and notify listeners |
 | `clearFieldError(field)` | Remove a single field's error and notify listeners |
 | `hasError(field)` | Returns `true` if the field has an error |
