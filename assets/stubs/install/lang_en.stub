@@ -9,6 +9,15 @@
     "edit": "Edit",
     "error_occurred": "Something went wrong"
   },
+  "magic": {
+    "load_failed": "Failed to load",
+    "connection_failed": "Could not reach the server. Check your internet connection.",
+    "timed_out": "The server took too long to answer.",
+    "too_many_requests": "Too many attempts. Please wait a moment and try again.",
+    "unavailable": "The service is temporarily unavailable. Please try again later.",
+    "server_error": "Something went wrong on our side. Please try again later.",
+    "request_failed": "An error occurred"
+  },
   "validation": {
     "required": "The :attribute field is required.",
     "email": "The :attribute must be a valid email address.",

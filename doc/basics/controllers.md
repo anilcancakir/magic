@@ -168,8 +168,8 @@ State transitions:
 
 | Condition | Resulting State |
 |:---|:---|
-| Request fails (4xx/5xx) | `isError` with `response.errorMessage` |
-| Transport failure (status `0`: no connection, timeout) | `isError` with the transport exception's message when the driver has one, otherwise the [load failure message](#load-failure-message) |
+| Request fails with a 4xx | `isError` with [`response.userMessage`](./http-client.md#showing-a-refusal), otherwise the [load failure message](#load-failure-message) |
+| Request fails with a 5xx or a transport failure (status `0`: no connection, timeout) | `isError` with the [load failure message](#load-failure-message) |
 | Body is not a JSON object | `isEmpty` |
 | `dataKey` list is null or empty | `isEmpty` |
 | List has items | `isSuccess` with `List<E>` cast to `T` |
@@ -206,8 +206,8 @@ State transitions:
 
 | Condition | Resulting State |
 |:---|:---|
-| Request fails (4xx/5xx) | `isError` with `response.errorMessage` |
-| Transport failure (status `0`: no connection, timeout) | `isError` with the transport exception's message when the driver has one, otherwise the [load failure message](#load-failure-message) |
+| Request fails with a 4xx | `isError` with [`response.userMessage`](./http-client.md#showing-a-refusal), otherwise the [load failure message](#load-failure-message) |
+| Request fails with a 5xx or a transport failure (status `0`: no connection, timeout) | `isError` with the [load failure message](#load-failure-message) |
 | Body is not a JSON object | `isError` with `'Invalid response format'` |
 | `dataKey` value is null | `isError` with `'Resource not found'` |
 | Data present | `isSuccess` with parsed `T` |
@@ -218,7 +218,7 @@ State transitions:
 <a name="load-failure-message"></a>
 #### Load failure message
 
-A failed load whose response carries no message of its own (`fetchList`, `fetchOne` and `MagicPaginator.error`) reads the catalogue key `magic.load_failed` in the current locale. While no loaded catalogue has the key, or the app has no localization, it is the English `'Failed to load'`. Add the key to each catalogue to word it in the user's language:
+A failed load whose response carries no sentence for a person (`fetchList`, `fetchOne` and `MagicPaginator.error`) reads the catalogue key `magic.load_failed` in the current locale. While no loaded catalogue has the key, or the app has no localization, it is the English `'Failed to load'`. Add the key to each catalogue to word it in the user's language:
 
 ```json
 {
@@ -285,7 +285,7 @@ class AuthController extends MagicController
 
 | Method | Description |
 |:---|:---|
-| `handleApiError(response)` | Handle 422 and other API errors automatically |
+| `handleApiError(response, {fallback})` | Handle 422 and other API errors automatically; see [what it shows](../digging-deeper/validation.md#handle-api-error) |
 | `setErrorsFromResponse(response)` | Populate errors from 422 validation response |
 | `hasError('field')` | Check if a field has an error |
 | `getError('field')` | Get error message for a field |

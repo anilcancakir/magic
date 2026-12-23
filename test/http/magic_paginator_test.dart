@@ -314,6 +314,48 @@ void main() {
       expect(calls, 3);
     });
 
+    test('a fetcher that throws shows no exception text and keeps the '
+        'exception for a log', () async {
+      Exception thrown = const FormatException('Unexpected character');
+      final paginator = MagicPaginator<_Row>.fetcher(
+        fetch: (MagicPageRequest _) async => throw thrown,
+      );
+
+      await paginator.loadFirst();
+      expect(paginator.error, 'Failed to load');
+      expect(paginator.exception, same(thrown));
+
+      thrown = ActionRequestFailed(
+        'load rows',
+        MagicResponse(data: {'message': 'Server Error'}, statusCode: 500),
+      );
+      await paginator.loadFirst();
+      expect(paginator.error, 'Failed to load');
+      expect(paginator.exception.toString(), contains('Server Error'));
+
+      thrown = ActionRequestFailed(
+        'load rows',
+        MagicResponse(data: {'message': 'Ask an owner.'}, statusCode: 403),
+      );
+      await paginator.loadFirst();
+      expect(paginator.error, 'Ask an owner.');
+    });
+
+    test('a page that lands clears the exception of the one before', () async {
+      bool refuse = true;
+      final paginator = MagicPaginator<_Row>.fetcher(
+        fetch: (MagicPageRequest _) async =>
+            refuse ? throw Exception('gone') : MagicPage<_Row>(items: <_Row>[]),
+      );
+      await paginator.loadFirst();
+      expect(paginator.exception, isNotNull);
+
+      refuse = false;
+      await paginator.refresh();
+      expect(paginator.error, isNull);
+      expect(paginator.exception, isNull);
+    });
+
     test('refresh restarts a fetcher that keeps its own page number', () async {
       // The defect: `reset` was collapsed into the cursor, so a cursorless
       // fetcher received null for BOTH "first page" and "next page" and had no
@@ -704,6 +746,26 @@ void main() {
       );
       await turkish.loadFirst();
       expect(turkish.error, 'Yüklenemedi');
+    });
+
+    test('a 500 says Failed to load, a 403 what the server wrote', () async {
+      int status = 500;
+      Http.fake(
+        (_) => Http.response(<String, dynamic>{
+          'message': status == 500 ? 'Server Error' : 'Ask an owner.',
+        }, status),
+      );
+      final paginator = MagicPaginator<_Row>(
+        url: 'checks',
+        fromMap: _Row.fromMap,
+      );
+
+      await paginator.loadFirst();
+      expect(paginator.error, 'Failed to load');
+
+      status = 403;
+      await paginator.loadFirst();
+      expect(paginator.error, 'Ask an owner.');
     });
 
     test('refresh during an in-flight loadMore still refreshes', () async {
