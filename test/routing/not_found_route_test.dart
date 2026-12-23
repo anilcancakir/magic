@@ -145,6 +145,26 @@ void main() {
       expect(find.text('missing /b'), findsOneWidget);
     });
 
+    testWidgets('and to() pushes a stacked page behind slashes, once', (
+      tester,
+    ) async {
+      registerPages();
+      MagicRoute.page('/list', () => const Text('list')).stacked();
+      registerNotFound();
+      await pumpRouter(tester);
+
+      MagicRoute.to('/list//');
+      await tester.pumpAndSettle();
+      expect(find.text('list'), findsOneWidget);
+      expect(MagicRouter.instance.routerConfig.canPop(), isTrue);
+
+      MagicRoute.to('/list//');
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+    });
+
     testWidgets('and opens a page behind slashes on a cold start', (
       tester,
     ) async {
@@ -265,6 +285,38 @@ void main() {
       MagicRoute.back();
       await tester.pumpAndSettle();
 
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('and records no page a link opened nothing on', (tester) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester, initial: '/gone');
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/plain');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(find.text('missing /gone'), findsOneWidget);
+      expect(MagicRouter.instance.historyDepth, 0);
+    });
+
+    testWidgets('nor does backTo() record one', (tester) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester);
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/plain');
+
+      MagicRoute.backTo('/gone');
+      await tester.pumpAndSettle();
+      expect(find.text('missing /gone'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
       expect(find.text('home'), findsOneWidget);
     });
 

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../session/session_scope.dart';
+import 'not_found_route.dart';
 import 'route_definition.dart';
 
 /// The go_router shell of a layout with branches: one navigator per branch,
@@ -33,7 +34,9 @@ class BranchedShellRoute extends StatefulShellRoute {
     ];
     final Set<String> paths = {
       for (final definition in definitions)
-        if (!definition.isNotFound && !definition.fullPath.contains(':'))
+        if (!definition.isNotFound &&
+            !definition.fullPath.contains(':') &&
+            PageGoRoute.isDecodable(definition.fullPath))
           definition.fullPath,
     };
     for (final (int index, String path) in firstPages.indexed) {

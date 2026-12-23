@@ -8,6 +8,7 @@ import '../facades/log.dart';
 import '../facades/vault.dart';
 import '../localization/translator.dart';
 import '../routing/magic_router.dart';
+import '../routing/not_found_route.dart';
 import '../routing/tab_title_sync.dart';
 import '../routing/title_manager.dart';
 
@@ -288,7 +289,9 @@ class _MagicApplicationState extends State<MagicApplication>
     WidgetsBinding.instance.removeObserver(this);
     final RouteInformation? link = _heldLink;
     if (link != null) {
-      MagicRouter.instance.routerConfig.go(link.uri.toString());
+      MagicRouter.instance.routerConfig.go(
+        PageGoRoute.withReadableQuery(link.uri).toString(),
+      );
     }
   }
 

@@ -85,7 +85,7 @@ class MagicRouter {
   /// The page for a path no route matches, the last one registered.
   RouteDefinition? _notFoundRoute;
 
-  /// Hears a link before go_router does; set with a [_notFoundRoute] only.
+  /// Hears a link before go_router does.
   PlatformLinkObserver? _linkObserver;
 
   /// The location a platform link was opened from, until the router moves, a
@@ -387,19 +387,40 @@ class MagicRouter {
       _isBuilt = true;
       _launchInformation = _router!.routeInformationProvider.value;
       _router!.routerDelegate.addListener(_onRouteChanged);
-      if (_notFoundRoute != null) {
-        // Added before go_router's provider has a listener, and so before the
-        // provider observes the binding: the first observer is asked first.
-        _linkObserver = PlatformLinkObserver(
-          () => _linkedFrom = _topLocation(),
-        );
-        WidgetsBinding.instance.addObserver(_linkObserver!);
-      }
+      // Added before go_router's provider has a listener, and so before the
+      // provider observes the binding: the first observer is asked first.
+      _linkObserver = PlatformLinkObserver(_onPlatformLink);
+      WidgetsBinding.instance.addObserver(_linkObserver!);
       if (browserBack != null) {
         _router!.routeInformationProvider.addListener(_onRouteInformation);
       }
     }
     return _router!;
+  }
+
+  /// Note where [link] is opened from, and open it here when it does not
+  /// decode: go_router fails on its query, and any other observer of the
+  /// binding decodes the whole address on its way there.
+  Future<bool> _onPlatformLink(RouteInformation link) async {
+    _linkedFrom = _topLocation();
+    if (PageGoRoute.isDecodable(link.uri.toString())) return false;
+
+    // Not heard by go_router yet: `MagicApplication` holds the link.
+    if (browserBack == null && navigatorKey.currentContext == null) {
+      return false;
+    }
+
+    return _router!.routeInformationProvider.didPushRouteInformation(
+      RouteInformation(uri: PageGoRoute.withReadableQuery(link.uri)),
+    );
+  }
+
+  /// [location] with a query go_router can decode.
+  static String _withReadableQuery(String location) {
+    final Uri uri = Uri.parse(location);
+    final Uri readable = PageGoRoute.withReadableQuery(uri);
+
+    return identical(readable, uri) ? location : readable.toString();
   }
 
   /// The initial route location, or null while nothing has chosen one.
@@ -426,7 +447,7 @@ class MagicRouter {
     if (!identical(current, _launchInformation)) return;
     if (current.uri.toString() != '/') return;
 
-    _router!.go(location);
+    _router!.go(_withReadableQuery(location));
   }
 
   /// Set the initial route location.
@@ -561,9 +582,20 @@ class MagicRouter {
     // it, as the address; set where the one router is built.
     GoRouter.optionURLReflectsImperativeAPIs = true;
 
+    // go_router reads the address the platform launched the app at by itself,
+    // so one with a query it cannot decode has to be handed over instead.
+    final String launched = WidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .defaultRouteName;
+    final String readable = _withReadableQuery(launched);
+    final bool isRepaired = readable != launched;
+
     return GoRouter(
       navigatorKey: navigatorKey,
-      initialLocation: _initialLocation ?? '/',
+      initialLocation: isRepaired
+          ? readable
+          : _withReadableQuery(_initialLocation ?? '/'),
+      overridePlatformDefaultLocation: isRepaired,
       observers: _observers,
       routes: _buildRoutes(),
       redirect: _handleRedirect,
@@ -887,7 +919,7 @@ class MagicRouter {
     final bool Function()? canDismiss = route.overlayCanDismiss;
 
     late final GoRoute goRoute;
-    goRoute = (route.isNotFound ? NotFoundGoRoute.new : GoRoute.new)(
+    goRoute = (route.isNotFound ? NotFoundGoRoute.new : PageGoRoute.new)(
       path: route.fullPath,
       name: route.routeName,
       // An overlay belongs above every shell: inside a layout's navigator the
@@ -1221,8 +1253,25 @@ class MagicRouter {
       if (route != null) ...Kernel.resolveAll(route.middlewares),
     ];
     for (final middleware in middlewares) {
-      final target = middleware.redirectTargetFor(uri, location);
-      if (target != null && target != location) return target;
+      String? target;
+      try {
+        target = middleware.redirectTargetFor(uri, location);
+      } on FormatException {
+        // `Uri.pathSegments` throws on a path that does not decode. The guard
+        // is asked again with one that does, never skipped: the not-found page
+        // may sit in a layout it protects. A second throw has another cause.
+        if (PageGoRoute.isDecodable(uri.path)) rethrow;
+        Log.warning(
+          '${middleware.runtimeType} cannot decode the path ${uri.path}',
+        );
+        target = middleware.redirectTargetFor(
+          uri.replace(path: PageGoRoute.readable(uri.path)),
+          location,
+        );
+      }
+      if (target != null && target != location) {
+        return _withReadableQuery(target);
+      }
     }
 
     return null;
@@ -1735,13 +1784,25 @@ class MagicRouter {
       );
     }
 
+    final String location = _tidied(_withReadableQuery(path));
     _whenSettled(
       () => _askingOnce(
         () => clearHistory
-            ? _toClearingHistory(path, queryParameters)
-            : _to(path, queryParameters),
+            ? _toClearingHistory(location, queryParameters)
+            : _to(location, queryParameters),
       ),
     );
+  }
+
+  /// [location] as [_handleRedirect] would send it on when no route takes it
+  /// as it is, so [_to] decides for the route that opens in the end.
+  String _tidied(String location) {
+    if (_notFoundRoute == null) return location;
+
+    final Uri uri = Uri.parse(location);
+    final Uri carriable = NotFoundGoRoute.carriable(uri);
+
+    return carriable == uri ? location : carriable.toString();
   }
 
   /// [_to] with nothing recorded, and the history emptied unless the
@@ -2292,9 +2353,8 @@ class MagicRouter {
   bool _opensNotFound(String path) {
     if (_notFoundRoute == null) return false;
 
-    final Uri uri = RouteConfiguration.normalizeUri(Uri.parse(path));
     final RouteMatchList match = _router!.configuration.findMatch(
-      NotFoundGoRoute.carriable(uri),
+      RouteConfiguration.normalizeUri(Uri.parse(path)),
     );
 
     return match.lastOrNull?.route is NotFoundGoRoute;
@@ -2302,6 +2362,8 @@ class MagicRouter {
 
   /// The first registered route whose pattern [path] is an instance of.
   RouteDefinition? _findRoute(String path) {
+    if (!PageGoRoute.isDecodable(_bareLocation(path))) return null;
+
     for (final route in _allRoutes()) {
       if (route.isNotFound) continue;
       if (_pathMatchesPattern(path, route.fullPath)) return route;
@@ -2408,15 +2470,16 @@ class MagicRouter {
     // door. A cold-start deeplink routed through `MagicRoute.push` instead of
     // `MagicRoute.to` lands in the identical state, and this verb's whole
     // promise is to preserve a stack that does not exist yet.
+    final String location = _withReadableQuery(path);
     if (_router!.routerDelegate.currentConfiguration.isEmpty) {
-      _router!.go(path);
+      _router!.go(location);
 
       return;
     }
 
     _whenSettled(
       () => _askingOnce(() {
-        if (_uncoverShellOf(path)) _pushRecordingEntry(path);
+        if (_uncoverShellOf(location)) _pushRecordingEntry(location);
       }),
     );
   }
@@ -2486,7 +2549,7 @@ class MagicRouter {
 
     // 4. Use explicit fallback if provided.
     if (fallback != null) {
-      _router!.go(fallback);
+      _router!.go(_withReadableQuery(fallback));
     }
   }
 
@@ -2534,14 +2597,16 @@ class MagicRouter {
     //    goes back to the copy closest to the reader.
     final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
     final List<(RouteMatch, Uri)> pages = _pagesOf(stack);
-    final Uri wanted = RouteConfiguration.normalizeUri(Uri.parse(path));
+    final Uri wanted = RouteConfiguration.normalizeUri(
+      PageGoRoute.withReadableQuery(Uri.parse(path)),
+    );
     if (pages.isNotEmpty && _isLocation(pages.last.$2, wanted)) return;
 
     final int index = pages.lastIndexWhere(
       (page) => _isLocation(page.$2, wanted),
     );
     if (index < 0) {
-      final String target = fallback ?? path;
+      final String target = _withReadableQuery(fallback ?? path);
       final Uri opened = RouteConfiguration.normalizeUri(Uri.parse(target));
       _router!.go(target);
 
@@ -2674,7 +2739,8 @@ class MagicRouter {
       );
     }
 
-    _whenSettled(() => _askingOnce(() => _replace(path)));
+    final String location = _withReadableQuery(path);
+    _whenSettled(() => _askingOnce(() => _replace(location)));
   }
 
   /// [replace], once nothing that closes the top page is still pending.

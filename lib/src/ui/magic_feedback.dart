@@ -94,13 +94,15 @@ class MagicFeedback {
         type,
       );
     } else {
-      snackbarContent = WDiv(
-        className: '$styleClass flex flex-col px-4 py-3 rounded-lg shadow-lg',
-        children: [
-          WText(title, className: 'font-bold text-sm'),
-          if (message.isNotEmpty)
-            WText(message, className: 'text-sm mt-1 opacity-90'),
-        ],
+      snackbarContent = _announced(
+        WDiv(
+          className: '$styleClass flex flex-col px-4 py-3 rounded-lg shadow-lg',
+          children: [
+            WText(title, className: 'font-bold text-sm'),
+            if (message.isNotEmpty)
+              WText(message, className: 'text-sm mt-1 opacity-90'),
+          ],
+        ),
       );
     }
 
@@ -414,9 +416,11 @@ class MagicFeedback {
     if (MagicViewRegistry.instance.hasToastBuilder) {
       toastContent = MagicViewRegistry.instance.buildToast(message);
     } else {
-      toastContent = WDiv(
-        className: toastClass,
-        child: WText(message, className: 'text-sm text-center'),
+      toastContent = _announced(
+        WDiv(
+          className: toastClass,
+          child: WText(message, className: 'text-sm text-center'),
+        ),
       );
     }
 
@@ -427,6 +431,11 @@ class MagicFeedback {
   // Helpers
   // ---------------------------------------------------------------------------
 
+  /// [content] as a live region: it takes no focus and goes by itself, so a
+  /// screen reader would otherwise never speak it.
+  static Widget _announced(Widget content) =>
+      Semantics(container: true, liveRegion: true, child: content);
+
   /// The currently visible toast overlay entry and its auto-dismiss timer.
   ///
   /// Only one toast is shown at a time: a new toast replaces the current one
@@ -435,8 +444,8 @@ class MagicFeedback {
   static Timer? _toastTimer;
 
   /// Renders [content] as a transient overlay toast for [durationMs], pinned
-  /// to the bottom edge, or to the top edge when [atTop] is set (the snackbar
-  /// reads it from `view.snackbar.position`).
+  /// to the bottom edge (above an open keyboard), or to the top edge when
+  /// [atTop] is set (the snackbar reads it from `view.snackbar.position`).
   ///
   /// Delivery is via the router's [Navigator] overlay, NOT
   /// `ScaffoldMessenger.showSnackBar`: the whole magic UI layer is Wind-based
@@ -466,36 +475,42 @@ class MagicFeedback {
     _dismissToast();
 
     final OverlayEntry entry = OverlayEntry(
-      builder: (_) => Positioned(
+      builder: (context) => Positioned(
         left: 0,
         right: 0,
         top: atTop ? 0 : null,
-        bottom: atTop ? null : 0,
-        child: SafeArea(
-          minimum: atTop
-              ? const EdgeInsets.only(top: 24)
-              : const EdgeInsets.only(bottom: 24),
-          child: IgnorePointer(
-            child: Align(
-              alignment: atTop ? Alignment.topCenter : Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 180),
-                    builder: (_, value, child) =>
-                        Opacity(opacity: value, child: child),
-                    // A transparent Material gives the overlay subtree a real
-                    // DefaultTextStyle. Without it the toast text inherits the
-                    // root fallback style (the yellow double-underline debug
-                    // decoration), since the Navigator's Overlay sits above the
-                    // route's Material. Matches the snackbar/dialog/loading
-                    // builders, which already wrap their content in a Material.
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: content,
+        bottom: atTop ? null : MediaQuery.viewInsetsOf(context).bottom,
+        // The place above took the keyboard into account; content that pads
+        // itself by it would be lifted twice.
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: !atTop,
+          child: SafeArea(
+            minimum: atTop
+                ? const EdgeInsets.only(top: 24)
+                : const EdgeInsets.only(bottom: 24),
+            child: IgnorePointer(
+              child: Align(
+                alignment: atTop ? Alignment.topCenter : Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 180),
+                      builder: (_, value, child) =>
+                          Opacity(opacity: value, child: child),
+                      // A transparent Material gives the overlay subtree a real
+                      // DefaultTextStyle. Without it the toast text inherits the
+                      // root fallback style (the yellow double-underline debug
+                      // decoration), since the Navigator's Overlay sits above the
+                      // route's Material. Matches the snackbar/dialog/loading
+                      // builders, which already wrap their content in a Material.
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: content,
+                      ),
                     ),
                   ),
                 ),

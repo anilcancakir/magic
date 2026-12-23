@@ -241,7 +241,7 @@ Magic.toast('Item added to cart');
 Magic.toast('Copied!', duration: Duration(seconds: 1));
 ```
 
-Toasts are ideal for quick confirmations that don't require user interaction.
+Toasts are ideal for quick confirmations that don't require user interaction. A toast and a snackbar are live regions, so a screen reader speaks them as they appear; a builder registered on `MagicViewRegistry` sets its own semantics.
 
 <a name="configuration"></a>
 ## Configuration
@@ -302,7 +302,7 @@ Map<String, dynamic> get viewConfig => {
 
 | Key | Effect |
 |:---|:---|
-| `snackbar.position` | `'bottom'` (the default) or `'top'`; toasts always show at the bottom |
+| `snackbar.position` | `'bottom'` (the default) or `'top'`; toasts always show at the bottom, and what shows there stays above an open keyboard |
 | `dialog.barrier_dismissible` | Whether a tap on the barrier closes `Magic.dialog` and `Magic.confirm`; an explicit `Magic.dialog(barrierDismissible:)` wins |
 | `dialog.barrier_color`, `loading.barrier_class` | The barrier takes the `bg-*` colour of the className, `dark:` peers included; for a className without one, the dialog, confirm and loading overlays (all opened through `showDialog`) use the app's dialog theme `barrierColor` (an ambient `DialogTheme`, then `ThemeData.dialogTheme`), and `Colors.black54` when neither sets one |
 | `confirm.actions_class` | The row that holds the two buttons, the space above it (`mt-6`) included; the string replaces the default whole, so keep `flex flex-row` in it |

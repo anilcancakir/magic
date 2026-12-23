@@ -231,6 +231,126 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 
+  group('announcement', () {
+    for (final (String name, void Function() show, String label) in [
+      ('a toast', () => MagicFeedback.toast('Copied'), 'Copied'),
+      ('a snackbar', () => MagicFeedback.error('Oops', 'Again'), 'Oops\nAgain'),
+    ]) {
+      testWidgets('$name is a live region a screen reader speaks', (
+        tester,
+      ) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        await tester.pumpWidget(harness());
+
+        show();
+        await tester.pumpAndSettle();
+
+        final SemanticsNode region = find.semantics
+            .byPredicate((node) => node.flagsCollection.isLiveRegion)
+            .evaluate()
+            .single;
+        expect(region.label, label);
+
+        await tester.pump(const Duration(seconds: 5));
+        semantics.dispose();
+      });
+    }
+  });
+
+  testWidgets('a toast builder with a live region of its own is read once', (
+    tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    MagicViewRegistry.instance.setToastBuilder(
+      (message) => Semantics(liveRegion: true, child: Text('Own $message')),
+    );
+    addTearDown(MagicViewRegistry.instance.reset);
+    await tester.pumpWidget(harness());
+
+    MagicFeedback.toast('Copied');
+    await tester.pumpAndSettle();
+
+    final Iterable<SemanticsNode> regions = find.semantics
+        .byPredicate((node) => node.flagsCollection.isLiveRegion)
+        .evaluate();
+    expect(regions.map((node) => node.label), ['Own Copied']);
+
+    await tester.pump(const Duration(seconds: 3));
+    semantics.dispose();
+  });
+
+  group('the keyboard', () {
+    /// How far the toast ends above the bottom of the screen.
+    double gapBelow(WidgetTester tester) {
+      final Finder toast = find.ancestor(
+        of: find.text('Copied'),
+        matching: find.byType(WDiv),
+      );
+
+      return tester.view.physicalSize.height / tester.view.devicePixelRatio -
+          tester.getBottomLeft(toast.first).dy;
+    }
+
+    void openKeyboard(WidgetTester tester) {
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 260 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+    }
+
+    testWidgets('closed leaves a toast at the bottom', (tester) async {
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      expect(gapBelow(tester), 24);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('open puts a toast above it', (tester) async {
+      openKeyboard(tester);
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      expect(gapBelow(tester), 284);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('lifts a builder that pads itself once', (tester) async {
+      MagicViewRegistry.instance.setToastBuilder(
+        (message) => Builder(
+          builder: (context) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: WDiv(child: Text(message)),
+          ),
+        ),
+      );
+      addTearDown(MagicViewRegistry.instance.reset);
+      openKeyboard(tester);
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      expect(gapBelow(tester), 284);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('opening lifts the toast that shows', (tester) async {
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      openKeyboard(tester);
+      await tester.pump();
+
+      expect(gapBelow(tester), 284);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
   group('confirm actions row', () {
     double gapAboveButtons(WidgetTester tester) =>
         tester.getTopLeft(find.text('Cancel')).dy -
