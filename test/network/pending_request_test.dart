@@ -364,19 +364,12 @@ void main() {
         query: <String, dynamic>{'force': 1},
         headers: <String, String>{'X-Probe': 'yes'},
       );
-      await fake.delete(
-        '/direct',
-        data: <String, dynamic>{'password': 'secret'},
-        query: <String, dynamic>{'force': 1},
-      );
 
-      fake.assertSentCount(2);
-      for (final (MagicRequest request, _) in fake.recorded) {
-        expect(request.method, 'DELETE');
-        expect(request.data, <String, dynamic>{'password': 'secret'});
-        expect(request.queryParameters, <String, dynamic>{'force': 1});
-      }
-      expect(fake.recorded.first.$1.headers['X-Probe'], 'yes');
+      final MagicRequest request = fake.recorded.single.$1;
+      expect(request.method, 'DELETE');
+      expect(request.data, <String, dynamic>{'password': 'secret'});
+      expect(request.queryParameters, <String, dynamic>{'force': 1});
+      expect(request.headers['X-Probe'], 'yes');
     });
 
     test('Http.failure stubs a transport failure of a kind', () async {

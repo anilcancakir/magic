@@ -192,7 +192,7 @@ class _FakeGuard implements Guard, RefreshesUser {
     final changed = !sameValue(held.toMap(), user.toMap());
     setUser(user);
 
-    await Event.dispatch(AuthRestored(user, changed: changed));
+    await Event.dispatch(AuthRestored(user, changed: changed, refreshed: true));
 
     return user as T?;
   }

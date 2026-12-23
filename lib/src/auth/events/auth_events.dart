@@ -68,5 +68,20 @@ class AuthRestored extends MagicEvent {
   /// unchanged. Keep anything a listener must react to out of `hidden`.
   final bool changed;
 
-  AuthRestored(this.user, {this.guard = 'web', this.changed = true});
+  /// Whether `Auth.refreshUser()` asked for this user in a session that is
+  /// already running.
+  ///
+  /// The page that asked is mounted and has more to do with the answer (a
+  /// success message, a pop), so a listener that remounts the app on a
+  /// restore must leave it alone when this is true. False for every restore,
+  /// and for a refresh that is the first the backend confirms after one: the
+  /// restore's own answer was dropped or failed, so nothing has reacted to it.
+  final bool refreshed;
+
+  AuthRestored(
+    this.user, {
+    this.guard = 'web',
+    this.changed = true,
+    this.refreshed = false,
+  });
 }

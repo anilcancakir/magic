@@ -195,6 +195,46 @@ void main() {
       await guard.refreshUser<_User>();
 
       expect(restored.received.map((e) => e.changed), [true, false]);
+      expect(restored.received.map((e) => e.refreshed), [true, true]);
+    });
+
+    test('is no refresh while the restore before it was not heard', () async {
+      // The boot sync's answer is dropped for the newer one, so a listener
+      // that prepares the app on a restore has only this event to do it on.
+      final restored = _RecordingListener<AuthRestored>();
+      EventDispatcher.instance.register(AuthRestored, [() => restored]);
+      Vault.fake({
+        'auth_token': 'token-1',
+        'auth_user': jsonEncode({'id': 1, 'name': 'Cached'}),
+      });
+      final driver = manualDriver();
+      await guard.restore();
+
+      final refreshing = guard.refreshUser<_User>();
+      driver.answer(1, 1, 'After');
+      await refreshing;
+      driver.answer(0, 1, 'Before');
+      final again = guard.refreshUser<_User>();
+      driver.answer(2, 1, 'Later');
+      await again;
+
+      expect(restored.received.map((e) => e.refreshed), [false, true]);
+    });
+
+    test('answers null when a listener replaced the user it applied', () async {
+      await signIn();
+      Http.fake({
+        'user': Http.response({'id': 1, 'name': 'After'}),
+      });
+      void replace() {
+        guard.stateNotifier.removeListener(replace);
+        guard.setUser(_user(1, 'Edited'));
+      }
+
+      guard.stateNotifier.addListener(replace);
+
+      expect(await guard.refreshUser<_User>(), isNull);
+      expect(guard.user<_User>()?.name, 'Edited');
     });
 
     for (final (String reason, MagicResponse answer) in [
@@ -446,6 +486,7 @@ void main() {
       expect((await Auth.refreshUser<_User>())?.name, 'After');
       expect(Auth.user<_User>()?.name, 'After');
       expect(restored.received.single.changed, isTrue);
+      expect(restored.received.single.refreshed, isTrue);
 
       fake.refreshUserUsing(() => null);
       expect(await Auth.refreshUser<_User>(), isNull);

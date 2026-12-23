@@ -33,6 +33,22 @@ class _RefreshingGuard extends BaseGuard {
       );
 }
 
+/// A [_RefreshingGuard] whose token refresh waits for [open] before it asks.
+class _HeldRefreshGuard extends _RefreshingGuard {
+  _HeldRefreshGuard(this.held, this.open);
+
+  final Completer<void> held;
+  final Completer<void> open;
+
+  @override
+  Future<String?> getRefreshToken() async {
+    if (!held.isCompleted) held.complete();
+    await open.future;
+
+    return super.getRefreshToken();
+  }
+}
+
 /// Holds the [hold]-th request to [path] (counting from zero) before the
 /// interceptors added after it see it, as Dio's queued chain can.
 class _GateInterceptor extends MagicNetworkInterceptor {
@@ -291,6 +307,41 @@ void main() {
     expect(user?.getAttribute('plan'), 'pro');
     expect(guard.cachedToken, 'rotated-token');
     expect(notifications, 1);
+  });
+
+  test('a refresh another request started does not end refreshUser', () async {
+    // Both requests carry the expired token. The first refusal starts the
+    // refresh, and the second must wait for it instead of signing out.
+    await signInRefreshable();
+    final refreshHeld = Completer<void>();
+    final openRefresh = Completer<void>();
+    guard = _HeldRefreshGuard(refreshHeld, openRefresh);
+    Auth.manager
+      ..extend('refreshing', (_) => guard)
+      ..forgetGuards();
+    await guard.login(<String, dynamic>{
+      'token': 'old-token',
+      'refresh_token': 'old-refresh',
+    }, _User()..setRawAttributes({'id': 1}, sync: true));
+    panel.answerWith = (path, authorization) => switch ((path, authorization)) {
+      ('/refresh', _) => (200, '{"token": "rotated-token"}'),
+      ('/user', 'Bearer rotated-token') => (200, '{"id": 1, "plan": "pro"}'),
+      (_, 'Bearer rotated-token') => (200, '{}'),
+      _ => null,
+    };
+
+    final plans = Http.get('/plans');
+    await refreshHeld.future;
+    final refreshing = Auth.refreshUser<_User>();
+    final second = Auth.refreshUser<_User>();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    openRefresh.complete();
+
+    expect((await plans).statusCode, 200);
+    await refreshing;
+    expect((await second)?.getAttribute('plan'), 'pro');
+    expect(guard.check(), isTrue);
+    expect(guard.cachedToken, 'rotated-token');
   });
 
   test('refreshUser refused for good signs out, notifying once', () async {

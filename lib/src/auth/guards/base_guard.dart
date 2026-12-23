@@ -498,7 +498,20 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   /// account's token. The same holds for a change during the access-token
   /// write, which also skips the refresh-token write.
   @override
-  Future<bool> refreshToken() async {
+  Future<bool> refreshToken() {
+    late final Future<bool> refresh;
+    refresh = _tradeRefreshToken().whenComplete(() {
+      if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
+    });
+
+    return _refreshInFlight = refresh;
+  }
+
+  /// The token refresh in the air, for a user sync refused meanwhile: the
+  /// interceptor runs one refresh at a time and hands every other 401 back.
+  Future<bool>? _refreshInFlight;
+
+  Future<bool> _tradeRefreshToken() async {
     if (refreshEndpoint == null || refreshTokenKey == null) {
       return false;
     }
@@ -633,6 +646,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
     }
 
     Log.debug('Auth: Token loaded from storage');
+    _unheardRestore = _sessionEpoch;
 
     // 1. Load from cache first (instant)
     final epoch = _sessionEpoch;
@@ -681,20 +695,23 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   ///   is sent), or the guard has no [userEndpoint] or [userFactory].
   /// - The backend could not be reached, failed, or answered without a user.
   ///   The held user stays, with no notification.
-  /// - A sign-in, a sign-out, a [setUser] or a newer refresh landed while the
-  ///   request ran. Theirs is the state that stays.
+  /// - A sign-in, a sign-out, a [setUser] or a newer refresh landed before
+  ///   this answered. Theirs is the state that stays.
   /// - The backend refused the current token with a 401 or a 403. That is its
   ///   verdict on the session, so the guard signs out, as [restore] does. A
-  ///   refusal of a token that was refreshed meanwhile is asked once more
-  ///   under the current one.
+  ///   refusal of a token that was refreshed meanwhile, or is being refreshed
+  ///   for another request, is asked once more under the current one.
   @override
   Future<T?> refreshUser<T extends Model>() async {
     // The token of a sign-in still being stored goes back if a write fails,
     // and its user must not be left behind under the previous one.
     if (cachedToken == null || _signingIn != null) return null;
 
-    return await _syncUserFromApi() as T?;
+    return await _syncUserFromApi(requested: true) as T?;
   }
+
+  /// The [_sessionEpoch] of a [restore] no [AuthRestored] has followed yet.
+  int? _unheardRestore;
 
   /// Sync user data from API, answering the user it applied, or null.
   ///
@@ -726,9 +743,11 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   /// An applied 200 dispatches [AuthRestored] with `changed` false when the
   /// answer serializes the same as the user held before it, so a listener
   /// that remounts or refetches on it can skip a sync that only confirmed the
-  /// cache.
+  /// cache. Its `refreshed` is true for a sync [refreshUser] [requested],
+  /// except when it is the first to be heard after a [restore].
   Future<Authenticatable?> _syncUserFromApi({
     bool afterRotation = false,
+    bool requested = false,
   }) async {
     if (userEndpoint == null || userFactory == null) {
       Log.debug(
@@ -765,13 +784,21 @@ abstract class BaseGuard implements Guard, RefreshesUser {
         // away a valid session because the phone went through a tunnel, and
         // said "Token invalid" about a server that never spoke.
         if (response.statusCode == 401 || response.statusCode == 403) {
+          // A refresh another request started decides about this same token,
+          // and signs out by itself when it fails.
+          await _refreshInFlight;
+          if (_sessionEpoch != sentEpoch) return null;
+
           if (cachedToken != sentToken && !afterRotation) {
             Log.debug(
               'Auth: user sync refused a token the guard has since replaced; '
               're-checking under the current one',
             );
 
-            return await _syncUserFromApi(afterRotation: true);
+            return await _syncUserFromApi(
+              afterRotation: true,
+              requested: requested,
+            );
           }
 
           Log.warning('Auth: Token rejected by the server, logging out');
@@ -819,10 +846,14 @@ abstract class BaseGuard implements Guard, RefreshesUser {
 
       Log.info('Auth: User synced from API');
 
-      // Dispatch updated event
-      await Event.dispatch(AuthRestored(user, changed: changed));
+      final refreshed = requested && _unheardRestore != _sessionEpoch;
+      _unheardRestore = null;
+      await Event.dispatch(
+        AuthRestored(user, changed: changed, refreshed: refreshed),
+      );
 
-      return user;
+      // A listener of either notification may have set another user since.
+      return identical(_user, user) ? user : null;
     } catch (e) {
       // Keep cached user if sync fails
       Log.error('Auth: Sync failed: $e');

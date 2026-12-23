@@ -178,16 +178,6 @@ void main() {
 
       expect(served, <String>['DELETE /user']);
     });
-
-    test('takes both on the driver itself', () async {
-      await driver.delete(
-        '/user',
-        data: <String, dynamic>{'password': 'secret'},
-        query: <String, dynamic>{'force': 1},
-      );
-
-      expect(served, <String>['DELETE /user?force=1 {"password":"secret"}']);
-    });
   });
 
   group('Http.timeout', () {

@@ -478,8 +478,8 @@ It reads the `endpoints.user` route the restore sync reads, sets and caches the 
 |:---|:---|
 | Nobody is signed in, or a sign-in is still storing its token | No request is sent |
 | The backend could not be reached, failed, or answered without a user | The user stays as it was |
-| A sign-in, a sign-out, a `setUser()` or a newer refresh landed while the request ran | Theirs stays; the late answer is dropped |
-| The backend refused the token with a 401 or a 403 | It ends, as it does for a restore, after the interceptor tried its [token refresh](#auto-token-refresh) |
+| A sign-in, a sign-out, a `setUser()` or a newer refresh landed before it answered | Theirs stays; the late answer is dropped |
+| The backend refused the token with a 401 or a 403 | It ends, as it does for a restore. A 401 gets the interceptor's [token refresh](#auto-token-refresh) first, one another request already started included; a 403 does not |
 
 A custom guard has it by extending `BaseGuard`. One that implements `Guard` alone adds the `RefreshesUser` contract; without it the call throws an `UnsupportedError`.
 
@@ -490,7 +490,7 @@ A custom guard has it by extending `BaseGuard`. One that implements `Guard` alon
 
 - **`AuthLogin`** fires at the end of `startSession`, once the token (when given) is persisted and the user is set and cached. Not fired on a restore; a restored user announces itself through `AuthRestored` instead. Skipped when the session ended or was replaced while the user was being cached, so a sign-out racing a sign-in never gets a stray `AuthLogin` for the session it just ended.
 - **`AuthLogout`** fires from `logout()`, after the `stateNotifier` bump and before a rethrown Vault failure. It carries the user held when the logout began (`null` for a guest), and a guest logout still dispatches. It means "the in-memory session ended", not "the credentials are gone": it fires even when a Vault delete failed, so a listener releasing server-side state must still gate on `Auth.hasToken()`.
-- **`AuthRestored`** fires only after an API-confirmed sync (the `/user` fetch of `BaseGuard`'s `restore()` and `refreshUser()`), never for the cache-only step that runs first. A sign-in or sign-out racing that sync suppresses it the same way `AuthLogin` is suppressed. Its `changed` field is `false` when the synced user serialises (`toMap()`, compared deeply) the same as the user the guard held before the sync, the usual warm cold boot, and `true` when an attribute moved or no user was held; a listener that remounts or refetches on it should skip `changed: false`. It defaults to `true` for an event built by hand.
+- **`AuthRestored`** fires only after an API-confirmed sync (the `/user` fetch of `BaseGuard`'s `restore()` and `refreshUser()`), never for the cache-only step that runs first. A sign-in or sign-out racing that sync suppresses it the same way `AuthLogin` is suppressed. Its `changed` field is `false` when the synced user serialises (`toMap()`, compared deeply) the same as the user the guard held before the sync, the usual warm cold boot, and `true` when an attribute moved or no user was held; a listener that remounts or refetches on it should skip `changed: false`. It defaults to `true` for an event built by hand. Its `refreshed` field is `true` when `Auth.refreshUser()` asked in a running session: the page that asked is still mounted, so a listener that remounts the app must leave it alone. It is `false` for a restore and for a refresh that is the first the backend confirms after one.
 
 ```dart
 class LogAuthEvents extends MagicListener<AuthLogout> {
