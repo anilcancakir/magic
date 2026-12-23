@@ -439,6 +439,8 @@ void _submit() async {
 
 ### Preventing Double Submissions
 
+When the page closes and disposes the form before the action ends, `process()` still answers the action's result or throws its error, and `set()` and `setValue()` do nothing. Reading a field of a disposed form fails, so read what you need before the `await`.
+
 `process()` throws a `StateError` if the form is already processing, preventing concurrent submissions:
 
 ```dart

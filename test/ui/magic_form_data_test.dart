@@ -37,6 +37,54 @@ void main() {
     });
   });
 
+  group('MagicFormData closed while process() waits', () {
+    late Completer<int> action;
+    late MagicFormData form;
+    late Future<int> run;
+
+    setUp(() {
+      action = Completer<int>();
+      form = MagicFormData({'name': 'Ada', 'accepted': false});
+      run = form.process(() => action.future);
+      form.dispose();
+    });
+
+    test('answers the result of the action', () async {
+      action.complete(42);
+
+      expect(await run, 42);
+    });
+
+    test('throws the error of the action', () async {
+      action.completeError(const FormatException('refused'));
+
+      await expectLater(run, throwsFormatException);
+    });
+
+    test('ignores a write', () async {
+      form.set('name', 'Grace');
+      form.setValue('accepted', true);
+      action.complete(42);
+      await run;
+
+      expect(form.data, isEmpty);
+    });
+
+    test('still fails on a read', () {
+      expect(() => form.get('name'), throwsAssertionError);
+      expect(() => form['name'], throwsAssertionError);
+      expect(() => form.value<bool>('accepted'), throwsAssertionError);
+    });
+  });
+
+  test('an open form still fails on a write to an unknown field', () {
+    final MagicFormData form = MagicFormData({'name': ''});
+    addTearDown(form.dispose);
+
+    expect(() => form.set('nope', ''), throwsAssertionError);
+    expect(() => form.setValue('nope', 1), throwsAssertionError);
+  });
+
   group('MagicFormData.process()', () {
     late _TestController controller;
     late MagicFormData form;
