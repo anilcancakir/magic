@@ -666,7 +666,7 @@ if (isOutdated && mounted && MagicRoute.topLocation == from) {
 - A location does not identify one page instance: somebody who leaves `/a` and opens `/a` again before the check answers passes the comparison, although the screen that started the work is gone. So check `mounted` as well where a screen starts the work.
 - It holds the path and the query, encoded as in the address (`/items/a%20b?q=1`), so the same page with another query is another location.
 - `MagicRouter.instance.currentLocation` names the page built last instead. Over a layout that can be the page beneath a pushed one, and it changes only when a page builds.
-- It changes as soon as a navigation is applied, before the next frame. Two moves take longer: a page with a `canDismiss` guard is on top until it has closed, and on the web `back()` waits for the browser.
+- It changes as soon as a navigation is applied, for most before the call returns. Two take longer: every navigation away from a page with a `canDismiss` guard, `push()` included, is applied a moment later, and on the web `back()` waits for the browser. A navigation asked for while such a `back()` is pending runs after it, so there the comparison can still pass for a page that is about to close.
 - It is `null` until the first page is open, also between a `to()` and the first frame. In a middleware's `redirectTarget` it still names the page being left.
 - A dialog or a bottom sheet opened with `Magic.dialog`, `showDialog` or `showModalBottomSheet` is not a location: `topLocation` keeps naming the page under it. A [bottom sheet route](#bottom-sheet-routes) is one.
 

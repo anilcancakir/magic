@@ -199,6 +199,19 @@ void main() {
     expect(MagicRoute.topLocation, '/a');
   });
 
+  testWidgets('a push from a page that asks before it closes comes later', (
+    tester,
+  ) async {
+    await mount(tester, '/a');
+    MagicRoute.to('/guarded');
+    await tester.pumpAndSettle();
+
+    MagicRoute.push('/b');
+    expect(MagicRoute.topLocation, '/guarded');
+    await tester.pumpAndSettle();
+    expect(MagicRoute.topLocation, '/b');
+  });
+
   testWidgets('a redirect sees the page it leaves, and lands on its target', (
     tester,
   ) async {

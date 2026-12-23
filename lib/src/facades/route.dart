@@ -616,7 +616,7 @@ class MagicRoute {
   /// // Ask before a push that follows an await: has the person moved on?
   /// final String? from = MagicRoute.topLocation;
   /// final bool isOutdated = await check();
-  /// if (isOutdated && MagicRoute.topLocation == from) {
+  /// if (isOutdated && mounted && MagicRoute.topLocation == from) {
   ///   MagicRoute.push('/update');
   /// }
   /// ```

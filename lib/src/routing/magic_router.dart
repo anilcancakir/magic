@@ -2852,19 +2852,24 @@ class MagicRouter {
   ///
   /// [currentLocation] names the page built last: over a layout that can be
   /// the page beneath a pushed one, and it changes only when a page builds.
-  /// This one changes the moment a navigation is applied: before the call
-  /// returns, except that a page with an exit guard (`canDismiss`) closes a
-  /// moment later, and that on the web a `back()` waits for the browser.
+  /// This one changes the moment a navigation is applied. That is before the
+  /// call returns, with two exceptions: every navigation away from a page with
+  /// an exit guard (`canDismiss`), a push included, is applied a moment later,
+  /// and on the web a `back()` waits for the browser, and so does a navigation
+  /// asked for meanwhile.
   ///
   /// It is null before the first page is open, and while the `redirectTarget`
   /// of a middleware runs it still names the page being left. A dialog or sheet
   /// opened with `showDialog`, `Magic.dialog` or the like has no location and
   /// changes nothing here; a route declared with `.overlay()` has one.
   ///
+  /// It does not identify a page instance: the same location opened again
+  /// compares equal, so a screen checks `mounted` as well.
+  ///
   /// ```dart
   /// final String? from = MagicRouter.instance.topLocation;
   /// final bool isOutdated = await check();
-  /// if (isOutdated && MagicRouter.instance.topLocation == from) {
+  /// if (isOutdated && mounted && MagicRouter.instance.topLocation == from) {
   ///   MagicRoute.push('/update');
   /// }
   /// ```
