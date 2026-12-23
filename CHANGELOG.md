@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **A request keeps the credential it was made with when the session is replaced right after the call.** The driver reads the token on a later turn than the call, so such a request went out with the credential of the session that followed. A request made without a credential, a token refreshed meanwhile and a token set by an interceptor work as before, and after a sign-out the request still carries none. (`lib/src/auth/auth_interceptor.dart`, `lib/src/network/drivers/dio_network_driver.dart`, `doc/security/authentication.md`)
+- **A request keeps the credential it was made with.** The driver notes the credential as the request is made, so a session that starts right after the call does not change it. A request made without a credential, a refreshed token and a token set by an interceptor work as before. (`lib/src/auth/auth_interceptor.dart`, `lib/src/network/drivers/dio_network_driver.dart`, `doc/security/authentication.md`)
 
 ## [1.14.0] - 2026-12-23
 

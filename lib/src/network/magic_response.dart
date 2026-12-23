@@ -46,7 +46,7 @@ class MagicRequest {
   final int? id;
 
   /// The credential this request was made with, when the session was replaced
-  /// before the first interceptor ran; null in every other case. Handed to
+  /// before the next interceptor ran; null in every other case. Handed to
   /// `onRequest` only: afterwards the headers say what was sent.
   @internal
   final String? keptCredential;

@@ -66,8 +66,8 @@ class AuthInterceptor extends MagicNetworkInterceptor
   }
 
   /// Attach the guard's token, or the credential the request was made with
-  /// when its session was replaced right after the call. After a sign-out the
-  /// guard holds no token, and neither is attached.
+  /// when its session was replaced on the way here. After a sign-out the guard
+  /// holds no token, and neither is attached.
   @override
   dynamic onRequest(MagicRequest request) {
     final guard = Auth.guard();

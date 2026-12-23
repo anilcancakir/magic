@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -154,6 +155,45 @@ void main() {
     expect(transport.credentials, ['Bearer first']);
   });
 
+  for (final int ahead in [0, 1, 3]) {
+    // One turn per interceptor, the driver's own and the auth one included.
+    for (int turns = 0; turns <= ahead + 3; turns++) {
+      test('it is kept $turns turns after the call, '
+          'behind $ahead interceptors', () async {
+        for (int i = 0; i < ahead; i++) {
+          driver.addInterceptor(_Before(() async {}));
+        }
+        driver.addInterceptor(AuthInterceptor());
+        await login('first');
+
+        final Future<MagicResponse> answer = Http.get('/notes');
+        for (int turn = 0; turn < turns; turn++) {
+          await Future<void>(() {});
+        }
+        await Future.wait([login('second'), answer]);
+
+        expect(transport.credentials, ['Bearer first']);
+      });
+    }
+  }
+
+  test('one an interceptor signed in is kept from then on', () async {
+    driver
+      ..addInterceptor(_Before(() => login('guest')))
+      ..addInterceptor(
+        _Before(() async {
+          // Runs after this interceptor and before the next one starts.
+          Timer.run(() => login('second'));
+        }),
+      )
+      ..addInterceptor(_Before(() async {}))
+      ..addInterceptor(AuthInterceptor());
+
+    await Http.get('/notes');
+
+    expect(transport.credentials, ['Bearer guest']);
+  });
+
   group('a sign-out right after the call', () {
     test('sends no credential once the token is gone', () async {
       late Future<void> logout;
@@ -212,6 +252,55 @@ void main() {
       await Http.get('/notes');
 
       expect(transport.credentials, ['Bearer guest']);
+    });
+
+    test('and so does it behind other interceptors', () async {
+      driver
+        ..addInterceptor(_Before(() async {}))
+        ..addInterceptor(_Before(() async {}))
+        ..addInterceptor(AuthInterceptor());
+
+      final Future<MagicResponse> answer = Http.get('/notes');
+      await login('first');
+      await Future<void>(() {});
+      await Future.wait([login('second'), answer]);
+
+      expect(transport.credentials, ['Bearer second']);
+    });
+
+    test('an interceptor of Dio itself can rotate the token', () async {
+      driver
+        ..configureDriver((Dio dio) {
+          dio.interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) async {
+                await (Auth.guard() as BaseGuard).storeToken('rotated');
+                handler.next(options);
+              },
+            ),
+          );
+        })
+        ..addInterceptor(AuthInterceptor());
+      await login('first');
+
+      await Http.get('/notes');
+
+      expect(transport.credentials, ['Bearer rotated']);
+    });
+
+    test('an interceptor can rotate it behind and ahead of others', () async {
+      driver
+        ..addInterceptor(_Before(() async {}))
+        ..addInterceptor(
+          _Before(() => (Auth.guard() as BaseGuard).storeToken('rotated')),
+        )
+        ..addInterceptor(_Before(() async {}))
+        ..addInterceptor(AuthInterceptor());
+      await login('first');
+
+      await Http.get('/notes');
+
+      expect(transport.credentials, ['Bearer rotated']);
     });
 
     test('an interceptor can rotate the token', () async {

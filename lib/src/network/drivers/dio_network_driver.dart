@@ -18,9 +18,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
   /// that only sees Dio's options (an error, a response) can still name it.
   static const String _requestIdKey = 'magic.request_id';
 
-  /// Where [KeepsCredential.noteCredential]'s answer travels in
-  /// [RequestOptions.extra]. It stays a function there, so a consumer that
-  /// prints the map prints no credential.
+  /// Where a request's [_CredentialNote] travels in [RequestOptions.extra].
   static const String _credentialKey = 'magic.credential';
 
   /// Where the [MagicNetworkFailure] of an interceptor's own answer travels in
@@ -46,6 +44,9 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
   /// The interceptor that is asked for the credential of each request as it is
   /// made.
   KeepsCredential? _credentials;
+
+  /// The interceptors that note the session around their work.
+  final Set<Interceptor> _chained = {};
 
   final String baseUrl;
   final int timeout;
@@ -77,100 +78,123 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          if (!options.extra.containsKey(_requestIdKey)) {
+          final _CredentialNote? note = _noteOf(options);
+          if (options.extra.containsKey(_requestIdKey)) {
+            // Sent again later, by which time the session may have moved on.
+            note?.renew();
+          } else {
             options.extra[_requestIdKey] = ++_lastRequestId;
-            _settleCredential(options);
+            note?.check();
           }
           handler.next(options);
         },
       ),
     );
+    _chained.addAll(_dio.interceptors);
   }
 
   @override
   void addInterceptor(MagicNetworkInterceptor interceptor) {
     if (interceptor case final KeepsCredential keeper) _credentials = keeper;
 
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) async {
-          // Convert Dio RequestOptions to MagicRequest
-          final magicRequest = MagicRequest(
-            url: options.path,
-            method: options.method,
-            headers: Map<String, dynamic>.from(options.headers),
-            data: options.data,
-            queryParameters: options.queryParameters,
-            id: _requestId(options),
-            keptCredential: _credentialOf(options),
-          );
+    late final Interceptor wrapper;
+    wrapper = InterceptorsWrapper(
+      onRequest: (options, handler) async {
+        final _CredentialNote? note = _noteOf(options);
+        if (_followsOwn(wrapper)) {
+          note?.check();
+        } else {
+          note?.renew();
+        }
+        note?.enter();
 
-          final result = await interceptor.onRequest(magicRequest);
+        // Convert Dio RequestOptions to MagicRequest
+        final magicRequest = MagicRequest(
+          url: options.path,
+          method: options.method,
+          headers: Map<String, dynamic>.from(options.headers),
+          data: options.data,
+          queryParameters: options.queryParameters,
+          id: _requestId(options),
+          keptCredential: note?.kept,
+        );
 
-          if (result is MagicRequest) {
-            // Apply changes back to Dio options
-            options.path = result.url;
-            options.method = result.method;
-            options.headers.addAll(result.headers);
-            options.data = result.data;
-            if (result.queryParameters != null) {
-              options.queryParameters = result.queryParameters!;
-            }
+        final result = await interceptor.onRequest(magicRequest);
+        note?.leave();
+
+        if (result is MagicRequest) {
+          // Apply changes back to Dio options
+          options.path = result.url;
+          options.method = result.method;
+          options.headers.addAll(result.headers);
+          options.data = result.data;
+          if (result.queryParameters != null) {
+            options.queryParameters = result.queryParameters!;
           }
+        }
 
-          handler.next(options);
-        },
-        onResponse: (response, handler) async {
-          // Convert Dio Response to MagicResponse and call interceptor
-          final magicResponse = _toMagicResponse(response);
-          await interceptor.onResponse(magicResponse);
-          handler.next(response);
-        },
-        onError: (error, handler) async {
-          // Convert DioException to MagicError
-          final magicRequest = MagicRequest(
-            url: error.requestOptions.path,
-            method: error.requestOptions.method,
-            headers: Map<String, dynamic>.from(error.requestOptions.headers),
-            data: error.requestOptions.data,
-            queryParameters: error.requestOptions.queryParameters,
-            id: _requestId(error.requestOptions),
-          );
+        handler.next(options);
+      },
+      onResponse: (response, handler) async {
+        // Convert Dio Response to MagicResponse and call interceptor
+        final magicResponse = _toMagicResponse(response);
+        await interceptor.onResponse(magicResponse);
+        handler.next(response);
+      },
+      onError: (error, handler) async {
+        // Convert DioException to MagicError
+        final magicRequest = MagicRequest(
+          url: error.requestOptions.path,
+          method: error.requestOptions.method,
+          headers: Map<String, dynamic>.from(error.requestOptions.headers),
+          data: error.requestOptions.data,
+          queryParameters: error.requestOptions.queryParameters,
+          id: _requestId(error.requestOptions),
+        );
 
-          MagicResponse? magicResponse;
-          if (error.response != null) {
-            magicResponse = _toMagicResponse(error.response!);
-          }
+        MagicResponse? magicResponse;
+        if (error.response != null) {
+          magicResponse = _toMagicResponse(error.response!);
+        }
 
-          final magicError = MagicError(
-            request: magicRequest,
-            response: magicResponse,
-            message: error.message,
-            failure: _failureOf(error),
-          );
+        final magicError = MagicError(
+          request: magicRequest,
+          response: magicResponse,
+          message: error.message,
+          failure: _failureOf(error),
+        );
 
-          final result = await interceptor.onError(magicError);
+        final result = await interceptor.onError(magicError);
 
-          if (result is MagicResponse) {
-            // Interceptor resolved the error (e.g., after retry)
-            handler.resolve(
-              Response(
-                requestOptions: error.requestOptions,
-                data: result.data,
-                statusCode: result.statusCode,
-                headers: Headers.fromMap(
-                  result.headers.map((k, v) => MapEntry(k, [v.toString()])),
-                ),
-                extra: {_failureKey: result.failure},
+        if (result is MagicResponse) {
+          // Interceptor resolved the error (e.g., after retry)
+          handler.resolve(
+            Response(
+              requestOptions: error.requestOptions,
+              data: result.data,
+              statusCode: result.statusCode,
+              headers: Headers.fromMap(
+                result.headers.map((k, v) => MapEntry(k, [v.toString()])),
               ),
-            );
-          } else {
-            // Continue with error
-            handler.next(error);
-          }
-        },
-      ),
+              extra: {_failureKey: result.failure},
+            ),
+          );
+        } else {
+          // Continue with error
+          handler.next(error);
+        }
+      },
     );
+    _chained.add(wrapper);
+    _dio.interceptors.add(wrapper);
+  }
+
+  /// Whether the interceptor ahead of [wrapper] is one of this driver's, and
+  /// not one added to Dio itself, whose changes to the session nobody sees.
+  bool _followsOwn(Interceptor wrapper) {
+    final int index = _dio.interceptors.indexOf(wrapper);
+
+    return index > 0 && _chained.contains(_dio.interceptors[index - 1]);
   }
 
   /// Configure the underlying Dio instance directly.
@@ -484,20 +508,13 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
 
   /// The [RequestOptions.extra] of a request being made now.
   Map<String, dynamic>? _noteCredential() {
-    final String? Function()? note = _credentials?.noteCredential();
+    final KeepsCredential? keeper = _credentials;
 
-    return note == null ? null : {_credentialKey: note};
+    return keeper == null ? null : {_credentialKey: _CredentialNote(keeper)};
   }
 
-  /// Ask the note once, before any interceptor can change the session itself.
-  static void _settleCredential(RequestOptions options) {
-    final String? kept = _credentialOf(options);
-    options.extra.remove(_credentialKey);
-    if (kept != null) options.extra[_credentialKey] = () => kept;
-  }
-
-  static String? _credentialOf(RequestOptions options) =>
-      (options.extra[_credentialKey] as String? Function()?)?.call();
+  static _CredentialNote? _noteOf(RequestOptions options) =>
+      options.extra[_credentialKey] as _CredentialNote?;
 
   MagicResponse _toMagicResponse(Response response) {
     return MagicResponse(
@@ -550,5 +567,47 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
     return _lostConnection.hasMatch(cause)
         ? MagicNetworkFailure.connection
         : MagicNetworkFailure.unknown;
+  }
+}
+
+/// What one request knows of the session it was made in, on its way through
+/// the interceptors.
+///
+/// Dio starts each interceptor on a turn of its own. A session replaced
+/// between two of them belongs to somebody else, and the request keeps its
+/// credential; one replaced while an interceptor runs is that interceptor's
+/// work, and the request follows it.
+class _CredentialNote {
+  _CredentialNote(this._keeper) {
+    renew();
+  }
+
+  final KeepsCredential _keeper;
+
+  /// Answers the noted credential once its session was replaced.
+  String? Function()? _replaced;
+
+  /// Whether what the running interceptor signs in counts for the request.
+  bool _isFollowing = false;
+
+  /// The credential the request goes out with whatever the session is now.
+  String? kept;
+
+  /// Note the session held now.
+  void renew() => _replaced = _keeper.noteCredential();
+
+  /// Keep the noted credential when its session was replaced since.
+  void check() => kept ??= _replaced?.call();
+
+  /// An interceptor starts. A credential that came between two interceptors
+  /// to a request made without one is not noted: such a request takes the
+  /// token held when it is sent.
+  void enter() {
+    _isFollowing = _replaced != null || _keeper.noteCredential() == null;
+  }
+
+  /// The interceptor has returned.
+  void leave() {
+    if (_isFollowing) renew();
   }
 }
