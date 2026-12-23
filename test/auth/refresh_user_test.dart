@@ -196,6 +196,35 @@ void main() {
       expect(await Vault.get('auth_user'), isNull);
     });
 
+    test('a failed write keeps the older copy of the same user', () async {
+      Log.fake();
+      Http.fake((_) => Http.failure(MagicNetworkFailure.connection));
+      Vault.fake({
+        'auth_token': 'token-1',
+        'auth_user': jsonEncode({'id': 1, 'name': 'Before'}),
+      }).throwOnPut(StateError('locked'));
+
+      await _guard().cacheUser(_user(1, 'After'));
+
+      final restarted = _guard();
+      await restarted.restore();
+      expect(restarted.user<_User>()?.name, 'Before');
+    });
+
+    test('a failed write removes a copy that names no user', () async {
+      Log.fake();
+      for (final (String cached, _User user) in [
+        ('not json', _user(1, 'After')),
+        ('{"name":"Before"}', _User()..setRawAttributes({'name': 'After'})),
+      ]) {
+        Vault.fake({'auth_user': cached}).throwOnPut(StateError('locked'));
+
+        await _guard().cacheUser(user);
+
+        expect(await Vault.get('auth_user'), isNull, reason: cached);
+      }
+    });
+
     test('a vault that refuses the write and the removal is logged', () async {
       final log = Log.fake();
       Vault.fake()

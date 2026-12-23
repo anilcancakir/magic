@@ -69,7 +69,7 @@ if (Auth.check()) {
 
 **Restoration process:**
 1. Load token from Vault (secure storage)
-2. Load user from local cache (instant UI); it holds the user's `toMap()` with an enum as its name (one with its own `toJson()` in that form, which `EnumCast` cannot read back). A user that cannot be cached leaves no older one behind
+2. Load user from local cache (instant UI); it holds the user's `toMap()` with an enum as its name (one with its own `toJson()` in that form, which `EnumCast` cannot read back). A user that cannot be cached leaves no other user behind, while an older copy of the same one stays
 3. Fetch fresh user from API endpoint in background (syncs data)
 
 If API sync fails, the cached user remains authenticated. A sign-in or sign-out that lands while it is in the air wins over a late 401 or 200 about the restored token; a token refresh does not count as one, so a 200 under the refreshed token is still applied, and a 401 or 403 about a replaced token is re-checked once under the current one.

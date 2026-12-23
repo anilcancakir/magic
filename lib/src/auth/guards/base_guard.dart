@@ -456,26 +456,46 @@ abstract class BaseGuard implements Guard, RefreshesUser {
 
   /// Cache user data to Vault.
   ///
-  /// A failure is logged, not thrown, and removes the user cached before: that
-  /// one may be another account's, and a restore would pair it with the token
-  /// now stored.
+  /// A failure is logged, not thrown. The copy cached before stays when it is
+  /// of the same user, and is removed otherwise: a restore would pair another
+  /// account's user with the token now stored.
   Future<void> cacheUser(Authenticatable user) async {
     try {
       final data = Model.encodable(user, user.toMap());
       await Vault.put(userCacheKey, jsonEncode(data));
     } catch (e) {
       Log.warning('Auth: Failed to cache user: $e');
-      await _dropStaleUserCache();
+      await _dropOtherCachedUser(user);
     }
   }
 
-  /// Remove the user a failed [cacheUser] left in the cache. A failure here is
-  /// logged as well: the session itself is stored and stays.
-  Future<void> _dropStaleUserCache() async {
+  /// Remove the copy a failed [cacheUser] left, unless it is of [user]. A
+  /// failure here is logged as well: the session itself is stored and stays.
+  Future<void> _dropOtherCachedUser(Authenticatable user) async {
     try {
+      if (await _isCached(user)) return;
+
       await clearUserCache();
     } catch (e) {
       Log.warning('Auth: Failed to remove the older cached user: $e');
+    }
+  }
+
+  /// Whether the cached copy carries the id of [user]. One that cannot be read
+  /// does not.
+  Future<bool> _isCached(Authenticatable user) async {
+    try {
+      final id = user.authIdentifier;
+      final cached = jsonDecode(await Vault.get(userCacheKey) ?? 'null');
+
+      return id != null &&
+          cached is Map &&
+          '${cached[user.authIdentifierName]}' == '$id';
+    } catch (e) {
+      // The type only: a FormatException quotes the user data it stopped at.
+      Log.warning('Auth: Older cached user unreadable (${e.runtimeType})');
+
+      return false;
     }
   }
 
