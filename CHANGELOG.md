@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-23
+
 ### Added
 
 - **`Http.delete` takes `data` and `query` beside `headers`.** It was the one verb that took neither, so a route such as `DELETE /user` that asks for the password again could not be called through the facade. `Http.timeout(...).delete` takes them too, `Http.fake()` records both, and `AuthInterceptor` sends both again when it repeats a refused DELETE after a token refresh. `NetworkDriver` is unchanged, so a class that implements it still compiles: a DELETE with a body or a query goes through `SendsRequests`, as PATCH does, and throws an `UnsupportedError` on a driver without it. (`lib/src/facades/http.dart`, `lib/src/network/`, `lib/src/auth/auth_interceptor.dart`) (#369)
@@ -24,7 +26,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A user sync refused while another request's token refresh runs waits for that refresh.** On an expired token a restore's sync and any other request got a 401 together; the interceptor refreshed for the first and handed the second back, and the guard read that as the server's verdict and signed out a session that was about to be valid. (`lib/src/auth/guards/base_guard.dart`) (#371)
-- **`setUser` on the guard of `Auth.fake()` now notifies `Auth.stateNotifier` once, as the real guard does.** A widget test that changed the user while a page was mounted never rebuilt it, although the app would. A test that counts notifications around a faked `setUser` sees one more. (`lib/src/testing/fake_auth_manager.dart`) (#370)
+- **`setUser` on the guard of `Auth.fake()` now notifies `Auth.stateNotifier` once, as the real guard does.** A widget test that changed the user while a page was mounted never rebuilt it, although the app would. A test that counts notifications around a faked `setUser` sees one more, and a test of a form that calls `setUser` before it leaves its page now sees the page rebuild, as in the app. (`lib/src/testing/fake_auth_manager.dart`) (#370)
 - **`Launch` no longer writes a whole URL, address or number to the log when a launch fails.** The query of a signed link is a credential, and the log reaches the device log and crash reports. The entry now names the scheme, the host of a web link and the kind of error, and a URL that does not parse leaves none of its text. (`lib/src/launch/launch_service.dart`) (#377)
 - **A route that fails is logged by its path, without the query.** A deep link that matched no route, or whose redirect threw, left its whole address in the log, a reset or sign-in token included. (`lib/src/routing/magic_router.dart`)
 - **On the web, `MagicRoute.back()` from a page `to()` opened steps the browser back instead of adding an entry.** Settings, `to('/auth/login')`, `back()` left `[settings, login, settings]` in the browser, so its own Back reopened the sign-in page. It steps only while the entry before is known to be the page `to()` was called from, and opens the recorded page as a new entry otherwise, as before. (`lib/src/routing/magic_router.dart`)
