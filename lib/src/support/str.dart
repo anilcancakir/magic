@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../facades/lang.dart';
 
 /// Locale-aware string casing and initials, Laravel's `Str` helper ported to
@@ -143,6 +145,50 @@ abstract final class Str {
     return value
         .replaceAll(_leadingOrTrailingSquishable, '')
         .replaceAll(_squishable, ' ');
+  }
+
+  /// A random version 4 UUID (RFC 9562) in lower case, from the platform's
+  /// cryptographically secure source.
+  ///
+  /// The idempotency key of a write that may be sent twice: make it once, keep
+  /// it with the write and send the same one with every resend.
+  ///
+  /// ```dart
+  /// final String key = Str.uuid(); // 'd1f0c9a2-3b4e-4c5d-8e6f-7a8b9c0d1e2f'
+  /// ```
+  static String uuid() => (_uuidFactory ?? _randomUuid)();
+
+  /// Makes [uuid] answer what [factory] returns, so a test can name the key it
+  /// expects. Static state: put it back with [createUuidsNormally] in
+  /// `tearDown`, or it leaks into the next test.
+  static void createUuidsUsing(String Function() factory) {
+    _uuidFactory = factory;
+  }
+
+  /// Puts [uuid] back to random values after [createUuidsUsing].
+  static void createUuidsNormally() => _uuidFactory = null;
+
+  static String Function()? _uuidFactory;
+
+  static final Random _secureRandom = Random.secure();
+
+  static String _randomUuid() {
+    final List<int> bytes = List<int>.generate(
+      16,
+      (_) => _secureRandom.nextInt(256),
+    );
+
+    // The version (4) and the RFC variant sit in fixed bits.
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+    final String hex = bytes
+        .map((int byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
   }
 
   /// The whitespace class [squish] collapses.

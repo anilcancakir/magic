@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Str.uuid()` makes a random version 4 UUID.** A write that may be sent twice needs an idempotency key, and magic could validate a UUID but not make one. A test fixes the value with `Str.createUuidsUsing` and puts it back with `Str.createUuidsNormally`. (`lib/src/support/str.dart`)
+
+### Fixed
+
+- **A route declared with `.overlay()` opens and closes without its slide when the platform asks for less motion** (Reduce Motion on iOS, Remove animations on Android). (`lib/src/routing/magic_overlay_page.dart`)
+
 ## [1.11.1] - 2026-12-23
 
 ### Fixed
