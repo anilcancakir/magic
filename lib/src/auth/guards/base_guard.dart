@@ -498,20 +498,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   /// account's token. The same holds for a change during the access-token
   /// write, which also skips the refresh-token write.
   @override
-  Future<bool> refreshToken() {
-    late final Future<bool> refresh;
-    refresh = _tradeRefreshToken().whenComplete(() {
-      if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
-    });
-
-    return _refreshInFlight = refresh;
-  }
-
-  /// The token refresh in the air, for a user sync refused meanwhile: the
-  /// interceptor runs one refresh at a time and hands every other 401 back.
-  Future<bool>? _refreshInFlight;
-
-  Future<bool> _tradeRefreshToken() async {
+  Future<bool> refreshToken() async {
     if (refreshEndpoint == null || refreshTokenKey == null) {
       return false;
     }
@@ -567,6 +554,21 @@ abstract class BaseGuard implements Guard, RefreshesUser {
       return false;
     }
   }
+
+  /// Run [refreshToken] for the interceptor, which refreshes for one refused
+  /// request at a time and hands every other 401 back. A user sync among those
+  /// waits for this one before it reads its refusal as the server's verdict.
+  @internal
+  Future<bool> refreshForRequest() {
+    late final Future<bool> refresh;
+    refresh = refreshToken().whenComplete(() {
+      if (identical(_refreshInFlight, refresh)) _refreshInFlight = null;
+    });
+
+    return _refreshInFlight = refresh;
+  }
+
+  Future<bool>? _refreshInFlight;
 
   // ---------------------------------------------------------------------------
   // Session

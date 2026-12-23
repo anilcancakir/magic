@@ -41,11 +41,11 @@ class _HeldRefreshGuard extends _RefreshingGuard {
   final Completer<void> open;
 
   @override
-  Future<String?> getRefreshToken() async {
+  Future<bool> refreshToken() async {
     if (!held.isCompleted) held.complete();
     await open.future;
 
-    return super.getRefreshToken();
+    return super.refreshToken();
   }
 }
 
