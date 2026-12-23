@@ -729,6 +729,7 @@ The fake ignores `Http.timeout()`: stub a `timeout` failure rather than a slow a
 | Showing `response.errorMessage` or `response.firstError` on a screen | Show `response.userMessage ?? yourCopy`: the first two carry the HTTP client's and the framework's own English text |
 | `Http.retry(3).post(...)` | Throws a `StateError`: a repeated write may act twice. Retry a `get`, or let the user send the write again |
 | Expecting `retry(3)` to mean three more attempts | It is the total: one request and at most two repeats |
+| `Http.fake()` with a callback that may answer `null`, or with a map of callbacks | Throws an `ArgumentError`: pass one callback that answers a `MagicResponse` from every branch, or a map of responses |
 | Passing a file path to `Http.upload()` without a `try`/`catch` | The files are read before the request, outside the driver's `DioException` handling, so an unreadable path throws a `FileSystemException`. Catch it around `upload()` |
 | Looking for `Http.addInterceptor` or passing a Dio `Interceptor` to the driver | Extend `MagicNetworkInterceptor` and call `addInterceptor` on `Magic.make<NetworkDriver>('network')`; reach Dio's own types through `DioNetworkDriver.configureDriver` |
 | Relying on header name casing on the web | Casing is preserved on mobile and desktop only; the browser lowercases names, so do not build a web feature on a case-sensitive header |
