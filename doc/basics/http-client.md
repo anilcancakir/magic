@@ -202,6 +202,13 @@ await Http.patch('/users/1', data: {
 
 // DELETE
 await Http.delete('/users/1');
+
+// DELETE with a body, query parameters, or both
+await Http.delete('/user', data: {
+  'password': password,
+}, query: {
+  'force': 1,
+});
 ```
 
 <a name="timeout-and-retry"></a>
@@ -246,7 +253,7 @@ The wait after the first attempt is 200 ms, or the `delay` you pass, and it doub
 Every attempt also carries the headers that one `onRequest` wrote. When another request refreshes the token during a wait, the next attempt still presents the old one, is refused with a 401 and is not sent again: the caller reads the 401.
 
 > [!NOTE]
-> `Http.patch`, `Http.timeout` and `Http.retry` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other verb keeps working.
+> `Http.patch`, `Http.timeout`, `Http.retry` and an `Http.delete` with `data` or a `query` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other call keeps working.
 
 <a name="restful-resources"></a>
 ## RESTful Resources

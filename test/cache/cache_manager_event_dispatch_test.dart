@@ -46,6 +46,12 @@ class _InMemoryStore implements CacheStore {
   }
 }
 
+/// [_InMemoryStore] with the contract `Cache.forever` needs.
+class _KeepingStore extends _InMemoryStore implements StoresForever {
+  @override
+  Future<void> forever(String key, dynamic value) => put(key, value);
+}
+
 void main() {
   group('CacheManager event dispatch', () {
     late CacheManager manager;
@@ -102,6 +108,35 @@ void main() {
         putListener.received.single.ttl,
         equals(const Duration(seconds: 30)),
       );
+    });
+
+    test('forever dispatches CachePut marked as kept for good', () async {
+      Config.set('cache.driver', _KeepingStore());
+
+      await manager.forever('k', 'v');
+      await manager.put('short', 'v');
+
+      expect(manager.get('k'), 'v');
+      expect(putListener.received.map((e) => (e.key, e.ttl, e.forever)), [
+        ('k', null, true),
+        ('short', null, false),
+      ]);
+    });
+
+    test('forever is refused by name on a store that cannot keep', () async {
+      await expectLater(
+        manager.forever('k', 'v'),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (UnsupportedError error) => error.message,
+            'message',
+            allOf(contains('StoresForever'), contains('_InMemoryStore')),
+          ),
+        ),
+      );
+
+      expect(manager.has('k'), isFalse);
+      expect(putListener.received, isEmpty);
     });
 
     test('get dispatches CacheHit when value is found', () async {

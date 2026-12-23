@@ -74,6 +74,15 @@ if (Auth.check()) {
 
 If API sync fails, the cached user remains authenticated. A sign-in or sign-out that lands while it is in the air wins over a late 401 or 200 about the restored token; a token refresh does not count as one, so a 200 under the refreshed token is still applied, and a 401 or 403 about a replaced token is re-checked once under the current one.
 
+### Refreshing the User
+
+```dart
+// The server changed the user on its own: a purchase, an accepted invitation
+final user = await Auth.refreshUser<User>();
+```
+
+Same endpoint and sync as the restore above: it sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. Null means nothing was applied: nobody signed in, the request failed (the user stays), or a sign-in, sign-out, `setUser` or newer refresh landed meanwhile (theirs stays). A 401 or 403 about the current token signs out. Do not hand-write the request plus `setUser`: the race with a sign-out is what this handles. A guard that implements `Guard` without `BaseGuard` needs the `RefreshesUser` contract, else `UnsupportedError`. Never add a member to `Guard` itself: every class that implements it would stop compiling.
+
 ### Token Management
 
 ```dart
@@ -583,7 +592,7 @@ class User extends Model with Authenticatable {
 |:------|:------|:-----|
 | `AuthLogin` | End of a successful `startSession` (token persisted, user set + cached). Not fired on a restore. Skipped when the session ended or was replaced while the user was being cached. | `user`, `guard` |
 | `AuthLogout` | Every `logout()`, guest included, after the `stateNotifier` bump and before a rethrown Vault failure. Means "the in-memory session ended", not "the credentials are gone"; gate server-side release on `Auth.hasToken()`. | `user` (nullable for a guest), `guard` |
-| `AuthRestored` | API-confirmed sync only (`BaseGuard`'s background `/user` fetch inside `restore()`), never the cache-only step. | `user`, `guard`, `changed` (`false` when the synced user's `toMap()` deep-equals the held one; `true` when it moved, when none was held, and by default) |
+| `AuthRestored` | API-confirmed sync only (the `/user` fetch of `BaseGuard`'s `restore()` and `refreshUser()`), never the cache-only step. | `user`, `guard`, `changed` (`false` when the synced user's `toMap()` deep-equals the held one; `true` when it moved, when none was held, and by default), `refreshed` (`true` when `refreshUser()` asked in a running session: a listener that remounts the app on a restore skips it) |
 | `GateAbilityDefined` | When ability is registered | `ability` |
 | `GateAccessChecked` | After every Gate check | `ability`, `arguments`, `allowed`, `user` |
 | `GateAccessDenied` | When access is denied | `ability`, `arguments`, `user` |

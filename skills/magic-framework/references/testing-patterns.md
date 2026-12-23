@@ -707,9 +707,12 @@ fake.assertLoggedIn();             // User is authenticated
 fake.assertLoggedOut();            // No user authenticated
 fake.assertLoginAttempted();       // At least one login() call
 fake.assertLoginCount(2);          // Exactly 2 login() calls
+
+// Script Auth.refreshUser(); unscripted it confirms the held user, null = unreachable
+fake.refreshUserUsing(() => proUser);
 ```
 
-`login()`/`logout()` on the fake guard dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, same as `BaseGuard`, so an `Event.listen` listener under test observes a faked session exactly as it would a real one.
+`login()`/`logout()` on the fake guard dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, same as `BaseGuard`, so an `Event.listen` listener under test observes a faked session exactly as it would a real one. `login()`, `logout()` and `Auth.guard().setUser(user)` each bump `Auth.stateNotifier` once.
 
 ### Cache.fake()
 
@@ -722,7 +725,7 @@ final value = Cache.get('users');
 // Assertions
 fake.assertHas('users');           // Key exists in store
 fake.assertMissing('missing_key'); // Key not in store
-fake.assertPut('users');           // put() was called with this key
+fake.assertPut('users');           // put() or forever() was called with this key
 
 // Recorded operations: List<FakeCacheCall> ({operation, key, value})
 expect(fake.recorded.first.operation, 'put');

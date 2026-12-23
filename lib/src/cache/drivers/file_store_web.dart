@@ -4,12 +4,13 @@ import 'package:web/web.dart' as web;
 import 'package:flutter/foundation.dart';
 
 import '../cache_store.dart';
+import '../stores_forever.dart';
 import '../../facades/config.dart';
 
 /// Native File-based Cache Driver (Web Implementation).
 ///
 /// Uses localStorage to persist data.
-class FileStore implements CacheStore {
+class FileStore implements CacheStore, StoresForever {
   /// The in-memory cache.
   Map<String, dynamic> _memory = {};
 
@@ -76,6 +77,14 @@ class FileStore implements CacheStore {
     final int expireAt = DateTime.now().add(duration).millisecondsSinceEpoch;
 
     _memory[key] = {_keyPayload: value, _keyExpireAt: expireAt};
+
+    await _persist();
+  }
+
+  @override
+  Future<void> forever(String key, dynamic value) async {
+    // `get` reads an entry without an expiry as one that never expires.
+    _memory[key] = {_keyPayload: value};
 
     await _persist();
   }

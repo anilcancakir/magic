@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -110,6 +111,49 @@ void main() {
       await reopened.init();
 
       expect(reopened.get('alive'), 'value');
+    });
+
+    test('a forever entry is on disk with no expiry to compare', () async {
+      // No date written is what makes it outlive any clock, rather than one
+      // far enough away.
+      await store.forever('tip_closed', true);
+
+      final onDisk =
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      expect(onDisk['tip_closed'], {'payload': true});
+
+      final reopened = FileStore(fileName: 'read_path_cache');
+      await reopened.init();
+      expect(reopened.get('tip_closed'), isTrue);
+      expect(reopened.has('tip_closed'), isTrue);
+    });
+
+    test('an entry written before forever existed still reads', () async {
+      final int later = DateTime.now()
+          .add(const Duration(hours: 1))
+          .millisecondsSinceEpoch;
+      file.writeAsStringSync(
+        '{"live":{"payload":"v","expire_at":$later},'
+        '"dead":{"payload":"v","expire_at":1}}',
+      );
+      final seeded = FileStore(fileName: 'read_path_cache');
+      await seeded.init();
+
+      expect(seeded.get('live'), 'v');
+      expect(seeded.get('dead'), isNull);
+    });
+
+    test('put without a ttl still writes the configured default', () async {
+      final int before = DateTime.now().millisecondsSinceEpoch;
+      await store.put('k', 'v');
+      final int after = DateTime.now().millisecondsSinceEpoch;
+
+      final onDisk =
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      expect(
+        (onDisk['k'] as Map<String, dynamic>)['expire_at'],
+        inInclusiveRange(before + 3600 * 1000, after + 3600 * 1000),
+      );
     });
 
     test('an expired entry is not served after a reload', () async {

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../auth/auth_manager.dart';
 import '../auth/authenticatable.dart';
 import '../auth/contracts/guard.dart';
+import '../auth/contracts/refreshes_user.dart';
 import '../database/eloquent/model.dart';
 import '../foundation/magic.dart';
 import '../testing/fake_auth_manager.dart';
@@ -178,6 +179,32 @@ class Auth {
   /// }
   /// ```
   static Future<void> restore() => guard().restore();
+
+  /// Read the signed-in user again from the backend, for a change the server
+  /// made on its own: a purchase, an accepted invitation, a verified email.
+  ///
+  /// Answers the new user, or null when nothing was applied. A failed request
+  /// leaves the user alone; a 401 or a 403 ends the session, as it does for
+  /// [restore]. See `BaseGuard.refreshUser` for what drops an answer.
+  ///
+  /// Throws an [UnsupportedError] when the guard does not implement
+  /// [RefreshesUser], which every guard that extends `BaseGuard` does.
+  ///
+  /// ```dart
+  /// await Http.post('/purchases', data: receipt);
+  /// final user = await Auth.refreshUser<User>();
+  /// ```
+  static Future<T?> refreshUser<T extends Model>() async {
+    final Object current = guard();
+    if (current is! RefreshesUser) {
+      throw UnsupportedError(
+        'Auth.refreshUser needs a guard that implements RefreshesUser, and '
+        '${current.runtimeType} does not.',
+      );
+    }
+
+    return current.refreshUser<T>();
+  }
 
   // ---------------------------------------------------------------------------
   // Reactive State

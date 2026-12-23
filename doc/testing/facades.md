@@ -59,6 +59,8 @@ All fake types are exported from `package:magic/testing.dart`. Import them along
 
 `Auth.fake()` replaces the real `AuthManager` with a `FakeAuthManager` that routes all guard operations through an in-memory `_FakeGuard`. No platform channels, no secure storage, no token refresh calls. `login()` and `logout()` still dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, so a listener registered with `Event.listen` observes a faked session the same way it would a real one.
 
+`login()`, `logout()` and `Auth.guard().setUser(user)` each notify `Auth.stateNotifier` once, so a mounted widget that listens to it rebuilds in a test as it does in the app.
+
 **Signature:**
 
 ```dart
@@ -119,10 +121,24 @@ test('controller logs out user', () async {
 
 ### Resetting State
 
-Call `fake.reset()` to clear the current user, token, and login attempt records without restoring the real driver:
+Call `fake.reset()` to clear the current user, token, login attempt records and the answer given to `refreshUserUsing` without restoring the real driver:
 
 ```dart
-fake.reset(); // Clears user, token, and login attempt history
+fake.reset();
+```
+
+### Scripting a User Refresh
+
+`Auth.refreshUser()` confirms the user the fake holds. `fake.refreshUserUsing()` scripts what the backend answers instead, and `null` stands for one that could not be reached:
+
+```dart
+test('the plan updates after a purchase', () async {
+  Auth.fake(user: freeUser).refreshUserUsing(() => proUser);
+
+  await Auth.refreshUser<User>();
+
+  expect(Auth.user<User>(), same(proUser));
+});
 ```
 
 <a name="cache-fake"></a>
@@ -155,7 +171,7 @@ test('controller caches user list', () async {
 |:---|:---|
 | `fake.assertHas(String key)` | Assert that the key currently exists in the cache. |
 | `fake.assertMissing(String key)` | Assert that the key does not exist in the cache. |
-| `fake.assertPut(String key)` | Assert that the key was stored via `put` at least once. |
+| `fake.assertPut(String key)` | Assert that the key was stored via `put` or `forever` at least once. |
 
 ```dart
 test('user list is cached after fetch', () async {

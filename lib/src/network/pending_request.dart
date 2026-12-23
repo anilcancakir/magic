@@ -78,13 +78,18 @@ class PendingRequest {
   }) => _write('PATCH', url, data: data, headers: headers);
 
   /// Perform a DELETE request. Throws a [StateError] after [retry].
-  Future<MagicResponse> delete(String url, {Map<String, String>? headers}) =>
-      _write('DELETE', url, headers: headers);
+  Future<MagicResponse> delete(
+    String url, {
+    dynamic data,
+    Map<String, dynamic>? query,
+    Map<String, String>? headers,
+  }) => _write('DELETE', url, data: data, query: query, headers: headers);
 
   Future<MagicResponse> _write(
     String method,
     String url, {
     dynamic data,
+    Map<String, dynamic>? query,
     Map<String, String>? headers,
   }) async {
     if (_options.attempts != null) {
@@ -100,6 +105,7 @@ class PendingRequest {
         method: method,
         headers: headers ?? const {},
         data: data,
+        queryParameters: query,
       ),
     );
   }
@@ -108,8 +114,9 @@ class PendingRequest {
     final Object driver = Magic.make<NetworkDriver>('network');
     if (driver is! SendsRequests) {
       throw UnsupportedError(
-        'Http.patch, Http.timeout and Http.retry need a network driver that '
-        'implements SendsRequests, and ${driver.runtimeType} does not.',
+        'Http.patch, Http.timeout, Http.retry and Http.delete with data or a '
+        'query need a network driver that implements SendsRequests, and '
+        '${driver.runtimeType} does not.',
       );
     }
 

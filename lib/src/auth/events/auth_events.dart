@@ -44,8 +44,8 @@ class AuthFailed extends MagicEvent {
 
 /// Fired when authentication state is restored.
 ///
-/// Dispatched by `BaseGuard.restore()`'s user sync once the API confirmed the
-/// user, on a cold boot and on every later `Auth.restore()` call alike.
+/// Dispatched by `BaseGuard`'s user sync once the API confirmed the user: on a
+/// cold boot, on every later `Auth.restore()` and on `Auth.refreshUser()`.
 class AuthRestored extends MagicEvent {
   /// The user who was restored.
   final Authenticatable user;
@@ -68,5 +68,20 @@ class AuthRestored extends MagicEvent {
   /// unchanged. Keep anything a listener must react to out of `hidden`.
   final bool changed;
 
-  AuthRestored(this.user, {this.guard = 'web', this.changed = true});
+  /// Whether `Auth.refreshUser()` asked for this user in a session that is
+  /// already running.
+  ///
+  /// The page that asked is mounted and has more to do with the answer (a
+  /// success message, a pop), so a listener that remounts the app on a
+  /// restore must leave it alone when this is true. False for every restore,
+  /// and for a refresh that is the first the backend confirms after one: the
+  /// restore's own answer was dropped or failed, so nothing has reacted to it.
+  final bool refreshed;
+
+  AuthRestored(
+    this.user, {
+    this.guard = 'web',
+    this.changed = true,
+    this.refreshed = false,
+  });
 }

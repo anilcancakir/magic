@@ -158,6 +158,28 @@ void main() {
     });
   });
 
+  group('Http.delete', () {
+    test('sends its body, query and headers', () async {
+      final MagicResponse response = await Http.delete(
+        '/user',
+        data: <String, dynamic>{'password': 'secret'},
+        query: <String, dynamic>{'force': 1},
+        headers: <String, String>{'X-Probe': 'yes'},
+      );
+
+      expect(response.statusCode, 200);
+      expect(served, <String>['DELETE /user?force=1 {"password":"secret"}']);
+      expect(recorder.requests.single.method, 'DELETE');
+      expect(recorder.requests.single.headers['X-Probe'], 'yes');
+    });
+
+    test('sends nothing extra when given neither', () async {
+      await Http.delete('/user');
+
+      expect(served, <String>['DELETE /user']);
+    });
+  });
+
   group('Http.timeout', () {
     test('cuts one request short and names the failure', () async {
       final MagicResponse response = await Http.timeout(
@@ -215,14 +237,18 @@ void main() {
       await request.post('/b', data: <String, dynamic>{'n': 1});
       await request.put('/c', data: <String, dynamic>{'n': 2});
       await request.patch('/d', data: <String, dynamic>{'n': 3});
-      await request.delete('/e');
+      await request.delete(
+        '/e',
+        data: <String, dynamic>{'n': 4},
+        query: <String, dynamic>{'force': 1},
+      );
 
       expect(served, <String>[
         'GET /a?page=2',
         'POST /b {"n":1}',
         'PUT /c {"n":2}',
         'PATCH /d {"n":3}',
-        'DELETE /e',
+        'DELETE /e?force=1 {"n":4}',
       ]);
     });
   });

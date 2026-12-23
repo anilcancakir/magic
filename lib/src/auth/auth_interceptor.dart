@@ -120,7 +120,9 @@ class AuthInterceptor extends MagicNetworkInterceptor {
       final epoch = guard is BaseGuard ? guard.sessionEpoch : null;
       bool sameSession() => guard is! BaseGuard || guard.sessionEpoch == epoch;
 
-      final refreshed = await guard.refreshToken();
+      final refreshed = await (guard is BaseGuard
+          ? guard.refreshForRequest()
+          : guard.refreshToken());
 
       if (!sameSession()) {
         Log.debug('Auth: session changed during the refresh; not retrying');
@@ -235,6 +237,8 @@ class AuthInterceptor extends MagicNetworkInterceptor {
         case 'DELETE':
           return await Http.delete(
             request.url,
+            data: request.data,
+            query: request.queryParameters,
             headers: _stringHeaders(request.headers),
           );
         default:

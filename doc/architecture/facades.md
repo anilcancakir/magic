@@ -167,6 +167,7 @@ Auth.id();                       // Get user ID
 await Auth.login(data, user);    // Login
 await Auth.logout();             // Logout
 await Auth.restore();            // Restore from cache
+await Auth.refreshUser<User>();  // Read the user again from the backend
 await Auth.refreshToken();       // Refresh token
 ```
 
@@ -206,6 +207,7 @@ await Http.post('/users', data: {...});
 await Http.put('/users/1', data: {...});
 await Http.patch('/users/1', data: {...});
 await Http.delete('/users/1');
+await Http.delete('/user', data: {'password': '...'}, query: {'force': 1});
 
 // Options for one request, before the verb
 await Http.timeout(const Duration(seconds: 4)).retry(3).get('/users');
@@ -223,6 +225,7 @@ await Http.destroy('users', '1');
 ```dart
 Cache.get('key', defaultValue: 'default');
 await Cache.put('key', 'value', ttl: Duration(minutes: 5));
+await Cache.forever('key', 'value'); // No expiry
 await Cache.remember('key', duration, () async => compute());
 await Cache.forget('key');
 await Cache.flush();
