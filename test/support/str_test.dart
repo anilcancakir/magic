@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/src/support/str.dart';
+import 'package:magic/src/validation/rules/uuid.dart';
 
 void main() {
   group('Str.upper', () {
@@ -94,6 +95,36 @@ void main() {
 
     test('collapses the two Hangul filler code points as whitespace too', () {
       expect(Str.squish('aㅤᅠb'), 'a b');
+    });
+  });
+
+  group('Str.uuid', () {
+    tearDown(Str.createUuidsNormally);
+
+    test('makes version 4 UUIDs that pass the Uuid rule', () {
+      final RegExp version4 = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+
+      for (int i = 0; i < 200; i++) {
+        final String value = Str.uuid();
+        expect(value, matches(version4));
+        expect(const Uuid().passes('id', value, const {}), isTrue);
+      }
+    });
+
+    test('never repeats a value', () {
+      final Set<String> values = {for (int i = 0; i < 1000; i++) Str.uuid()};
+
+      expect(values, hasLength(1000));
+    });
+
+    test('answers the factory a test sets until it is put back', () {
+      Str.createUuidsUsing(() => 'fixed');
+      expect(Str.uuid(), 'fixed');
+
+      Str.createUuidsNormally();
+      expect(Str.uuid(), isNot('fixed'));
     });
   });
 

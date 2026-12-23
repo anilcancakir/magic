@@ -79,8 +79,19 @@ class MagicOverlayPage<T> extends Page<T> {
         localizations.bottomSheetLabel,
       ),
       modalBarrierColor: modalBarrierColor,
+      sheetAnimationStyle: _reducesMotion(context)
+          ? AnimationStyle.noAnimation
+          : null,
     );
   }
+
+  /// Whether the person asked for less motion, read once as the sheet opens.
+  ///
+  /// Android's "Remove animations" arrives as `MediaQuery.disableAnimations`;
+  /// iOS reports Reduce Motion as a flag Flutter does not copy into it.
+  static bool _reducesMotion(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context) ||
+      View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 
   /// The scrim `showModalBottomSheet` paints, so a routed sheet and an
   /// imperative one look the same: the theme's sheet barrier, else the
@@ -192,6 +203,7 @@ class _MagicOverlayRoute<T> extends ModalBottomSheetRoute<T>
     super.barrierLabel,
     super.barrierOnTapHint,
     super.modalBarrierColor,
+    super.sheetAnimationStyle,
   }) : super(
          settings: page,
          builder: _overlayChild<T>,

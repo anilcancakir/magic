@@ -56,6 +56,20 @@ Str.ascii('Ångström');            // 'Angstrom'
 Str.squish('  hello   world  '); // 'hello world'
 ```
 
+`Str.uuid()` makes a random version 4 UUID from the platform's secure random source. Use it as the idempotency key of a write that may be sent twice (a lost response, a retry tap, an offline queue): make it once, keep it with the write and send the same one with every resend, so the server can store the record once.
+
+```dart
+final String key = Str.uuid(); // 'd1f0c9a2-3b4e-4c5d-8e6f-7a8b9c0d1e2f'
+await Http.post('/entries', data: {'client_id': key, 'amount': 200});
+```
+
+A test that has to name the key sets the factory and puts it back:
+
+```dart
+setUp(() => Str.createUuidsUsing(() => 'fixed'));
+tearDown(Str.createUuidsNormally);
+```
+
 <a name="number"></a>
 ## Number
 
