@@ -104,12 +104,25 @@ class FakeAuthManager extends AuthManager {
     }
   }
 
+  /// Assert that `Auth.refreshUser()` was called exactly [expected] times,
+  /// whether or not a call applied a user.
+  ///
+  /// Throws [AssertionError] if the count does not match.
+  void assertUserRefreshCount(int expected) {
+    final actual = _fakeGuard._userRefreshes;
+    if (actual != expected) {
+      throw AssertionError(
+        'Expected $expected user refresh(es) but found $actual.',
+      );
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Reset
   // ---------------------------------------------------------------------------
 
-  /// Clear all fake state: user, token, login attempts and the answer
-  /// [refreshUserUsing] scripted.
+  /// Clear all fake state: user, token, login attempts, user refreshes and
+  /// the answer [refreshUserUsing] scripted.
   void reset() {
     _fakeGuard.reset();
   }
@@ -123,6 +136,7 @@ class _FakeGuard implements Guard, RefreshesUser {
   Authenticatable? _user;
   String? _token;
   Authenticatable? Function()? _refreshAnswer;
+  int _userRefreshes = 0;
   final List<Map<String, dynamic>> _loginAttempts = [];
 
   @override
@@ -182,6 +196,8 @@ class _FakeGuard implements Guard, RefreshesUser {
 
   @override
   Future<T?> refreshUser<T extends Model>() async {
+    _userRefreshes++;
+
     final held = _user;
     if (held == null) return null;
 
@@ -202,6 +218,7 @@ class _FakeGuard implements Guard, RefreshesUser {
     _user = null;
     _token = null;
     _refreshAnswer = null;
+    _userRefreshes = 0;
     _loginAttempts.clear();
   }
 }
