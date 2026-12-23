@@ -272,7 +272,7 @@ mixin MagicStateMixin<T> on MagicController {
     final response = await Http.get(url, query: query, headers: headers);
 
     if (response.failed) {
-      setError(response.errorMessage ?? loadFailedMessage());
+      setError(response.userMessage ?? loadFailedMessage());
       return;
     }
 
@@ -317,7 +317,7 @@ mixin MagicStateMixin<T> on MagicController {
     final response = await Http.get(url, query: query, headers: headers);
 
     if (response.failed) {
-      setError(response.errorMessage ?? loadFailedMessage());
+      setError(response.userMessage ?? loadFailedMessage());
       return;
     }
 

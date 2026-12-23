@@ -220,7 +220,7 @@ class OrderController extends MagicController with MagicStateMixin<Order> {
         );
         MagicRoute.to('/orders/${response['id']}');
       } else {
-        Magic.error(trans('common.error'), response.errorMessage ?? '');
+        Magic.error(trans('common.error'), response.userMessage ?? trans('orders.failed'));
       }
     } finally {
       Magic.closeLoading();
