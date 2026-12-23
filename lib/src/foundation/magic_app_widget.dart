@@ -201,8 +201,10 @@ class MagicApplication extends StatefulWidget {
   /// Optional callback to register routes and configs.
   final void Function()? onInit;
 
-  /// Optional initial route (default: '/'). Something that already chose
-  /// where the app starts wins over it: see [MagicRouter.applyInitialRoute].
+  /// Where the app opens (default: '/') when nothing else has chosen. These
+  /// win over it: a [MagicRouter.setInitialLocation] made before the router is
+  /// built, a navigation issued since the build (a boot-time listener's `to()`)
+  /// and a deep link from the platform. The route's middleware applies.
   final String initialRoute;
 
   /// Create a Magic application.
