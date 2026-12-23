@@ -107,6 +107,15 @@ class DesignLintCommand extends DowelCommand {
   /// Maximum edit distance for the unknown-key typo heuristic.
   static const int _maxTypoDistance = 2;
 
+  /// What the `--widgets` report asks for when Wind has a class of its own for
+  /// the widget; any other hit gets the generic advice.
+  static const Map<String, String> _windReplacements = <String, String>{
+    'Wrap': 'use the Wind `wrap` class',
+    'Flex': 'use the Wind `flex flex-row` or `flex flex-col` classes',
+    'FractionallySizedBox':
+        'use a Wind fraction size such as `w-1/2` or `h-1/3`',
+  };
+
   @override
   String get signature =>
       'design:lint '
@@ -236,9 +245,12 @@ class DesignLintCommand extends DowelCommand {
 
     // Plain lines for the same reason as in `_lintDart`.
     for (final hit in hits) {
+      final replacement =
+          _windReplacements[hit.widget.split('.').first] ??
+          'use a Wind className or W widget';
       ctx.output.writeln(
-        '${hit.path}:${hit.line}: native ${hit.widget}(...); use a Wind '
-        'className or W widget, or mark it // wind: <reason>.',
+        '${hit.path}:${hit.line}: native ${hit.widget}(...); $replacement, or '
+        'mark it // wind: <reason>.',
       );
     }
     ctx.output.error('${hits.length} native widget constructor(s) found.');
