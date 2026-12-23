@@ -339,6 +339,49 @@ void main() {
     });
   });
 
+  group('a guard keeps a signed-out person out of the layout', () {
+    void registerApp() {
+      MagicRoute.page('/login', () => const Text('login'));
+      MagicRoute.group(
+        layoutId: 'app',
+        layout: (child) => Column(children: [const Text('layout'), child]),
+        routes: () {
+          MagicRoute.page('/admin/:id', (String id) => Text('admin $id'));
+          registerNotFound();
+        },
+      );
+    }
+
+    for (final (String kind, MagicMiddleware Function() guard) in [
+      ('that decodes the path', _SignsIn.new),
+      ('that fails for another reason', _ParsesStored.new),
+    ]) {
+      for (final (String verb, void Function(String)? navigate) in [
+        ('a cold start', null),
+        ('to()', MagicRoute.to),
+        ('push()', MagicRoute.push),
+        ('replace()', MagicRoute.replace),
+        ('backTo()', MagicRoute.backTo),
+      ]) {
+        testWidgets('$kind, from $verb', (tester) async {
+          Kernel.global([guard]);
+          launchAt(tester, navigate == null ? '/admin/%FF' : '/login');
+          registerApp();
+          await pumpRouter(tester);
+
+          navigate?.call('/admin/%FF');
+          await tester.pumpAndSettle();
+
+          expect(find.text('layout'), findsNothing);
+          expect(find.textContaining('missing'), findsNothing);
+          if (navigate != null || guard == _SignsIn.new) {
+            expect(find.text('login'), findsOneWidget);
+          }
+        });
+      }
+    }
+  });
+
   group('a half-written escape is a literal percent sign', () {
     for (final (String path, String shown) in [
       ('/items/a%', 'item a%'),
@@ -540,6 +583,26 @@ class _LinkCounter with WidgetsBindingObserver {
 
     return false;
   }
+}
+
+/// Sends everyone to the sign-in page, by the first segment of the path.
+class _SignsIn extends MagicMiddleware {
+  @override
+  String? redirectTargetFor(Uri uri, String location) =>
+      uri.pathSegments.first == 'login' ? null : '/login';
+
+  @override
+  Future<void> handle(void Function() next) async => next();
+}
+
+/// Fails on every page but the sign-in one, whatever the path is.
+class _ParsesStored extends MagicMiddleware {
+  @override
+  String? redirectTargetFor(Uri uri, String location) =>
+      location == '/login' || int.parse('stored') == 1 ? null : '/login';
+
+  @override
+  Future<void> handle(void Function() next) async => next();
 }
 
 class _ReadsSegments extends MagicMiddleware {

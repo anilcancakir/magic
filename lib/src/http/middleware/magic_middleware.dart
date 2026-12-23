@@ -88,7 +88,8 @@ abstract class MagicMiddleware {
   /// Compare `uri.path` or [location], not `uri.pathSegments`: that throws a
   /// [FormatException] on a path with an escape that is not UTF-8
   /// (`/items/%FF`), which reaches a guard on its way to the not-found page.
-  /// Such a guard is logged and skipped there.
+  /// Such a guard is logged and asked once more, with a [uri] whose path reads
+  /// as the text of the escape (`/items/%25FF`).
   ///
   /// ```dart
   /// class EnsureAuthenticated extends MagicMiddleware {

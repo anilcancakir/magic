@@ -591,8 +591,8 @@ The handler gets the path that was asked for, decoded and without its query; `Ma
 - A miss is still logged as a warning, by its path alone. A middleware that throws while redirecting is a developer error: it is logged, and the page is not shown.
 - With the page registered, a missed path is tidied before it is given up: repeated and trailing slashes go, so `/settings//profile` opens `/settings/profile`. An address that starts with two slashes keeps one.
 - A path with an escape that is not UTF-8, such as `/items/%FF` or a link cut inside a letter, matches no route: it opens the page even with `/items/:id` registered, under the address that was asked for, and the handler gets the path undecoded. In a query such an escape is read as text instead (`?q=%FF` is `%FF`), and the page of the path opens. A half-written escape is a literal percent sign in both: `/items/a%2` opens the item `a%2`, and `/items/caf%C3%A` shows as `/items/caf%C3%25A`.
-- A guard compares `uri.path` or `location`: `uri.pathSegments` throws on such a path, and a guard it stops is logged and skipped there.
-- On the web with a Flutter engine before 3.50.0, such a path opened from inside the app is not recorded in the browser's history, so the next `back()` can step one page too far.
+- A guard compares `uri.path` or `location`: `uri.pathSegments` throws on such a path, and a guard it stops is logged and asked once more, with a path that decodes to the text of the escape.
+- On the web with a Flutter engine before 3.50.0, such a path opened from inside the app is not recorded in the browser's history, so the next `back()` or the browser's own Back can step one page too far.
 
 > [!NOTE]
 > A catch-all of your own such as `/:path(.*)` matches first, and the not-found page never shows.

@@ -280,7 +280,7 @@ MagicRoute.group(
 - A miss is logged as a warning by path only. A middleware that throws in `redirectTarget` is logged and does not show the page. With no registration a miss is only logged and the page showing stays.
 - With one registered, a missed path loses its repeated and trailing slashes and is matched again (`/a//b` opens `/a/b`); `//gone/x` opens `/gone/x`.
 - `/items/%FF` (an escape that is not UTF-8) matches no route, `/items/:id` included: it is a miss as any other, with or without this page. In a query it is read as text (`?q=%FF` is `%FF`) and the page opens. A half-written escape is a literal percent sign (`/items/a%2` opens the item).
-- A guard compares `uri.path` or `location`, never `uri.pathSegments`, which throws on such a path (the guard is then logged and skipped).
+- A guard compares `uri.path` or `location`, never `uri.pathSegments`, which throws on such a path (the guard is then logged and asked once more, with the path as `/items/%25FF`).
 
 ## Route Transitions
 

@@ -1253,17 +1253,21 @@ class MagicRouter {
       if (route != null) ...Kernel.resolveAll(route.middlewares),
     ];
     for (final middleware in middlewares) {
-      final String? target;
+      String? target;
       try {
         target = middleware.redirectTargetFor(uri, location);
       } on FormatException {
-        // `Uri.pathSegments` throws on a path that does not decode, which only
-        // the not-found page opens at. The guards after this one still decide.
+        // `Uri.pathSegments` throws on a path that does not decode. The guard
+        // is asked again with one that does, never skipped: the not-found page
+        // may sit in a layout it protects. A second throw has another cause.
         if (PageGoRoute.isDecodable(uri.path)) rethrow;
         Log.warning(
           '${middleware.runtimeType} cannot decode the path ${uri.path}',
         );
-        continue;
+        target = middleware.redirectTargetFor(
+          uri.replace(path: PageGoRoute.readable(uri.path)),
+          location,
+        );
       }
       if (target != null && target != location) {
         return _withReadableQuery(target);
