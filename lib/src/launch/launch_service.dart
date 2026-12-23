@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../facades/log.dart';
@@ -19,7 +20,8 @@ class LaunchService {
   /// Launches a URL using the specified mode.
   ///
   /// Returns `true` if the URL was successfully launched, `false` otherwise.
-  /// Any errors during URI parsing or launching are caught and logged.
+  /// Any errors during URI parsing or launching are caught and logged, without
+  /// the path, query or user info of the URL.
   ///
   /// [mode] determines how the URL is opened. Defaults to [LaunchMode.externalApplication].
   /// [webOnlyWindowName] is the browsing context on the web, ignored elsewhere.
@@ -32,20 +34,17 @@ class LaunchService {
       return false;
     }
 
-    try {
-      final uri = Uri.parse(url);
-      return await _adapter.launch(
+    final uri = _parse(url);
+    if (uri == null) return false;
+
+    return _guard(
+      uri,
+      () => _adapter.launch(
         uri,
         mode: mode,
         webOnlyWindowName: webOnlyWindowName,
-      );
-    } on FormatException catch (e) {
-      Log.error('Invalid URL format: $url', e);
-      return false;
-    } catch (e) {
-      Log.error('Launch failed: $url', e);
-      return false;
-    }
+      ),
+    );
   }
 
   /// Launches an email client to send an email.
@@ -59,23 +58,18 @@ class LaunchService {
       return false;
     }
 
-    try {
-      final queryParameters = <String, String>{
-        'subject': ?subject,
-        'body': ?body,
-      };
+    final queryParameters = <String, String>{
+      'subject': ?subject,
+      'body': ?body,
+    };
 
-      final uri = Uri(
-        scheme: 'mailto',
-        path: address,
-        queryParameters: queryParameters.isEmpty ? null : queryParameters,
-      );
+    final uri = Uri(
+      scheme: 'mailto',
+      path: address,
+      queryParameters: queryParameters.isEmpty ? null : queryParameters,
+    );
 
-      return await _adapter.launch(uri);
-    } catch (e) {
-      Log.error('Launch failed for email: $address', e);
-      return false;
-    }
+    return _guard(uri, () => _adapter.launch(uri));
   }
 
   /// Launches the device's phone dialer.
@@ -88,14 +82,9 @@ class LaunchService {
       return false;
     }
 
-    try {
-      final uri = Uri(scheme: 'tel', path: number);
+    final uri = Uri(scheme: 'tel', path: number);
 
-      return await _adapter.launch(uri);
-    } catch (e) {
-      Log.error('Launch failed for phone: $number', e);
-      return false;
-    }
+    return _guard(uri, () => _adapter.launch(uri));
   }
 
   /// Launches the device's SMS messaging app.
@@ -109,18 +98,13 @@ class LaunchService {
       return false;
     }
 
-    try {
-      final uri = Uri(
-        scheme: 'sms',
-        path: number,
-        queryParameters: body != null ? <String, String>{'body': body} : null,
-      );
+    final uri = Uri(
+      scheme: 'sms',
+      path: number,
+      queryParameters: body != null ? <String, String>{'body': body} : null,
+    );
 
-      return await _adapter.launch(uri);
-    } catch (e) {
-      Log.error('Launch failed for sms: $number', e);
-      return false;
-    }
+    return _guard(uri, () => _adapter.launch(uri));
   }
 
   /// Checks if a URL can be launched.
@@ -131,14 +115,40 @@ class LaunchService {
       return false;
     }
 
+    final uri = _parse(url);
+    if (uri == null) return false;
+
+    return _guard(uri, () => _adapter.canLaunch(uri));
+  }
+
+  Uri? _parse(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) Log.error('Invalid URL format');
+
+    return uri;
+  }
+
+  /// Run [launch], answering false and logging when it throws.
+  ///
+  /// The log names the scheme, the host of a web link and the kind of error
+  /// only. The path and query of a signed link let whoever reads them use it, a
+  /// `mailto:`, `tel:` or `sms:` holds a person's address or number (as the
+  /// host in `tel://+1234567890`), and the message of a platform exception may
+  /// repeat any of it, as may its code: older `url_launcher_android` releases
+  /// send the whole native error there.
+  Future<bool> _guard(Uri uri, Future<bool> Function() launch) async {
     try {
-      final uri = Uri.parse(url);
-      return await _adapter.canLaunch(uri);
-    } on FormatException catch (e) {
-      Log.error('Invalid URL format: $url', e);
-      return false;
+      return await launch();
     } catch (e) {
-      Log.error('Launch failed: $url', e);
+      final isWeb = uri.isScheme('http') || uri.isScheme('https');
+      final target = isWeb ? '${uri.scheme}://${uri.host}' : '${uri.scheme}:';
+      final kind = switch (e) {
+        PlatformException(:final code) when RegExp(r'^\w+$').hasMatch(code) =>
+          'PlatformException $code',
+        _ => '${e.runtimeType}',
+      };
+      Log.error('Launch failed: $target ($kind)');
+
       return false;
     }
   }

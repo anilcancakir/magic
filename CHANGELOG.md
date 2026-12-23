@@ -15,6 +15,8 @@ All notable changes to this project will be documented in this file.
 
 - **A user sync refused while another request's token refresh runs waits for that refresh.** On an expired token a restore's sync and any other request got a 401 together; the interceptor refreshed for the first and handed the second back, and the guard read that as the server's verdict and signed out a session that was about to be valid. (`lib/src/auth/guards/base_guard.dart`) (#371)
 - **`setUser` on the guard of `Auth.fake()` now notifies `Auth.stateNotifier` once, as the real guard does.** A widget test that changed the user while a page was mounted never rebuilt it, although the app would. A test that counts notifications around a faked `setUser` sees one more. (`lib/src/testing/fake_auth_manager.dart`) (#370)
+- **`Launch` no longer writes a whole URL, address or number to the log when a launch fails.** The query of a signed link is a credential, and the log reaches the device log and crash reports. The entry now names the scheme, the host of a web link and the kind of error, and a URL that does not parse leaves none of its text. (`lib/src/launch/launch_service.dart`) (#377)
+- **A route that fails is logged by its path, without the query.** A deep link that matched no route, or whose redirect threw, left its whole address in the log, a reset or sign-in token included. (`lib/src/routing/magic_router.dart`)
 - **A route declared with `.overlay()` opens and closes without its slide when the platform asks for less motion** (Reduce Motion on iOS, Remove animations on Android). (`lib/src/routing/magic_overlay_page.dart`) (#376)
 
 ## [1.11.1] - 2026-12-23
