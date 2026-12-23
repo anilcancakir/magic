@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.17
+version: 0.4.18
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.11.1 | Skill v0.4.17 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.11.1 | Skill v0.4.18 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -109,7 +109,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
 | `Event` | (dispatcher) | `dispatch(MagicEvent)`; `listen<T extends MagicEvent>(() => Listener())` (name `T`, register in `register()` not `boot()`); or `EventDispatcher.instance.register(Type, [() => Listener()])`; an event that implements `ReportsBreadcrumb` is recorded as a breadcrumb by `magic_sentry` |
-| `MagicRoute` | (router) | `page`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config` |
+| `MagicRoute` | (router) | `page`, `notFound((path) => ...)`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config` |
 | `Gate` | (manager) | `define`, `before`, `allows`, `denies`, `allowsAny(list)`, `allowsAll(list)`, `has`, `abilities`, `flush` |
 | `Session` | (store) | `flash(map)`, `flashErrors(map)`, `old(field, [fallback])`, `oldRaw`, `error(field)`, `errors(field)`, `hasError`, `hasFlash`, `tick()` |
 | `Lang` | (translator) | `get(key, [replace])`, `has`, `current`, `isLoaded`, `supportedLocales`, `setLocale(locale, {reload, remember})`, `forgetLocale`, `detectLocale`, `detectAndSetLocale`, `setSupportedLocales`, `addSource(package, loader)`, `addListener/removeListener`, `delegate` |
@@ -336,6 +336,7 @@ MagicRoute.page('/dashboard', () => const DashboardPage()).title('Dashboard').mi
 MagicRoute.resource('users', UserRoutes());                 // index, create, show, edit
 MagicRoute.resource('posts', PostRoutes(), only: ['index', 'show']);
 MagicRoute.page('/stock/add', () => AddItemSheet()).overlay(base: '/stock'); // URL-backed bottom sheet
+MagicRoute.notFound((path) => NotFoundView(path: path));    // a path no route matches
 ```
 
 `ResourceController` supplies `index()`, `create()`, `show(id)` and `edit(id)`; `resource()` wires `GET /name`, `/name/create`, `/name/:id` and `/name/:id/edit` with the names `{name}.{method}`. Middleware extends `MagicMiddleware` (`handle(next)`, call `next()` to allow) and is registered with `Kernel.register('name', () => Mw())` from a provider's `register()` or `boot()`, both of which run before the router pre-builds; an alias nothing registered throws a `StateError` out of `Magic.init` naming every offending route. Read path and query params with `Request.route('id')` and `Request.query('q')`. `Session.tick()` is not automatic: wire it once in `main()` after `Magic.init()` on a router-delegate listener gated to changes of the delegate's `currentConfiguration`, not `currentLocation`, which changes one notification late (`${CLAUDE_SKILL_DIR}/references/facades-api.md`).

@@ -201,6 +201,7 @@ void registerKernel() {
 |:---|:---|
 | `MagicRoute.page(path, handler)` | A route; `.name()`, `.title()`, `.middleware()`, `.transition()`, `.stacked()` chain on it |
 | `MagicRoute.group`, `layout`, `resource` | Prefixes and middleware, a persistent shell, the CRUD routes of a controller |
+| `MagicRoute.notFound((path) => ...)` | The page for a path no route matches |
 | `MagicRoute.to`, `toNamed`, `push`, `back`, `replace` | Navigation from anywhere |
 | `MagicMiddleware.redirectTarget(location)`, `handle(next)` | A redirect decided before the route builds; async work that calls `next()` to allow |
 | `MagicMiddleware.redirectTargetFor(uri, location)` | The same redirect hook with the full URI, for a guard that must keep the query (an intended URL) |

@@ -35,4 +35,16 @@ void registerAppRoutes() {
     '/welcome/tips',
     () => const WelcomeSheetView(),
   ).title('Tips').overlay(base: '/');
+
+  // Any other path, a mistyped address or a stale link, opens this page under
+  // the address that was asked for.
+  MagicRoute.notFound(
+    (path) => WDiv(
+      className: 'w-full h-full flex flex-col items-center justify-center p-6',
+      child: WText(
+        'There is no page at $path',
+        className: 'text-sm text-gray-500 dark:text-gray-400 text-center',
+      ),
+    ),
+  ).title('Page not found');
 }
