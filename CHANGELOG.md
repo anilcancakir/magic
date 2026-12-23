@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`Http.fake` refuses a stub it cannot use instead of ignoring it.** A callback with a branch that answers `null` is a `Future<MagicResponse?> Function(MagicRequest)`, which is not a `FakeRequestHandler`: it was dropped without a word and every request answered 200 with empty data, so the test failed far from the cause or passed for the wrong reason. It now throws an `ArgumentError` that names the accepted types and the one it got, and so does a map with a value that is not a `MagicResponse`. A test that starts to fail here was running without its stubs: answer a `MagicResponse` from every branch. (`lib/src/network/drivers/fake_network_driver.dart`, `doc/testing/http-tests.md`) (#408)
+
 ### Added
 
 - **`UtcDateTimeCast` stores a date and time in UTC with milliseconds and answers local time.** A `datetime` column is written as a bare clock reading (`2026-01-01T11:00:00`), so a row that reached a device in another zone, or a server that takes it for UTC, named another instant, and a cast of the app could not help because `Model.toMap()` stripped the zone again on every save. With `'written_at': UtcDateTimeCast()` in `casts`, the request body and the local row both hold `2026-01-01T10:00:00.123Z`. A text without a zone is read as local time and rewritten at the next save. `UtcDateTimeCast.textOf(carbon)` gives the stored form for a `where()`. Nothing changes for a model without the cast. Check a strict `date_format` rule on the server first: it refuses the new text. Before you change a column over, read [Dates With Their Instant](https://anilcancakir.com/magic/docs/eloquent/mutators#utc-datetime-cast): a bare text that `datetime` copied from a UTC answer of the API is read as local time, and the next save sends another instant. (`lib/src/database/eloquent/casts/utc_datetime_cast.dart`, `lib/src/database/eloquent/model.dart`, `doc/eloquent/mutators.md`) (#405)

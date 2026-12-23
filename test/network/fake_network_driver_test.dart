@@ -212,6 +212,63 @@ void main() {
         expect(captured!.headers['X-Token'], equals('abc'));
       },
     );
+
+    test('refuses anything else, naming what it takes and what it got', () {
+      Matcher refusing(String given) => throwsA(
+        isA<ArgumentError>().having(
+          (error) => '${error.message}',
+          'message',
+          allOf(
+            contains('Map<String, MagicResponse>'),
+            contains('FutureOr<MagicResponse> Function(MagicRequest)'),
+            contains(given),
+          ),
+        ),
+      );
+
+      expect(
+        () => FakeNetworkDriver(
+          stubs: (MagicRequest request) async => request.method == 'GET'
+              ? MagicResponse(data: null, statusCode: 204)
+              : null,
+        ),
+        refusing('(MagicRequest) => Future<MagicResponse?>'),
+      );
+      expect(
+        () => Http.fake((MagicRequest request) => 'nope'),
+        refusing('(MagicRequest) => String'),
+      );
+      expect(
+        () => Http.fake({'users': Http.response(), 'posts': null}),
+        refusing('Map<String, MagicResponse?>'),
+      );
+    });
+
+    test('a refused stub leaves the driver in place', () {
+      final before = Http.fake();
+
+      expect(() => Http.fake(Http.response()), throwsArgumentError);
+      expect(Magic.make<NetworkDriver>('network'), same(before));
+    });
+
+    test('accepts every callback that can only answer a response', () async {
+      for (final Object stubs in <Object>[
+        (request) => throw StateError('down'),
+        (request) async => throw StateError('down'),
+        (MagicRequest request) {
+          throw StateError('down');
+        },
+      ]) {
+        await expectLater(
+          FakeNetworkDriver(stubs: stubs).get('/a'),
+          throwsStateError,
+        );
+      }
+    });
+
+    test('accepts an empty map, which holds no stub to lose', () async {
+      expect((await FakeNetworkDriver(stubs: {}).get('/a')).statusCode, 200);
+    });
   });
 
   // ---------------------------------------------------------------------------
