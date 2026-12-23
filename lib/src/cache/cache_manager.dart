@@ -2,12 +2,13 @@ import '../events/event_dispatcher.dart';
 import '../facades/config.dart';
 import 'cache_store.dart';
 import 'events/cache_events.dart';
+import 'stores_forever.dart';
 
 /// The Cache Manager.
 ///
 /// This service acts as a manager for various cache drivers.
 /// It resolves the active driver based on configuration and proxies calls to it.
-class CacheManager implements CacheStore {
+class CacheManager implements CacheStore, StoresForever {
   /// Get a cache driver instance.
   ///
   /// [driver] The name of the driver to retrieve. If null, uses default config.
@@ -70,6 +71,23 @@ class CacheManager implements CacheStore {
   Future<void> put(String key, dynamic value, {Duration? ttl}) async {
     await driver().put(key, value, ttl: ttl);
     EventDispatcher.instance.dispatch(CachePut(key, value, ttl: ttl));
+  }
+
+  /// Throws an [UnsupportedError] when the driver does not implement
+  /// [StoresForever]: a plain `put` would expire, or not, as that driver
+  /// pleases.
+  @override
+  Future<void> forever(String key, dynamic value) async {
+    final Object store = driver();
+    if (store is! StoresForever) {
+      throw UnsupportedError(
+        'Cache.forever needs a cache driver that implements StoresForever, '
+        'and ${store.runtimeType} does not.',
+      );
+    }
+
+    await store.forever(key, value);
+    EventDispatcher.instance.dispatch(CachePut(key, value, forever: true));
   }
 
   @override

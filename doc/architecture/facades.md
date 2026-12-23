@@ -225,6 +225,7 @@ await Http.destroy('users', '1');
 ```dart
 Cache.get('key', defaultValue: 'default');
 await Cache.put('key', 'value', ttl: Duration(minutes: 5));
+await Cache.forever('key', 'value'); // No expiry
 await Cache.remember('key', duration, () async => compute());
 await Cache.forget('key');
 await Cache.flush();

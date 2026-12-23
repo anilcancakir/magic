@@ -323,6 +323,7 @@ final List<dynamic> plans = await Cache.remember<List<dynamic>>(
 | Member | Does |
 |:---|:---|
 | `Cache.put(key, value, {ttl})`, `get(key, {defaultValue})` | Write and read |
+| `Cache.forever(key, value)` | Write with no expiry: it stays until `forget` or `flush` |
 | `Cache.has`, `forget`, `flush` | Check, remove one key, clear |
 | `Cache.remember<T>(key, ttl, callback)` | Read, or compute and store |
 

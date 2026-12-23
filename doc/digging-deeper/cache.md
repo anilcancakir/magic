@@ -67,7 +67,7 @@ if (Cache.has('user_settings')) {
 }
 ```
 
-`Cache.get()` and `Cache.has()` are synchronous. The write methods (`put`, `forget`, `flush`) and `remember` return a `Future`.
+`Cache.get()` and `Cache.has()` are synchronous. The write methods (`put`, `forever`, `forget`, `flush`) and `remember` return a `Future`.
 
 <a name="storing-items"></a>
 ## Storing Items
@@ -88,6 +88,18 @@ await Cache.put('user', {
   'email': 'john@example.com',
 });
 ```
+
+### Storing Items Forever
+
+`put` without a `ttl` expires after the configured default, an hour unless you change it. For a small flag that should last until you remove it, use `forever`:
+
+```dart
+await Cache.forever('tips.welcome_closed', true);
+
+Cache.get('tips.welcome_closed'); // true until Cache.forget or Cache.flush
+```
+
+A later `put` of the same key gives it an expiry again. It is still a cache: a file that cannot be read starts empty, so keep anything the user cannot lose on the server.
 
 <a name="the-remember-method"></a>
 ## The Remember Method
@@ -163,10 +175,10 @@ class UserController extends MagicController {
 <a name="custom-cache-drivers"></a>
 ## Custom Cache Drivers
 
-Implement `CacheStore` for custom backends. `get()` and `has()` are synchronous in the contract, so a driver that talks to a remote backend keeps a local copy and loads it in `init()`, as `FileStore` does:
+Implement `CacheStore` for custom backends, and `StoresForever` beside it for `Cache.forever()`, which throws an `UnsupportedError` on a driver without it. `get()` and `has()` are synchronous in the contract, so a driver that talks to a remote backend keeps a local copy and loads it in `init()`, as `FileStore` does:
 
 ```dart
-class MemoryStore implements CacheStore {
+class MemoryStore implements CacheStore, StoresForever {
   final Map<String, dynamic> _items = {};
   final Map<String, DateTime> _expiresAt = {};
 
@@ -182,12 +194,15 @@ class MemoryStore implements CacheStore {
   Future<void> put(String key, dynamic value, {Duration? ttl}) async {
     _items[key] = value;
 
-    // A null ttl means the item never expires.
-    if (ttl == null) {
-      _expiresAt.remove(key);
-    } else {
-      _expiresAt[key] = DateTime.now().add(ttl);
-    }
+    // A null ttl means the configured default, as it does for FileStore.
+    final duration = ttl ?? Duration(seconds: Config.get('cache.ttl', 3600)!);
+    _expiresAt[key] = DateTime.now().add(duration);
+  }
+
+  @override
+  Future<void> forever(String key, dynamic value) async {
+    _items[key] = value;
+    _expiresAt.remove(key);
   }
 
   @override
@@ -240,7 +255,7 @@ All cache events extend `MagicEvent` and live in `package:magic/magic.dart`:
 |:---|:---|:---|
 | `CacheHit` | `key`, `value` | A `Cache.get()` returns a stored value. |
 | `CacheMiss` | `key` | A `Cache.get()` finds no stored value. |
-| `CachePut` | `key`, `value`, `ttl?` | A value is written via `Cache.put()` or `Cache.remember()`. |
+| `CachePut` | `key`, `value`, `ttl?`, `forever` | A value is written via `Cache.put()`, `Cache.remember()` or `Cache.forever()`. A null `ttl` means the configured default, unless `forever` is true. |
 | `CacheForget` | `key` | A single key is removed via `Cache.forget()`. |
 | `CacheFlush` | _(none)_ | The entire cache is cleared via `Cache.flush()`. |
 
@@ -324,7 +339,7 @@ void main() {
 
 - `assertHas(key)`: asserts the key currently exists in the store.
 - `assertMissing(key)`: asserts the key is absent.
-- `assertPut(key)`: asserts the key was stored at least once via `put`.
+- `assertPut(key)`: asserts the key was stored at least once via `put` or `forever`.
 - `recorded`: the full chronological list of cache operations for manual inspection.
 - `reset()`: clears the store and the recorded list between assertions.
 

@@ -81,7 +81,8 @@ Resolves `Magic.make<CacheManager>('cache')`.
 
 | Signature | Return Type | Notes |
 |-----------|-------------|-------|
-| `Cache.put(String key, dynamic value, {Duration? ttl})` | `Future<void>` | Store item with optional expiration. |
+| `Cache.put(String key, dynamic value, {Duration? ttl})` | `Future<void>` | Store item; without `ttl` it expires after the configured `cache.ttl` (3600 seconds). |
+| `Cache.forever(String key, dynamic value)` | `Future<void>` | Store item with no expiry, until `forget` or `flush`. A custom driver needs the `StoresForever` contract, else `UnsupportedError`. |
 | `Cache.get(String key, {dynamic defaultValue})` | `dynamic` | Retrieve item; returns `defaultValue` if missing or expired. |
 | `Cache.has(String key)` | `bool` | Synchronous existence check. |
 | `Cache.forget(String key)` | `Future<void>` | Remove a single cache item. |

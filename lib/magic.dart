@@ -84,6 +84,7 @@ export 'src/http/middleware/authorize_middleware.dart';
 
 // Cache
 export 'src/cache/cache_store.dart';
+export 'src/cache/stores_forever.dart';
 export 'src/cache/cache_manager.dart';
 export 'src/cache/cache_service_provider.dart';
 export 'src/cache/drivers/file_store.dart';

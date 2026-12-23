@@ -103,7 +103,8 @@ The Cache system provides a unified key-value caching API with TTL (time-to-live
 
 | Method | Parameters | Return Type | Description |
 |:-------|:-----------|:------------|:------------|
-| `put(key, value, {ttl})` | `String key`, `dynamic value`, `Duration? ttl` | `Future<void>` | Store an item in the cache with optional expiration. |
+| `put(key, value, {ttl})` | `String key`, `dynamic value`, `Duration? ttl` | `Future<void>` | Store an item; without `ttl` it expires after `cache.ttl` (3600 seconds). |
+| `forever(key, value)` | `String key`, `dynamic value` | `Future<void>` | Store an item with no expiry, until `forget` or `flush` (a dismissed tip, a one-time flag). |
 | `get(key, {defaultValue})` | `String key`, `dynamic defaultValue` | `dynamic` | Retrieve an item from the cache or return the default value. |
 | `has(key)` | `String key` | `bool` | Check if an item exists and is not expired. |
 | `forget(key)` | `String key` | `Future<void>` | Remove a specific item from the cache. |

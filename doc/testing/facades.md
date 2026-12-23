@@ -171,7 +171,7 @@ test('controller caches user list', () async {
 |:---|:---|
 | `fake.assertHas(String key)` | Assert that the key currently exists in the cache. |
 | `fake.assertMissing(String key)` | Assert that the key does not exist in the cache. |
-| `fake.assertPut(String key)` | Assert that the key was stored via `put` at least once. |
+| `fake.assertPut(String key)` | Assert that the key was stored via `put` or `forever` at least once. |
 
 ```dart
 test('user list is cached after fetch', () async {

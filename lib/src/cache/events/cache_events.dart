@@ -21,7 +21,7 @@ class CacheMiss extends MagicEvent {
 
 /// Fired when a value is written to the cache.
 class CachePut extends MagicEvent {
-  CachePut(this.key, this.value, {this.ttl});
+  CachePut(this.key, this.value, {this.ttl, this.forever = false});
 
   /// The cache key the value was stored under.
   final String key;
@@ -29,8 +29,11 @@ class CachePut extends MagicEvent {
   /// The value persisted to cache.
   final dynamic value;
 
-  /// Optional time-to-live; `null` means default driver TTL.
+  /// Optional time-to-live; `null` means default driver TTL, unless [forever].
   final Duration? ttl;
+
+  /// Whether the value was stored by `Cache.forever`, with no expiry at all.
+  final bool forever;
 }
 
 /// Fired when a single key is removed from the cache.
