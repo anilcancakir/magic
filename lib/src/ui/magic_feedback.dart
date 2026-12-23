@@ -480,31 +480,37 @@ class MagicFeedback {
         right: 0,
         top: atTop ? 0 : null,
         bottom: atTop ? null : MediaQuery.viewInsetsOf(context).bottom,
-        child: SafeArea(
-          minimum: atTop
-              ? const EdgeInsets.only(top: 24)
-              : const EdgeInsets.only(bottom: 24),
-          child: IgnorePointer(
-            child: Align(
-              alignment: atTop ? Alignment.topCenter : Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 180),
-                    builder: (_, value, child) =>
-                        Opacity(opacity: value, child: child),
-                    // A transparent Material gives the overlay subtree a real
-                    // DefaultTextStyle. Without it the toast text inherits the
-                    // root fallback style (the yellow double-underline debug
-                    // decoration), since the Navigator's Overlay sits above the
-                    // route's Material. Matches the snackbar/dialog/loading
-                    // builders, which already wrap their content in a Material.
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: content,
+        // The place above took the keyboard into account; content that pads
+        // itself by it would be lifted twice.
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: !atTop,
+          child: SafeArea(
+            minimum: atTop
+                ? const EdgeInsets.only(top: 24)
+                : const EdgeInsets.only(bottom: 24),
+            child: IgnorePointer(
+              child: Align(
+                alignment: atTop ? Alignment.topCenter : Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 180),
+                      builder: (_, value, child) =>
+                          Opacity(opacity: value, child: child),
+                      // A transparent Material gives the overlay subtree a real
+                      // DefaultTextStyle. Without it the toast text inherits the
+                      // root fallback style (the yellow double-underline debug
+                      // decoration), since the Navigator's Overlay sits above the
+                      // route's Material. Matches the snackbar/dialog/loading
+                      // builders, which already wrap their content in a Material.
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: content,
+                      ),
                     ),
                   ),
                 ),

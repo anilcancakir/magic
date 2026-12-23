@@ -317,6 +317,27 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
+    testWidgets('lifts a builder that pads itself once', (tester) async {
+      MagicViewRegistry.instance.setToastBuilder(
+        (message) => Builder(
+          builder: (context) => Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: WDiv(child: Text(message)),
+          ),
+        ),
+      );
+      addTearDown(MagicViewRegistry.instance.reset);
+      openKeyboard(tester);
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      expect(gapBelow(tester), 284);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
     testWidgets('opening lifts the toast that shows', (tester) async {
       await tester.pumpWidget(harness());
       MagicFeedback.toast('Copied');
