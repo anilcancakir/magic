@@ -4,10 +4,10 @@ import 'cast.dart';
 /// and for joining a list into a sentence, mirroring Laravel's `Arr::get` /
 /// `has` / `set` / `dot` / `join`.
 ///
-/// There is deliberately no typed reader here (an `intOr`, a `stringOrNull`). Typing a value read off a path is
-/// [Cast]'s job, composed at the call site: `Cast.intOr(Arr.get(m, 'a.b'), 0)`.
-/// `Arr.get` performs no type check of its own; it returns exactly what the
-/// wire held at that path.
+/// There is deliberately no typed reader here (an `intOr`, a `stringOrNull`).
+/// Typing a value read off a path is [Cast]'s job, composed at the call site:
+/// `Cast.intOr(Arr.get(m, 'a.b'), 0)`. `Arr.get` performs no type check of its
+/// own; it returns exactly what the wire held at that path.
 abstract final class Arr {
   const Arr._();
 
