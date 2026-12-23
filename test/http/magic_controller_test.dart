@@ -258,12 +258,8 @@ void main() {
     });
 
     test('query params: forwards query parameters to the request', () async {
-      Http.fake({
-        'items': (request) {
-          expect(request.queryParameters['page'], equals('2'));
-          expect(request.queryParameters['limit'], equals('10'));
-          return Http.response({'data': []}, 200);
-        },
+      final fake = Http.fake({
+        'items': Http.response({'data': []}, 200),
       });
 
       await controller.fetchList<Map<String, dynamic>>(
@@ -271,20 +267,27 @@ void main() {
         (m) => m,
         query: {'page': '2', 'limit': '10'},
       );
+
+      expect(fake.recorded.single.$1.queryParameters, {
+        'page': '2',
+        'limit': '10',
+      });
     });
 
     test('headers: forwards custom headers to the request', () async {
-      Http.fake({
-        'items': (request) {
-          expect(request.headers['X-Custom-Header'], equals('test-value'));
-          return Http.response({'data': []}, 200);
-        },
+      final fake = Http.fake({
+        'items': Http.response({'data': []}, 200),
       });
 
       await controller.fetchList<Map<String, dynamic>>(
         'items',
         (m) => m,
         headers: {'X-Custom-Header': 'test-value'},
+      );
+
+      expect(
+        fake.recorded.single.$1.headers,
+        containsPair('X-Custom-Header', 'test-value'),
       );
     });
 
@@ -403,14 +406,10 @@ void main() {
     });
 
     test('query and headers: forwards both to the request', () async {
-      Http.fake({
-        'user': (request) {
-          expect(request.queryParameters['include'], equals('profile'));
-          expect(request.headers['Authorization'], equals('Bearer token'));
-          return Http.response({
-            'data': {'id': 1},
-          }, 200);
-        },
+      final fake = Http.fake({
+        'user': Http.response({
+          'data': {'id': 1},
+        }, 200),
       });
 
       await controller.fetchOne(
@@ -419,6 +418,10 @@ void main() {
         query: {'include': 'profile'},
         headers: {'Authorization': 'Bearer token'},
       );
+
+      final request = fake.recorded.single.$1;
+      expect(request.queryParameters, {'include': 'profile'});
+      expect(request.headers, containsPair('Authorization', 'Bearer token'));
     });
 
     test('loading state: completes with success after loading phase', () async {

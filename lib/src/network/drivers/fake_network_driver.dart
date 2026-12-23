@@ -54,6 +54,10 @@ class FakeNetworkDriver implements NetworkDriver, SendsRequests {
   /// - `Map<String, MagicResponse>` — URL pattern to response mapping
   /// - `FakeRequestHandler` — callback receiving [MagicRequest], returning
   ///   [MagicResponse] or `Future<MagicResponse>`
+  ///
+  /// Throws an [ArgumentError] for anything else. The easy one to hit is a
+  /// callback with a branch that answers null: its type is
+  /// `Future<MagicResponse?> Function(MagicRequest)`.
   FakeNetworkDriver({dynamic stubs}) {
     if (stubs is Map<String, MagicResponse>) {
       for (final entry in stubs.entries) {
@@ -61,6 +65,14 @@ class FakeNetworkDriver implements NetworkDriver, SendsRequests {
       }
     } else if (stubs is FakeRequestHandler) {
       _stubs.add(_Stub.callback(stubs));
+    } else if (stubs != null && !(stubs is Map && stubs.isEmpty)) {
+      // A bare `{}` is a Map<dynamic, dynamic>, and holds no stub to lose.
+      throw ArgumentError(
+        'expected a Map<String, MagicResponse> or a '
+            'FutureOr<MagicResponse> Function(MagicRequest), '
+            'got ${stubs.runtimeType}',
+        'stubs',
+      );
     }
   }
 

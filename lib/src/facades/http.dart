@@ -178,6 +178,9 @@ class Http {
   /// - `Map<String, MagicResponse>` → URL pattern to response mapping
   /// - `FakeRequestHandler` → callback invoked for every request; may answer
   ///   synchronously or return a `Future<MagicResponse>`
+  ///
+  /// Throws an [ArgumentError] for anything else, a callback that may answer
+  /// null included.
   static FakeNetworkDriver fake([dynamic stubs]) {
     final driver = FakeNetworkDriver(stubs: stubs);
     Magic.app.setInstance('network', driver);

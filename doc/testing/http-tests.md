@@ -88,6 +88,8 @@ final publicResponse = await Http.get('/users');
 expect(publicResponse.successful, isTrue);
 ```
 
+Every branch has to answer a response. A callback that may answer `null`, or anything else that is neither a `Map<String, MagicResponse>` nor a `FakeRequestHandler`, is refused with an `ArgumentError` that names the accepted types and the one it got.
+
 #### Holding a request in flight
 
 An `async` handler lets a test keep a request OUTSTANDING while it does

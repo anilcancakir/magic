@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`Http.fake` refuses a stub it cannot use instead of ignoring it.** A callback with a branch that answers `null` is a `Future<MagicResponse?> Function(MagicRequest)`, which is not a `FakeRequestHandler`: it was dropped without a word and every request answered 200 with empty data, so the test failed far from the cause or passed for the wrong reason. It now throws an `ArgumentError` that names the accepted types and the one it got, and so do two other shapes that were dropped: a map of callbacks (`{'users': (request) => ...}`), and a callback without `async` that answers a `MagicResponse` in one branch and a `Future<MagicResponse>` in another, which Dart types as `Object`. A test that starts to fail here was running without its stubs: pass one callback, and answer a `MagicResponse` from every branch, with `async` and `await` where one of them waits. (`lib/src/network/drivers/fake_network_driver.dart`, `doc/testing/http-tests.md`) (#408)
+
 ### Added
 
 - **`RepositoryQuery.loadError` says why a load failed.** `loadFailed` only said that it did, so a page could not tell a lost connection from a 403 or a 500 without leaving `RepositoryQuery`. The getter holds the exception, an `ActionRequestFailed` with its response for a refusal, and is null whenever `loadFailed` is false. The next load clears it as it starts. (`lib/src/data/repository_query.dart`, `doc/eloquent/repositories.md`) (#409)
