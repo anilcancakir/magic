@@ -511,6 +511,7 @@ class _RegisterViewState
 - `form['field']` **only** returns `TextEditingController`. For bools and other types, use `form.value<T>('field')`.
 - `form.validate()` clears existing server-side errors on the controller before running client-side checks.
 - `form.process()` throws `StateError` if called while already processing: guard concurrent submissions.
+- A form disposed while `process()` waits still answers the action's result or error, and `set()`/`setValue()` do nothing. Read before the `await`: `form.get()` of a disposed form fails, and `form.data` is an empty map without an error, so a `persist` that reads it late sends an empty body.
 - `hasRelevantErrors` prevents cross-form error leakage when multiple forms share one controller.
 - `rules()` is bound to `MagicStatefulViewState`. Use `FormValidator.rules()` in standard `State` classes.
 - `Confirmed` looks for `{field}_confirmation` in form data. `Same` requires an explicit field name and supports `valueGetter` for live values.
