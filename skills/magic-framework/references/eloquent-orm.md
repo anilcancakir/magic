@@ -181,7 +181,7 @@ enum MonitorStatus { up, down, paused }
 - Writing back what was read leaves the model clean, also when the old text had another form.
 - `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. A subclass changes the reading, not what `toMap()` writes.
 
-`toMap()`, `toJson()` and `save()` give the stored form of every other class-based cast, not what `get` answers: `'active'` for an enum, a JSON string for a list you set. Compare `toMap()['status']` with `'active'`, and read the enum through `getAttribute('status')`. An unknown enum name reads as `null` and is still kept in the map.
+`toMap()` and `toArray()` answer what `get` answers (the enum itself). `toJson()` and the body of `save()` hold the same, with a value JSON cannot hold in its stored form: an enum as its name, a list of enums as a list of names. An enum name the app does not know is `null` in `toMap()` and kept in the other two.
 
 Mix string-token and class-based entries in the same `casts` map - resolution happens per key.
 

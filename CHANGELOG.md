@@ -4,17 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### BREAKING
-
-- **`toMap()` gives what a class-based cast stored, no longer what it answers.** This concerns an app that reads a cast value out of the map: `toMap()['status']` is `'active'` instead of the enum, a `ListCast` that was set is its JSON text, and an app's own `CastsAttributes` gives what its `set` returned. Read the attribute (`getAttribute('status')`) for the domain value. A cast that answers a `Carbon` is written as before. (`lib/src/database/eloquent/model.dart`)
-
 ### Added
 
 - **`UtcDateTimeCast` stores a date and time in UTC with milliseconds and answers local time.** A `datetime` column is written as a bare clock reading (`2026-01-01T11:00:00`), so a row that reached a device in another zone, or a server that takes it for UTC, named another instant, and a cast of the app could not help because `Model.toMap()` stripped the zone again on every save. With `'written_at': UtcDateTimeCast()` in `casts`, the request body and the local row both hold `2026-01-01T10:00:00.123Z`. A text without a zone is read as local time and rewritten at the next save. `UtcDateTimeCast.textOf(carbon)` gives the stored form for a `where()`. Nothing changes for a model without the cast. Check a strict `date_format` rule on the server first: it refuses the new text. Before you change a column over, read [Dates With Their Instant](https://anilcancakir.com/magic/docs/eloquent/mutators#utc-datetime-cast): a bare text that `datetime` copied from a UTC answer of the API is read as local time, and the next save sends another instant. (`lib/src/database/eloquent/casts/utc_datetime_cast.dart`, `lib/src/database/eloquent/model.dart`, `doc/eloquent/mutators.md`) (#405)
 
 ### Fixed
 
-- **A model with an `EnumCast` or a `ListCast` can be encoded and saved.** `Model.toMap()` put the enum itself into the map, so `toJson()` threw `Converting object to an encodable object failed` and `save()` handed the request an object it could not send. The map now holds what the cast stored: the enum's name, or the JSON text of a list that was set. A name the enum does not know was sent as `null` on the next save, which erased it, and is now kept. (`lib/src/database/eloquent/model.dart`, `doc/eloquent/mutators.md`)
+- **A model with an `EnumCast` or a list of enums can be encoded and saved.** `toMap()` holds the enum itself, so `toJson()` threw `Converting object to an encodable object failed`, and `save()` handed the request and the local store an object neither could take. Both now give a value JSON cannot hold in its stored form: an enum as its name, a list of enums as a list of names. A name the enum does not know went out as `null`, which erased it, and is now kept. `toMap()` and `toArray()` answer what they did, and everything that could be encoded before goes out unchanged. (`lib/src/database/eloquent/model.dart`, `lib/src/database/eloquent/concerns/interacts_with_persistence.dart`, `doc/eloquent/mutators.md`)
 
 ## [1.14.0] - 2026-12-23
 
