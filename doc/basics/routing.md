@@ -736,6 +736,8 @@ MagicRoute.page('/stock/add', () => AddItemSheet())
 
 The sheet is a frame only: a `ModalBottomSheetRoute` on the root navigator with a transparent background, `isScrollControlled`, no drag handle, no safe-area padding and no `constraints`, so Material 3's 640dp width cap applies. That is the frame `showModalBottomSheet(backgroundColor: Colors.transparent, isScrollControlled: true, useRootNavigator: true)` builds, so a panel widget that draws its own surface, handle and safe-area padding gets the same frame opened by URL or by hand. Whatever the route builds is the panel. A route page has no caller context to capture themes from, so the sheet inherits the app-level themes, not a `Theme` or `DefaultTextStyle` that a layout sets for its own pages.
 
+The sheet slides in and out, or appears and goes at once when the person asked for less motion (Reduce Motion on iOS, Remove animations on Android).
+
 An app can open its overlays as centred dialogs instead, typically on a wide window, by installing a resolver once in a service provider:
 
 ```dart

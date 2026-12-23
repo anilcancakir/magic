@@ -103,6 +103,40 @@ void main() {
       expect(reportedInformation().uri.path, '/stock');
     });
 
+    const reducedMotion = <String, FakeAccessibilityFeatures>{
+      'disableAnimations': FakeAccessibilityFeatures(disableAnimations: true),
+      'reduceMotion': FakeAccessibilityFeatures(reduceMotion: true),
+    };
+
+    for (final flag in reducedMotion.entries) {
+      testWidgets('${flag.key} opens and closes the sheet without the slide', (
+        tester,
+      ) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue = flag.value;
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        registerStock();
+        MagicRouter.instance.setInitialLocation('/stock');
+        await pumpRouter(tester);
+
+        // Time for the router to act in, too short for a slide to finish.
+        Future<void> pumpStill() async {
+          for (int i = 0; i < 5; i++) {
+            await tester.pump(const Duration(milliseconds: 1));
+          }
+        }
+
+        MagicRoute.to('/items/new');
+        await pumpStill();
+        expect(tester.getRect(find.text('sheet')).bottom, 600);
+
+        MagicRoute.back();
+        await pumpStill();
+        expect(find.text('sheet'), findsNothing);
+      });
+    }
+
     testWidgets('browser back closes the overlay and keeps the page', (
       tester,
     ) async {
