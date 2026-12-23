@@ -130,6 +130,9 @@ class TitleManager {
   // Accessors
   // ---------------------------------------------------------------------------
 
+  /// The title [setOverride] installed, or null while the route's title shows.
+  String? get overrideTitle => _overrideTitle;
+
   /// Returns the effective title **without** the suffix applied.
   ///
   /// Resolution order: override → routeTitle → appTitle. The chosen title is

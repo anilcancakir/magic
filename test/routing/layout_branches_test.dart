@@ -1,0 +1,1666 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magic/magic.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A page long enough to scroll, which records every State it was given.
+class _Scrolling extends StatefulWidget {
+  const _Scrolling(this.label);
+
+  final String label;
+
+  static final List<String> mounted = <String>[];
+
+  @override
+  State<_Scrolling> createState() => _ScrollingState();
+}
+
+class _ScrollingState extends State<_Scrolling> {
+  /// Who was signed in when this State was made: what a page that loads its
+  /// data on mount goes on showing.
+  final Object? person = Auth.id();
+
+  @override
+  void initState() {
+    super.initState();
+    _Scrolling.mounted.add(widget.label);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    itemExtent: 100,
+    itemCount: 50,
+    itemBuilder: (_, int i) =>
+        Text(i == 0 ? '${widget.label} of $person' : '${widget.label} row $i'),
+  );
+}
+
+/// A layout with a tab bar, as an app writes it.
+class _TabLayout extends StatelessWidget {
+  const _TabLayout({required this.tabs, required this.child});
+
+  final int tabs;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final MagicShell shell = MagicShell.of(context);
+
+    return Column(
+      children: [
+        Expanded(child: child),
+        Text('open ${shell.branch}'),
+        Row(
+          children: [
+            for (int i = 0; i < tabs; i++)
+              TextButton(onPressed: () => shell.open(i), child: Text('tab $i')),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Sends a signed-out person to the sign-in page.
+class _Auth extends MagicMiddleware {
+  @override
+  String? redirectTarget(String location) {
+    if (Auth.check()) return null;
+    MagicRouter.instance.setIntendedUrl(location);
+    return '/login';
+  }
+
+  @override
+  Future<void> handle(void Function() next) async => next();
+}
+
+/// Refuses or redirects while [closed], and counts its runs.
+class _Gate extends MagicMiddleware {
+  static bool closed = false;
+  static String? redirect;
+  static int runs = 0;
+  static int asked = 0;
+
+  @override
+  String? redirectTarget(String location) {
+    asked++;
+    return closed ? redirect : null;
+  }
+
+  @override
+  Future<void> handle(void Function() next) async {
+    runs++;
+    if (!closed) next();
+  }
+}
+
+/// Throws while it is asked for a redirect.
+class _Broken extends MagicMiddleware {
+  static bool isBroken = false;
+
+  @override
+  String? redirectTarget(String location) =>
+      isBroken ? throw StateError('broken') : null;
+
+  @override
+  Future<void> handle(void Function() next) async => next();
+}
+
+/// Notes every location it is asked to redirect.
+class _Asked extends MagicMiddleware {
+  static final List<String> locations = <String>[];
+
+  @override
+  String? redirectTargetFor(Uri uri, String location) {
+    locations.add(location);
+    return null;
+  }
+
+  @override
+  Future<void> handle(void Function() next) async => next();
+}
+
+/// Ends the session once [isExpired], from its redirect.
+class _Expiry extends MagicMiddleware {
+  static bool isExpired = false;
+
+  @override
+  String? redirectTarget(String location) {
+    if (isExpired && Auth.check()) Auth.logout();
+
+    return Auth.check() ? null : '/login';
+  }
+
+  @override
+  Future<void> handle(void Function() next) async => next();
+}
+
+class _User extends Model with Authenticatable {
+  _User(int id) {
+    fill({'id': id});
+    exists = true;
+  }
+
+  @override
+  String get table => 'users';
+
+  @override
+  String get resource => 'users';
+
+  @override
+  List<String> get fillable => ['id'];
+}
+
+void main() {
+  setUpAll(TestWidgetsFlutterBinding.ensureInitialized);
+
+  setUp(() {
+    MagicApp.reset();
+    Magic.flush();
+    TitleManager.reset();
+    MagicRouter.reset();
+    Kernel.flush();
+    Log.fake();
+    Auth.fake(user: _User(1));
+    Kernel.register('auth', () => _Auth());
+    Kernel.register('gate', () => _Gate());
+    _Scrolling.mounted.clear();
+    _Gate.closed = false;
+    _Gate.redirect = null;
+    _Gate.runs = 0;
+  });
+
+  tearDown(Auth.unfake);
+
+  const List<String> branches = ['/', '/orders', '/settings'];
+
+  /// Joins the app's shell the way a plugin does: by its id, with no branches.
+  void joinShell(
+    void Function() routes, {
+    List<dynamic> middleware = const [],
+  }) {
+    MagicRoute.group(
+      layoutId: 'app',
+      layout: (child) => _TabLayout(tabs: 3, child: child),
+      middleware: middleware,
+      routes: routes,
+    );
+  }
+
+  void register({
+    List<dynamic> middleware = const [],
+    void Function()? more,
+    LayoutPageWrapper? wrapPage,
+    Clip clipBehavior = Clip.hardEdge,
+    bool transparentPages = false,
+  }) {
+    MagicRoute.page('/login', () => const Text('login'));
+    MagicRoute.group(
+      layoutId: 'app',
+      layout: (child) => _TabLayout(tabs: 3, child: child),
+      branches: branches,
+      wrapPage: wrapPage,
+      clipBehavior: clipBehavior,
+      transparentPages: transparentPages,
+      middleware: middleware,
+      routes: () {
+        MagicRoute.page('/', () => const _Scrolling('home')).title('Home');
+        MagicRoute.page(
+          '/orders',
+          () => const _Scrolling('orders'),
+        ).title('Orders');
+        MagicRoute.page(
+          '/orders/:id',
+          (String id) => _Scrolling('order $id'),
+        ).name('orders.show').title('Order').stacked();
+        more?.call();
+      },
+    );
+    joinShell(() {
+      MagicRoute.page('/settings', () => const _Scrolling('settings'));
+      MagicRoute.page(
+        '/settings/password',
+        () => const _Scrolling('password'),
+      ).stacked();
+      MagicRoute.page(
+        '/notifications',
+        () => const _Scrolling('notifications'),
+      ).stacked();
+      MagicRoute.page('/settingsology', () => const _Scrolling('ology'));
+    }, middleware: middleware);
+  }
+
+  Future<void> mount(WidgetTester tester, [String location = '/']) async {
+    MagicRouter.instance.setInitialLocation(location);
+    await tester.pumpWidget(
+      MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tab(WidgetTester tester, int index) async {
+    await tester.tap(find.text('tab $index'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> go(WidgetTester tester, String path) async {
+    MagicRoute.to(path);
+    await tester.pumpAndSettle();
+  }
+
+  Finder page(String label, {bool skipOffstage = true}) =>
+      find.byWidgetPredicate(
+        (widget) => widget is _Scrolling && widget.label == label,
+        skipOffstage: skipOffstage,
+      );
+
+  State stateOf(WidgetTester tester, String label) =>
+      tester.state(page(label, skipOffstage: false));
+
+  ScrollPosition scrollOf(WidgetTester tester, String label) => tester
+      .state<ScrollableState>(
+        find.descendant(
+          of: page(label, skipOffstage: false),
+          matching: find.byType(Scrollable, skipOffstage: false),
+          skipOffstage: false,
+        ),
+      )
+      .position;
+
+  String? path() => MagicRouter.instance.currentPath;
+
+  group('a branch keeps its place', () {
+    testWidgets('its scroll offset and its State', (tester) async {
+      register();
+      await mount(tester);
+      final State before = stateOf(tester, 'home');
+      scrollOf(tester, 'home').jumpTo(730);
+
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+      expect(page('home'), findsNothing);
+
+      await tab(tester, 0);
+      expect(stateOf(tester, 'home'), same(before));
+      expect(scrollOf(tester, 'home').pixels, 730);
+      expect(_Scrolling.mounted, ['home', 'orders']);
+    });
+
+    testWidgets('a page open in it, whose back leads to its first page', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/orders');
+      final State list = stateOf(tester, 'orders');
+      await go(tester, '/orders/7');
+      final State detail = stateOf(tester, 'order 7');
+
+      await tab(tester, 0);
+      expect(path(), '/');
+      await tab(tester, 1);
+
+      expect(page('order 7'), findsOneWidget);
+      expect(stateOf(tester, 'order 7'), same(detail));
+      expect(path(), '/orders/7');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('orders'), findsOneWidget);
+      expect(stateOf(tester, 'orders'), same(list));
+      expect(path(), '/orders');
+    });
+
+    testWidgets('chosen again it shows its first page, as it was', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/orders');
+      final State list = stateOf(tester, 'orders');
+      scrollOf(tester, 'orders').jumpTo(500);
+      await go(tester, '/orders/7');
+      await go(tester, '/orders/8');
+
+      await tab(tester, 1);
+
+      expect(page('orders'), findsOneWidget);
+      expect(page('order 7', skipOffstage: false), findsNothing);
+      expect(page('order 8', skipOffstage: false), findsNothing);
+      expect(stateOf(tester, 'orders'), same(list));
+      expect(scrollOf(tester, 'orders').pixels, 500);
+
+      // On its first page already, there is nothing left to do.
+      await tab(tester, 1);
+      expect(stateOf(tester, 'orders'), same(list));
+    });
+
+    testWidgets('chosen again after a deep link it shows its first page', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/orders/7');
+
+      await tab(tester, 1);
+
+      expect(page('orders'), findsOneWidget);
+      expect(path(), '/orders');
+    });
+
+    testWidgets('to() opens a path there and leaves the others alone', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/orders');
+      final State list = stateOf(tester, 'orders');
+      await go(tester, '/orders/7');
+      await go(tester, '/');
+      await go(tester, '/orders');
+
+      expect(page('orders'), findsOneWidget);
+      expect(stateOf(tester, 'orders'), same(list));
+      expect(page('order 7', skipOffstage: false), findsNothing);
+      expect(find.text('open 1'), findsOneWidget);
+    });
+  });
+
+  group('a page opens in the branch it belongs to', () {
+    testWidgets('a deep link builds its branch and no other', (tester) async {
+      register();
+      await mount(tester, '/settings/password');
+
+      expect(find.text('open 2'), findsOneWidget);
+      expect(_Scrolling.mounted, ['password']);
+
+      await tab(tester, 0);
+      expect(_Scrolling.mounted, ['password', 'home']);
+      await tab(tester, 2);
+      expect(page('password'), findsOneWidget);
+      expect(_Scrolling.mounted, ['password', 'home']);
+    });
+
+    testWidgets('a link opened while the app runs', (tester) async {
+      register();
+      await mount(tester);
+      scrollOf(tester, 'home').jumpTo(300);
+
+      await MagicRouter.instance.routerConfig.routeInformationProvider
+          .didPushRouteInformation(
+            RouteInformation(uri: Uri.parse('/settings/password')),
+          );
+      await tester.pumpAndSettle();
+      expect(find.text('open 2'), findsOneWidget);
+      expect(path(), '/settings/password');
+
+      await tab(tester, 0);
+      expect(scrollOf(tester, 'home').pixels, 300);
+    });
+
+    testWidgets('a stacked page over the first page of its branch', (
+      tester,
+    ) async {
+      register();
+      await mount(tester);
+
+      await go(tester, '/settings/password');
+      expect(find.text('open 2'), findsOneWidget);
+      expect(page('password'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('settings'), findsOneWidget);
+      expect(find.text('open 2'), findsOneWidget);
+    });
+
+    testWidgets('a stacked page over the place its branch was left at', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+      final State first = stateOf(tester, 'order 7');
+      await tab(tester, 0);
+
+      // The page the branch was left at is not opened a second time.
+      await go(tester, '/orders/7');
+      expect(stateOf(tester, 'order 7'), same(first));
+
+      await tab(tester, 0);
+      await go(tester, '/orders/8');
+      expect(page('order 8'), findsOneWidget);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(stateOf(tester, 'order 7'), same(first));
+      expect(page('order 7'), findsOneWidget);
+    });
+
+    testWidgets('one no branch claims belongs to /', (tester) async {
+      register();
+      await mount(tester, '/orders');
+
+      // Whole segments: `/settingsology` does not start with `/settings`.
+      await go(tester, '/settingsology');
+      expect(find.text('open 0'), findsOneWidget);
+    });
+
+    testWidgets('a stacked one no branch claims opens where the person is', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/settings');
+      final State settings = stateOf(tester, 'settings');
+
+      await go(tester, '/notifications');
+      expect(page('notifications'), findsOneWidget);
+      expect(find.text('open 2'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(stateOf(tester, 'settings'), same(settings));
+      expect(page('settings'), findsOneWidget);
+    });
+
+    testWidgets('a link to one no branch claims opens it in /', (tester) async {
+      register();
+      await mount(tester, '/notifications');
+      expect(find.text('open 0'), findsOneWidget);
+
+      await tab(tester, 0);
+      expect(page('home'), findsOneWidget);
+    });
+
+    testWidgets('the longest path wins, and the first branch stands in for /', (
+      tester,
+    ) async {
+      MagicRoute.group(
+        layout: (child) => _TabLayout(tabs: 2, child: child),
+        branches: ['/files', '/files/shared'],
+        routes: () {
+          MagicRoute.page('/files', () => const _Scrolling('files'));
+          MagicRoute.page('/files/shared', () => const _Scrolling('shared'));
+          MagicRoute.page('/files/shared/a', () => const _Scrolling('a'));
+          MagicRoute.page('/files/b', () => const _Scrolling('b'));
+          MagicRoute.page('/help', () => const _Scrolling('help'));
+        },
+      );
+      await mount(tester, '/files/shared/a');
+      expect(find.text('open 1'), findsOneWidget);
+      await go(tester, '/files/b');
+      expect(find.text('open 0'), findsOneWidget);
+      await go(tester, '/files/shared');
+      expect(find.text('open 1'), findsOneWidget);
+      await go(tester, '/help');
+      expect(find.text('open 0'), findsOneWidget);
+    });
+
+    testWidgets('/ may be any tab', (tester) async {
+      MagicRoute.group(
+        layout: (child) => _TabLayout(tabs: 2, child: child),
+        branches: ['/files', '/'],
+        routes: () {
+          MagicRoute.page('/files', () => const _Scrolling('files'));
+          MagicRoute.page('/', () => const _Scrolling('home'));
+          MagicRoute.page('/help', () => const _Scrolling('help'));
+        },
+      );
+      await mount(tester);
+      expect(find.text('open 1'), findsOneWidget);
+      await tab(tester, 0);
+      await go(tester, '/help');
+      expect(find.text('open 1'), findsOneWidget);
+    });
+
+    testWidgets('pages match in the order they were registered', (
+      tester,
+    ) async {
+      // `/` comes first in tab order and holds the catch-all, which must not
+      // take the paths of the branches after it.
+      register(
+        more: () {
+          MagicRoute.page('/settings/about', () => const _Scrolling('about'));
+          MagicRoute.page('/:slug/about', (s) => _Scrolling('about $s'));
+        },
+      );
+      await mount(tester, '/settings/about');
+
+      expect(page('about'), findsOneWidget);
+      expect(find.text('open 2'), findsOneWidget);
+    });
+
+    testWidgets('push() stays in the open branch', (tester) async {
+      register();
+      await mount(tester);
+
+      MagicRoute.push('/orders/7');
+      await tester.pumpAndSettle();
+      expect(page('order 7'), findsOneWidget);
+      expect(find.text('open 0'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('home'), findsOneWidget);
+    });
+  });
+
+  group('nothing of one person is shown to the next', () {
+    void expectNothingOf(int person) => expect(
+      find.textContaining('of $person', skipOffstage: false),
+      findsNothing,
+    );
+
+    testWidgets('a sign-out that leaves the shell drops every branch', (
+      tester,
+    ) async {
+      register(middleware: ['auth']);
+      await mount(tester);
+      await tab(tester, 1);
+      await go(tester, '/orders/7');
+      await tab(tester, 0);
+      _Scrolling.mounted.clear();
+
+      await Auth.logout();
+      await tester.pump();
+      expectNothingOf(1);
+      await tester.pumpAndSettle();
+      expect(find.text('login'), findsOneWidget);
+      expectNothingOf(1);
+      // A page mounted again on the way out would load for nobody.
+      expect(_Scrolling.mounted, isEmpty);
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await go(tester, '/');
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+      expect(find.text('orders of 2'), findsOneWidget);
+      expect(page('order 7', skipOffstage: false), findsNothing);
+      expectNothingOf(1);
+    });
+
+    testWidgets('a sign-out that stays in the shell drops them too', (
+      tester,
+    ) async {
+      register();
+      await mount(tester);
+      await tab(tester, 1);
+      await go(tester, '/orders/7');
+      await tab(tester, 0);
+
+      await Auth.logout();
+      await tester.pump();
+      expectNothingOf(1);
+      await tester.pumpAndSettle();
+      expect(page('home'), findsOneWidget);
+      expectNothingOf(1);
+
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+      expect(page('order 7', skipOffstage: false), findsNothing);
+      expectNothingOf(1);
+    });
+
+    testWidgets('so does another person signing in in place', (tester) async {
+      register();
+      await mount(tester);
+      await tab(tester, 1);
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      expectNothingOf(1);
+      expect(find.text('orders of 2'), findsOneWidget);
+
+      await tab(tester, 0);
+      expectNothingOf(1);
+    });
+
+    testWidgets('a page covered by one opened from outside the shell', (
+      tester,
+    ) async {
+      MagicRoute.page('/ended', () => const Text('ended'));
+      register();
+      await mount(tester);
+      await tab(tester, 1);
+      MagicRoute.push('/ended');
+      await tester.pumpAndSettle();
+
+      await Auth.logout();
+      await tester.pumpAndSettle();
+
+      expect(find.text('ended'), findsOneWidget);
+      expectNothingOf(1);
+    });
+
+    testWidgets('a title a kept page set does not come back', (tester) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/secret/page',
+          () => MagicTitle(title: 'Of ${Auth.id()}', child: const Text('x')),
+        ),
+      );
+      await mount(tester, '/orders/secret/page');
+      expect(MagicRoute.currentTitle, 'Of 1');
+      await tab(tester, 0);
+      await Auth.logout();
+      await tester.pumpAndSettle();
+      await tab(tester, 1);
+
+      expect(MagicRoute.currentTitle, 'Orders');
+    });
+
+    for (final (String name, Widget Function(Widget child) place) in [
+      (
+        'wraps its pages only for a signed-in person',
+        (child) =>
+            Auth.check() ? Row(children: [Expanded(child: child)]) : child,
+      ),
+      (
+        'keys its pages by the person',
+        (child) => KeyedSubtree(key: ValueKey(Auth.id()), child: child),
+      ),
+    ]) {
+      testWidgets('a layout that $name drops them too', (tester) async {
+        MagicRoute.group(
+          layout: (child) => _TabLayout(
+            tabs: 2,
+            child: ListenableBuilder(
+              listenable: Auth.stateNotifier,
+              builder: (_, _) => place(child),
+            ),
+          ),
+          branches: ['/', '/orders'],
+          routes: () {
+            MagicRoute.page('/', () => const _Scrolling('home'));
+            MagicRoute.page('/orders', () => const _Scrolling('orders'));
+            MagicRoute.page(
+              '/orders/:id',
+              (String id) => _Scrolling('order $id'),
+            ).stacked();
+          },
+        );
+        await mount(tester);
+        await go(tester, '/orders/7');
+        await tab(tester, 0);
+
+        await Auth.logout();
+        await tester.pump();
+        expectNothingOf(1);
+        await tester.pumpAndSettle();
+        expectNothingOf(1);
+
+        await Auth.login(const {'token': 't'}, _User(2));
+        await tester.pumpAndSettle();
+        expect(find.text('home of 2'), findsOneWidget);
+        await tab(tester, 1);
+        expect(find.text('orders of 2'), findsOneWidget);
+
+        await Auth.login(const {'token': 't'}, _User(3));
+        await tester.pump();
+        expectNothingOf(2);
+        await tester.pumpAndSettle();
+        expectNothingOf(2);
+        expect(find.text('orders of 3'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a layout that takes its pages away forgets their titles', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isOpen = ValueNotifier<bool>(true);
+      addTearDown(isOpen.dispose);
+      MagicRoute.group(
+        layout: (child) => _TabLayout(
+          tabs: 2,
+          child: ListenableBuilder(
+            listenable: isOpen,
+            builder: (_, _) => isOpen.value ? child : const SizedBox(),
+          ),
+        ),
+        branches: ['/', '/orders'],
+        routes: () {
+          MagicRoute.page('/', () => const _Scrolling('home')).title('Home');
+          MagicRoute.page(
+            '/orders',
+            () => const _Scrolling('orders'),
+          ).title('Orders');
+        },
+      );
+      await mount(tester);
+      await tab(tester, 1);
+      MagicRoute.setTitle('Orders of 1');
+      await tab(tester, 0);
+
+      isOpen.value = false;
+      await tester.pumpAndSettle();
+      await Auth.login(const {'token': 't'}, _User(2));
+      isOpen.value = true;
+      await tester.pumpAndSettle();
+      await tab(tester, 1);
+
+      expect(MagicRoute.currentTitle, 'Orders');
+    });
+
+    testWidgets('a router built before auth was bound drops them too', (
+      tester,
+    ) async {
+      Auth.unfake();
+      register();
+      MagicRouter.instance.routerConfig;
+      Auth.fake(user: _User(1));
+      await mount(tester);
+      await tab(tester, 1);
+
+      await Auth.logout();
+      await tester.pumpAndSettle();
+
+      expect(find.text('orders of null'), findsOneWidget);
+      expectNothingOf(1);
+    });
+
+    testWidgets('a sign-out on the way to a page asks its guards again', (
+      tester,
+    ) async {
+      Kernel.register('expiry', () => _Expiry());
+      _Expiry.isExpired = false;
+      register(middleware: ['auth']);
+      joinShell(
+        () => MagicRoute.page(
+          '/orders/bank/page',
+          () => const _Scrolling('bank'),
+        ).stacked().middleware(['expiry']),
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/bank/page');
+      await tab(tester, 0);
+      _Expiry.isExpired = true;
+
+      await go(tester, '/orders/7');
+
+      expect(find.text('login'), findsOneWidget);
+      expect(_Scrolling.mounted, isNot(contains('order 7')));
+    });
+
+    testWidgets('a new token for the same person keeps the branches', (
+      tester,
+    ) async {
+      register();
+      await mount(tester);
+      final State before = stateOf(tester, 'home');
+      await tab(tester, 1);
+
+      Auth.stateNotifier.value++;
+      await tester.pumpAndSettle();
+
+      await tab(tester, 0);
+      expect(stateOf(tester, 'home'), same(before));
+    });
+  });
+
+  group('middleware runs when a branch opens again', () {
+    void registerGated() => register(
+      more: () => MagicRoute.page(
+        '/orders/gated/page',
+        () => const _Scrolling('gated'),
+      ).middleware(['gate']).stacked(),
+    );
+
+    testWidgets('handle() runs, and a refusal takes the page down', (
+      tester,
+    ) async {
+      registerGated();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/gated/page');
+      final State before = stateOf(tester, 'gated');
+      expect(_Gate.runs, 1);
+
+      await tab(tester, 0);
+      await tab(tester, 1);
+      expect(_Gate.runs, 2);
+      expect(stateOf(tester, 'gated'), same(before));
+
+      await tab(tester, 0);
+      _Gate.closed = true;
+      await tab(tester, 1);
+      expect(_Gate.runs, 3);
+      expect(page('gated', skipOffstage: false), findsNothing);
+
+      await tab(tester, 0);
+      _Gate.closed = false;
+      await tab(tester, 1);
+      expect(page('gated'), findsOneWidget);
+    });
+
+    testWidgets('a guard of a page pushed in it redirects before it shows', (
+      tester,
+    ) async {
+      registerGated();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/gated/page');
+      await tab(tester, 0);
+      _Gate.closed = true;
+      _Gate.redirect = '/login';
+
+      await tester.tap(find.text('tab 1'));
+      await tester.pump();
+      expect(page('gated'), findsNothing);
+      await tester.pumpAndSettle();
+
+      expect(find.text('login'), findsOneWidget);
+      expect(_Gate.runs, 1);
+    });
+
+    testWidgets('a redirect from a kept page does not lock its branch', (
+      tester,
+    ) async {
+      registerGated();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/gated/page');
+      await tab(tester, 0);
+      _Gate.closed = true;
+      _Gate.redirect = '/';
+
+      await tab(tester, 1);
+      expect(page('home'), findsOneWidget);
+
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+      expect(path(), '/orders');
+    });
+
+    testWidgets('nor does one from the page a link opened it with', (
+      tester,
+    ) async {
+      registerGated();
+      await mount(tester, '/orders/gated/page');
+      await tab(tester, 0);
+      _Gate.closed = true;
+      _Gate.redirect = '/';
+
+      await tab(tester, 1);
+      expect(page('home'), findsOneWidget);
+
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+    });
+
+    testWidgets('a sheet that refuses to close keeps the place of a branch', (
+      tester,
+    ) async {
+      bool canDismiss = false;
+      register(
+        more: () => MagicRoute.page(
+          '/sheet/here',
+          () => const SizedBox(height: 200, child: Text('sheet')),
+        ).overlay(base: '/', canDismiss: () => canDismiss),
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+      final State detail = stateOf(tester, 'order 7');
+      await tab(tester, 0);
+      final MagicShell shell = MagicShell.of(
+        tester.element(find.text('open 0')),
+      );
+      await go(tester, '/sheet/here');
+
+      shell.open(1);
+      await tester.pumpAndSettle();
+      expect(find.text('sheet'), findsOneWidget);
+
+      canDismiss = true;
+      shell.open(1);
+      await tester.pumpAndSettle();
+      expect(stateOf(tester, 'order 7'), same(detail));
+      expect(page('order 7'), findsOneWidget);
+    });
+
+    testWidgets('redirectTarget is asked once for each page', (tester) async {
+      Kernel.register('asked', () => _Asked());
+      register(middleware: ['asked']);
+      await mount(tester);
+
+      _Asked.locations.clear();
+      await go(tester, '/orders/7');
+      // The branch opens on its first page, and the page goes over it.
+      expect(_Asked.locations, ['/orders/7', '/orders']);
+
+      _Asked.locations.clear();
+      MagicRoute.push('/orders/8');
+      await tester.pumpAndSettle();
+      expect(_Asked.locations, ['/orders/8']);
+
+      _Asked.locations.clear();
+      MagicRoute.replace('/orders/9');
+      await tester.pumpAndSettle();
+      expect(_Asked.locations, ['/orders/9']);
+
+      await tab(tester, 0);
+      _Asked.locations.clear();
+      await tab(tester, 1);
+      expect(_Asked.locations, ['/orders/7', '/orders/9', '/orders']);
+    });
+
+    testWidgets('a guard that refuses a kept page is asked once', (
+      tester,
+    ) async {
+      registerGated();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/gated/page');
+      await tab(tester, 0);
+      _Gate.closed = true;
+      _Gate.redirect = '/login';
+      _Gate.asked = 0;
+
+      await tab(tester, 1);
+
+      expect(find.text('login'), findsOneWidget);
+      expect(_Gate.asked, 1);
+    });
+
+    testWidgets('a guard of its first page stores the intended URL', (
+      tester,
+    ) async {
+      register();
+      joinShell(
+        () => MagicRoute.page('/settings/team', () => const _Scrolling('team')),
+        middleware: ['auth'],
+      );
+      await mount(tester);
+      await go(tester, '/settings/team');
+      await tab(tester, 0);
+      await Auth.logout();
+      await tester.pumpAndSettle();
+
+      await go(tester, '/settings/team');
+
+      expect(find.text('login'), findsOneWidget);
+      expect(MagicRouter.instance.pullIntendedUrl(), '/settings/team');
+    });
+  });
+
+  group('the rest of the router works inside branches', () {
+    testWidgets('currentPath, currentRoute, the title and the query', (
+      tester,
+    ) async {
+      register();
+      await mount(tester);
+      expect(MagicRoute.currentTitle, 'Home');
+      MagicRoute.to('/orders', query: {'tab': 'late'});
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Orders');
+
+      await tab(tester, 0);
+      expect(path(), '/');
+      expect(MagicRoute.currentTitle, 'Home');
+      expect(MagicRouter.instance.currentRoute?.fullPath, '/');
+      expect(MagicRouter.instance.queryParameter('tab'), isNull);
+
+      await tab(tester, 1);
+      expect(MagicRouter.instance.currentLocation, '/orders?tab=late');
+      expect(MagicRoute.currentTitle, 'Orders');
+      expect(MagicRouter.instance.queryParameter('tab'), 'late');
+    });
+
+    testWidgets('a title a page set belongs to its branch', (tester) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/named/page',
+          () => const MagicTitle(title: 'Order of Ann', child: Text('named')),
+        ).stacked(),
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/named/page');
+      expect(MagicRoute.currentTitle, 'Order of Ann');
+
+      await tab(tester, 0);
+      expect(MagicRoute.currentTitle, 'Home');
+      await tab(tester, 1);
+      expect(MagicRoute.currentTitle, 'Order of Ann');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Orders');
+    });
+
+    testWidgets('a title that changes in a hidden branch waits for it', (
+      tester,
+    ) async {
+      final ValueNotifier<String> title = ValueNotifier<String>('Ann');
+      addTearDown(title.dispose);
+      register(
+        more: () => MagicRoute.page(
+          '/orders/named/page',
+          () => ListenableBuilder(
+            listenable: title,
+            builder: (_, _) =>
+                MagicTitle(title: title.value, child: const Text('named')),
+          ),
+        ).stacked(),
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/named/page');
+      await tab(tester, 0);
+
+      title.value = 'Bob';
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Home');
+
+      await tab(tester, 2);
+      await tab(tester, 0);
+      expect(MagicRoute.currentTitle, 'Home');
+
+      await tab(tester, 1);
+      expect(MagicRoute.currentTitle, 'Bob');
+    });
+
+    testWidgets('a hidden page that goes away leaves the visible title', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isTitled = ValueNotifier<bool>(true);
+      addTearDown(isTitled.dispose);
+      register(
+        more: () {
+          MagicRoute.page(
+            '/orders/named/page',
+            () => ListenableBuilder(
+              listenable: isTitled,
+              builder: (_, _) => isTitled.value
+                  ? const MagicTitle(title: 'Ann', child: Text('named'))
+                  : const Text('named'),
+            ),
+          ).title('Named').stacked();
+          MagicRoute.page(
+            '/about/us',
+            () => const MagicTitle(title: 'About us', child: Text('about')),
+          );
+        },
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/named/page');
+      await go(tester, '/about/us');
+      expect(MagicRoute.currentTitle, 'About us');
+
+      isTitled.value = false;
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'About us');
+
+      await tab(tester, 1);
+      expect(find.text('named'), findsOneWidget);
+      expect(MagicRoute.currentTitle, isNot('Ann'));
+    });
+
+    testWidgets('a page outside the shell keeps its title as the shell goes', (
+      tester,
+    ) async {
+      MagicRoute.page(
+        '/goodbye',
+        () => const MagicTitle(title: 'Goodbye', child: Text('goodbye')),
+      );
+      register(
+        more: () => MagicRoute.page(
+          '/orders/named/page',
+          () => const MagicTitle(title: 'Ann', child: Text('named')),
+        ).stacked(),
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/named/page');
+      await go(tester, '/goodbye');
+
+      expect(MagicRoute.currentTitle, 'Goodbye');
+    });
+
+    testWidgets('comparing currentPath keeps back() off another branch', (
+      tester,
+    ) async {
+      // What the documentation tells a page to do after an await.
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+      final String? here = path();
+      await tab(tester, 2);
+      await go(tester, '/settings/password');
+
+      expect(stateOf(tester, 'order 7').mounted, isTrue);
+      expect(path(), isNot(here));
+      await tab(tester, 1);
+      expect(path(), here);
+    });
+
+    testWidgets('toNamed() opens the branch of the page', (tester) async {
+      register();
+      await mount(tester);
+      MagicRoute.toNamed('orders.show', params: {'id': '7'});
+      await tester.pumpAndSettle();
+
+      expect(page('order 7'), findsOneWidget);
+      expect(find.text('open 1'), findsOneWidget);
+    });
+
+    testWidgets('an overlay opens over the branch and closes to it', (
+      tester,
+    ) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/add/sheet',
+          () => const SizedBox(height: 200, child: Text('sheet')),
+        ).title('Add').overlay(base: '/orders'),
+      );
+      await mount(tester);
+      await tab(tester, 1);
+      final State list = stateOf(tester, 'orders');
+
+      await go(tester, '/orders/add/sheet');
+      expect(find.text('sheet'), findsOneWidget);
+      expect(path(), '/orders/add/sheet');
+      expect(MagicRoute.currentTitle, 'Add');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('sheet'), findsNothing);
+      expect(stateOf(tester, 'orders'), same(list));
+      expect(path(), '/orders');
+      expect(MagicRoute.currentTitle, 'Orders');
+    });
+
+    testWidgets('an overlay reached cold opens over its base', (tester) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/add/sheet',
+          () => const SizedBox(height: 200, child: Text('sheet')),
+        ).overlay(base: '/orders'),
+      );
+      await mount(tester, '/orders/add/sheet');
+
+      expect(find.text('sheet'), findsOneWidget);
+      expect(page('orders'), findsOneWidget);
+      expect(find.text('open 1'), findsOneWidget);
+    });
+
+    for (final (String verb, void Function(String) open) in [
+      ('to()', MagicRoute.to),
+      ('push()', MagicRoute.push),
+      ('replace()', MagicRoute.replace),
+    ]) {
+      testWidgets('$verb from a sheet closes it and opens in the shell', (
+        tester,
+      ) async {
+        bool canDismiss = false;
+        register(
+          more: () => MagicRoute.page(
+            '/orders/add/sheet',
+            () => const SizedBox(height: 200, child: Text('sheet')),
+          ).overlay(base: '/orders', canDismiss: () => canDismiss),
+        );
+        await mount(tester, '/orders');
+        final State list = stateOf(tester, 'orders');
+        await go(tester, '/orders/add/sheet');
+
+        if (verb != 'replace()') {
+          open('/orders/7');
+          await tester.pumpAndSettle();
+          expect(find.text('sheet'), findsOneWidget, reason: 'it refused');
+          expect(page('order 7'), findsNothing);
+        }
+
+        canDismiss = true;
+        open('/orders/7');
+        await tester.pumpAndSettle();
+        expect(find.text('sheet'), findsNothing);
+        expect(page('order 7'), findsOneWidget);
+
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(stateOf(tester, 'orders'), same(list));
+        expect(page('orders'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a page over the shell and a sheet over that close with it', (
+      tester,
+    ) async {
+      MagicRoute.page('/player', () => const Text('player')).stacked();
+      MagicRoute.page(
+        '/player/queue',
+        () => const SizedBox(height: 200, child: Text('queue')),
+      ).overlay(base: '/player');
+      register();
+      await mount(tester);
+      await go(tester, '/player');
+      await go(tester, '/player/queue');
+
+      MagicRoute.replace('/orders/7');
+      await tester.pumpAndSettle();
+      expect(page('order 7'), findsOneWidget);
+
+      await go(tester, '/player');
+      await go(tester, '/settings/password');
+      expect(page('password'), findsOneWidget);
+      expect(find.text('open 2'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a redirect into the shell from over a sheet closes the sheet',
+      (tester) async {
+        MagicRoute.page(
+          '/offer',
+          () => const Text('offer'),
+        ).stacked().middleware(['gate']);
+        register(
+          more: () => MagicRoute.page(
+            '/orders/add/sheet',
+            () => const SizedBox(height: 200, child: Text('sheet')),
+          ).overlay(base: '/orders'),
+        );
+        _Gate.closed = true;
+        _Gate.redirect = '/orders/7';
+        await mount(tester, '/orders/add/sheet');
+
+        await go(tester, '/offer');
+
+        expect(find.text('sheet'), findsNothing);
+        expect(page('order 7'), findsOneWidget);
+      },
+    );
+
+    testWidgets('a middleware that throws leaves the open branch', (
+      tester,
+    ) async {
+      Kernel.register('broken', () => _Broken());
+      register(
+        more: () => MagicRoute.page(
+          '/orders/broken/page',
+          () => const _Scrolling('broken'),
+        ).stacked().middleware(['broken']),
+      );
+      _Broken.isBroken = false;
+      await mount(tester, '/orders');
+      await go(tester, '/orders/broken/page');
+      await tab(tester, 0);
+      _Broken.isBroken = true;
+
+      await tab(tester, 1);
+
+      expect(page('home'), findsOneWidget);
+      expect(find.text('open 0'), findsOneWidget);
+    });
+
+    testWidgets('the not-found page keeps the open branch when it is pushed', (
+      tester,
+    ) async {
+      register(
+        more: () => MagicRoute.notFound((path) => Text('no $path')).stacked(),
+      );
+      await mount(tester);
+      await tab(tester, 1);
+
+      await go(tester, '/orders/7/nowhere');
+      expect(find.text('no /orders/7/nowhere'), findsOneWidget);
+      expect(find.text('open 1'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('orders'), findsOneWidget);
+    });
+
+    testWidgets('the not-found page opens cold and yields to later routes', (
+      tester,
+    ) async {
+      register(more: () => MagicRoute.notFound((path) => Text('no $path')));
+      MagicRoute.group(
+        layout: (child) => child,
+        routes: () => MagicRoute.page('/late', () => const Text('late')),
+      );
+      await mount(tester, '/settings/nowhere');
+      expect(find.text('no /settings/nowhere'), findsOneWidget);
+      expect(find.text('open 0'), findsOneWidget);
+
+      await go(tester, '/late');
+      expect(find.text('late'), findsOneWidget);
+    });
+
+    testWidgets('wrapPage, clipBehavior and transparentPages', (tester) async {
+      register(
+        wrapPage: (page, state) =>
+            KeyedSubtree(key: ValueKey('at ${state.uri.path}'), child: page),
+        clipBehavior: Clip.none,
+        transparentPages: true,
+      );
+      await mount(tester);
+      await tab(tester, 1);
+
+      expect(find.byKey(const ValueKey('at /orders')), findsOneWidget);
+      final Navigator navigator = tester.widget<Navigator>(
+        find
+            .ancestor(of: page('orders'), matching: find.byType(Navigator))
+            .first,
+      );
+      expect(navigator.clipBehavior, Clip.none);
+      final Material ground = tester.widget<Material>(
+        find
+            .ancestor(of: page('orders'), matching: find.byType(Material))
+            .first,
+      );
+      expect(ground.type, MaterialType.transparency);
+    });
+
+    testWidgets('a page transition runs inside the branch', (tester) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/faded/page',
+          () => const _Scrolling('faded'),
+        ).stacked().transition(RouteTransition.fade),
+      );
+      await mount(tester, '/orders');
+
+      MagicRoute.to('/orders/faded/page');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(page('orders'), findsOneWidget);
+      expect(page('faded'), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(page('orders'), findsNothing);
+    });
+
+    testWidgets('a hidden branch lets go of the keyboard', (tester) async {
+      final FocusNode focus = FocusNode();
+      addTearDown(focus.dispose);
+      register(
+        more: () => MagicRoute.page(
+          '/orders/search/box',
+          () => TextField(focusNode: focus),
+        ),
+      );
+      await mount(tester, '/orders/search/box');
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(focus.hasFocus, isTrue);
+
+      await tab(tester, 0);
+      expect(focus.hasFocus, isFalse);
+    });
+
+    testWidgets('defaultStacked does not stack a branch on itself', (
+      tester,
+    ) async {
+      MagicRouter.instance.defaultStacked = true;
+      register();
+      await mount(tester);
+
+      await go(tester, '/orders');
+      expect(find.text('open 1'), findsOneWidget);
+      expect(MagicRouter.instance.routerConfig.canPop(), isFalse);
+    });
+  });
+
+  group('system back', () {
+    testWidgets('pops in the open branch, then leaves the app', (tester) async {
+      final List<Object?> handled = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+            handled.add(call.arguments);
+          }
+          return null;
+        },
+      );
+      register();
+      await mount(tester, '/orders');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      final GoRouterDelegate delegate =
+          MagicRouter.instance.routerConfig.routerDelegate;
+
+      await go(tester, '/orders/7');
+      expect(handled.last, isTrue);
+
+      // The page open in the hidden branch does not hold the button.
+      await tab(tester, 0);
+      expect(handled.last, isFalse);
+      expect(await delegate.popRoute(), isFalse);
+
+      await tab(tester, 1);
+      expect(handled.last, isTrue);
+      expect(await delegate.popRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(page('orders'), findsOneWidget);
+      expect(handled.last, isFalse);
+      expect(await delegate.popRoute(), isFalse);
+    });
+  });
+
+  group('on the web', () {
+    late List<Map<Object?, Object?>> reports;
+    late int steps;
+
+    Future<void> mountWeb(WidgetTester tester, String location) async {
+      reports = <Map<Object?, Object?>>[];
+      steps = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.navigation,
+        (MethodCall call) async {
+          if (call.method == 'routeInformationUpdated') {
+            reports.add(call.arguments as Map<Object?, Object?>);
+          }
+          return null;
+        },
+      );
+      MagicRouter.instance.browserBack = (int count) => steps += count;
+      await mount(tester, location);
+    }
+
+    RouteInformation entry() {
+      final GoRouter router = MagicRouter.instance.routerConfig;
+
+      return router.routeInformationParser.restoreRouteInformation(
+        router.routerDelegate.currentConfiguration,
+      )!;
+    }
+
+    Future<void> browserTo(WidgetTester tester, RouteInformation entry) async {
+      await MagicRouter.instance.routerConfig.routeInformationProvider
+          .didPushRouteInformation(entry);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Back and Forward go through the branches in visit order', (
+      tester,
+    ) async {
+      register();
+      await mountWeb(tester, '/orders');
+      await go(tester, '/orders/7');
+      final State detail = stateOf(tester, 'order 7');
+      final RouteInformation orders = entry();
+      reports.clear();
+
+      await tab(tester, 0);
+      expect(reports.single['uri'], '/');
+      expect(reports.single['replace'], isFalse);
+      final RouteInformation home = entry();
+
+      await browserTo(tester, orders);
+      expect(stateOf(tester, 'order 7'), same(detail));
+      expect(page('order 7'), findsOneWidget);
+      expect(path(), '/orders/7');
+
+      await browserTo(tester, home);
+      expect(page('home'), findsOneWidget);
+      expect(path(), '/');
+    });
+
+    testWidgets('Back into a kept branch asks the guards of its pages', (
+      tester,
+    ) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/gated/page',
+          () => const _Scrolling('gated'),
+        ).middleware(['gate']).stacked(),
+      );
+      await mountWeb(tester, '/orders');
+      await go(tester, '/orders/gated/page');
+      final RouteInformation gated = entry();
+      await tab(tester, 0);
+      _Gate.closed = true;
+      _Gate.redirect = '/login';
+      _Gate.asked = 0;
+
+      await MagicRouter.instance.routerConfig.routeInformationProvider
+          .didPushRouteInformation(gated);
+      await tester.pump();
+      expect(page('gated'), findsNothing);
+      await tester.pumpAndSettle();
+
+      expect(find.text('login'), findsOneWidget);
+      expect(_Gate.asked, 1);
+    });
+
+    testWidgets('back() in a branch opened again does not leave it', (
+      tester,
+    ) async {
+      // The entry before the current one is the other branch, not the page
+      // beneath, although the page once owned an entry of its own.
+      register();
+      await mountWeb(tester, '/orders');
+      await go(tester, '/orders/7');
+      await tab(tester, 0);
+      await tab(tester, 1);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(steps, 0);
+      expect(page('orders'), findsOneWidget);
+      expect(find.text('open 1'), findsOneWidget);
+    });
+
+    testWidgets('a stacked page in another branch adds one entry', (
+      tester,
+    ) async {
+      register();
+      await mountWeb(tester, '/');
+      reports.clear();
+
+      await go(tester, '/settings/password');
+
+      expect(reports.single['uri'], '/settings/password');
+      expect(reports.single['replace'], isFalse);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(steps, 0);
+      expect(page('settings'), findsOneWidget);
+    });
+  });
+
+  group('registration', () {
+    test('a branch that names no page of the shell stops the build', () {
+      for (final String branch in ['/gone', '/orders/:id', '/sheet']) {
+        MagicRouter.reset();
+        MagicRoute.page('/gone', () => const SizedBox());
+        MagicRoute.group(
+          layout: (child) => child,
+          branches: ['/', branch],
+          routes: () {
+            MagicRoute.page('/', () => const SizedBox());
+            MagicRoute.page('/orders/:id', (id) => const SizedBox());
+            MagicRoute.page(
+              '/sheet',
+              () => const SizedBox(),
+            ).overlay(base: '/');
+          },
+        );
+
+        expect(
+          () => MagicRouter.instance.routerConfig,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains(branch),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('a branch in a group with a prefix is named by its full path', () {
+      void build(String branch) {
+        MagicRouter.reset();
+        MagicRoute.group(
+          prefix: '/app',
+          layout: (child) => child,
+          branches: [branch],
+          routes: () => MagicRoute.page('/a', () => const SizedBox()),
+        );
+        MagicRouter.instance.routerConfig;
+      }
+
+      expect(
+        () => build('/a'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('prefix'), contains('/app/a')),
+          ),
+        ),
+      );
+      build('/app/a');
+    });
+
+    test('a branch declared twice stops the build', () {
+      MagicRoute.group(
+        layout: (child) => child,
+        branches: ['/a', '/a/'],
+        routes: () => MagicRoute.page('/a', () => const SizedBox()),
+      );
+
+      expect(() => MagicRouter.instance.routerConfig, throwsStateError);
+    });
+
+    test('branches need a layout, and one list per shell', () {
+      expect(
+        () => MagicRoute.group(branches: ['/'], routes: () {}),
+        throwsAssertionError,
+      );
+
+      for (final String path in ['/a', '/b']) {
+        MagicRoute.layout(
+          id: 'app',
+          builder: (child) => child,
+          branches: [path],
+          routes: [MagicRoute.page(path, () => const SizedBox())],
+        );
+      }
+      expect(() => MagicRouter.instance.mergedLayouts, throwsAssertionError);
+    });
+
+    test('a layout without branches is the same ShellRoute as before', () {
+      MagicRoute.group(
+        layout: (child) => child,
+        routes: () => MagicRoute.page('/a', () => const SizedBox()),
+      );
+
+      expect(
+        MagicRouter.instance.routerConfig.configuration.routes.single,
+        isA<ShellRoute>(),
+      );
+    });
+
+    testWidgets('MagicShell.maybeOf is null in a layout without branches', (
+      tester,
+    ) async {
+      MagicShell? shell;
+      MagicRoute.group(
+        layout: (child) => Builder(
+          builder: (context) {
+            shell = MagicShell.maybeOf(context);
+            return child;
+          },
+        ),
+        routes: () => MagicRoute.page('/a', () => const Text('a')),
+      );
+      await mount(tester, '/a');
+
+      expect(find.text('a'), findsOneWidget);
+      expect(shell, isNull);
+    });
+  });
+}

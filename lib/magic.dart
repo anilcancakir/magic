@@ -63,6 +63,7 @@ export 'src/routing/magic_overlay_page.dart' show MagicOverlayPresentation;
 export 'src/routing/magic_platform_page.dart';
 export 'src/routing/magic_router.dart';
 export 'src/routing/magic_router_outlet.dart';
+export 'src/routing/magic_shell.dart';
 export 'src/routing/resource_controller.dart';
 export 'src/routing/route_definition.dart';
 export 'src/routing/title_manager.dart';
