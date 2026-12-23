@@ -162,6 +162,8 @@ class MoneyCast implements CastsAttributes<Money> {
 }
 ```
 
+`toMap()` answers what `get` answers, so the enum itself. `toJson()` and the body `save()` sends hold the same values, except for one JSON cannot hold: that goes out in its stored form, so an enum as its name and a list of enums as a list of names. A name the enum does not know reads as `null` in `toMap()` but stays in both, so saving the model does not erase it.
+
 <a name="date-casting"></a>
 ## Date Casting
 
@@ -263,7 +265,7 @@ UtcDateTimeCast.textOf(Carbon.now().subDays(7)); // "2025-12-25T10:00:00.123Z"
 
 A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. A subclass changes how a value is read, not how `toMap()` writes it: that is always UTC with milliseconds, whatever its `set` returns.
 
-Do not wrap `UtcDateTimeCast` in `ListCast`: `toMap()` does not turn the dates in the list into text.
+Inside a `ListCast`, `toMap()` answers the `Carbon`s themselves, while `toJson()` and `save()` write each one as UTC text.
 
 <a name="json-casting"></a>
 ## JSON Casting
