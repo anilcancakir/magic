@@ -225,7 +225,9 @@ class MagicResponse {
   ///   where [message] holds the HTTP client's own diagnosis;
   /// - every 5xx, whose body carries the framework's "Server Error", or the
   ///   exception itself while the backend runs in debug mode;
-  /// - a 429 with the framework's own "Too Many Attempts.".
+  /// - a sentence Laravel or HTTP wrote itself, such as "Unauthenticated.",
+  ///   "This action is unauthorized." or "Too Many Attempts.". It is matched
+  ///   whole, so "This action is unauthorized for guests." is the app's.
   ///
   /// [message], [errorMessage] and [firstError] keep the raw text for a log.
   String? get userMessage {
@@ -238,16 +240,28 @@ class MagicResponse {
     final Object? sentence = body['message'];
     if (sentence is! String || sentence.trim().isEmpty) return null;
 
-    if (statusCode == 429 && _frameworkThrottleText.hasMatch(sentence)) {
-      return null;
-    }
-
-    return sentence;
+    return _frameworkSentence.hasMatch(sentence.trim()) ? null : sentence;
   }
 
-  /// Laravel's throttle middleware, and the HTTP reason phrase.
-  static final RegExp _frameworkThrottleText = RegExp(
-    r'^\s*too many (attempts|requests)\.?\s*$',
+  /// What Laravel answers for an exception nobody worded, and the HTTP reason
+  /// phrases, matched against a trimmed message.
+  ///
+  /// The last two carry a list (ids, supported methods) and are told by their
+  /// opening alone. No branch has two repeats that can share a character, so a
+  /// long body costs one pass.
+  static final RegExp _frameworkSentence = RegExp(
+    r'^(?:'
+    r'(?:too many (?:attempts|requests)'
+    r'|unauthenticated|unauthorized|forbidden|not found|bad request'
+    r'|this action is unauthorized'
+    r'|csrf token mismatch'
+    r'|invalid signature'
+    r'|the post data is too large'
+    r'|the route \S+ could not be found'
+    r')\.?$'
+    r'|no query results for model \['
+    r'|the [a-z]+ method is not supported for route '
+    r')',
     caseSensitive: false,
   );
 

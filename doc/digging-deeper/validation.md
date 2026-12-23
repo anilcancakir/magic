@@ -430,7 +430,7 @@ A 422 sets the field-level errors. With `MagicStateMixin` the method also sets t
 | Response | Error state |
 |:---|:---|
 | 422 | The server's `message`; the empty state when only the fields have errors |
-| Any other 4xx with a sentence from the server | The first field error, else the server's `message` |
+| Any other 4xx with field errors or a `message` of the app | The first field error, else the `message` |
 | Everything else | `fallback`, else the default below |
 
 | Kind of failure | Catalogue key | English default |
@@ -440,7 +440,7 @@ A 422 sets the field-level errors. With `MagicStateMixin` the method also sets t
 | 429 with the framework's "Too Many Attempts." | `magic.too_many_requests` | Too many attempts. Please wait a moment and try again. |
 | 503, maintenance included | `magic.unavailable` | The service is temporarily unavailable. Please try again later. |
 | Any other 5xx | `magic.server_error` | Something went wrong on our side. Please try again later. |
-| Anything else without a sentence | `magic.request_failed` | An error occurred |
+| Anything else without a sentence of the app, such as a 401 "Unauthenticated." | `magic.request_failed` | An error occurred |
 
 A key is read in the current locale; the English default shows while no loaded catalogue has it. `magic:install` writes the keys into a new app's `assets/lang/en.json`. A `Retry-After` changes nothing here: read `response.headers['retry-after']` to name the wait. The raw text stays on `response.errorMessage` for a log; see [Showing a Refusal to a Person](../basics/http-client.md#showing-a-refusal).
 

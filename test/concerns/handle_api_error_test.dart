@@ -217,6 +217,79 @@ void main() {
     expect(controller.isEmpty, isTrue);
   });
 
+  group('a framework sentence on a 4xx loses to the fallback:', () {
+    const List<(int, String)> literals = <(int, String)>[
+      (429, 'Too Many Attempts.'),
+      (429, 'Too Many Requests'),
+      (401, 'Unauthenticated.'),
+      (401, 'Unauthorized'),
+      (403, 'Forbidden'),
+      (404, 'Not Found'),
+      (400, 'Bad Request'),
+      (403, 'This action is unauthorized.'),
+      (419, 'CSRF token mismatch.'),
+      (403, 'Invalid signature.'),
+      (413, 'The POST data is too large.'),
+      (404, r'No query results for model [App\Models\Team] 5'),
+      (404, r'No query results for model [App\Models\Team].'),
+      (404, 'The route api/v1/x could not be found.'),
+      (
+        405,
+        'The POST method is not supported for route api/v1/x. '
+            'Supported methods: GET, HEAD.',
+      ),
+      (405, 'The PUT method is not supported for route api/v1/x.'),
+    ];
+
+    for (final (int status, String text) in literals) {
+      test('$status $text', () {
+        final MagicResponse response = _refused(status, <String, dynamic>{
+          'message': text,
+        });
+
+        expect(shown(response, fallback: 'Yüklenemedi'), 'Yüklenemedi');
+        expect(response.errorMessage, text);
+      });
+    }
+  });
+
+  group('a sentence of the app close to a framework one is shown:', () {
+    for (final String text in <String>[
+      'This action is unauthorized for guests.',
+      'Too many attempts. Try again in 40 seconds.',
+      'Team not found.',
+      'The route you picked could not be found.',
+    ]) {
+      test(text, () {
+        expect(
+          shown(
+            _refused(403, <String, dynamic>{'message': text}),
+            fallback: 'Yüklenemedi',
+          ),
+          text,
+        );
+      });
+    }
+  });
+
+  test('a very long message is judged at once', () {
+    final String slug = 'x' * 1000000;
+    final Stopwatch watch = Stopwatch()..start();
+
+    for (final String text in <String>[
+      'The route $slug',
+      'The ${'a' * 1000000}',
+      'Unauthenticated${' ' * 1000000}x',
+    ]) {
+      expect(
+        _refused(400, <String, dynamic>{'message': text}).userMessage,
+        text,
+      );
+    }
+
+    expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
   group('MagicResponse.userMessage', () {
     test('is the sentence of the server on a 4xx', () {
       expect(

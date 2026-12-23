@@ -314,6 +314,48 @@ void main() {
       expect(calls, 3);
     });
 
+    test('a fetcher that throws shows no exception text and keeps the '
+        'exception for a log', () async {
+      Exception thrown = const FormatException('Unexpected character');
+      final paginator = MagicPaginator<_Row>.fetcher(
+        fetch: (MagicPageRequest _) async => throw thrown,
+      );
+
+      await paginator.loadFirst();
+      expect(paginator.error, 'Failed to load');
+      expect(paginator.exception, same(thrown));
+
+      thrown = ActionRequestFailed(
+        'load rows',
+        MagicResponse(data: {'message': 'Server Error'}, statusCode: 500),
+      );
+      await paginator.loadFirst();
+      expect(paginator.error, 'Failed to load');
+      expect(paginator.exception.toString(), contains('Server Error'));
+
+      thrown = ActionRequestFailed(
+        'load rows',
+        MagicResponse(data: {'message': 'Ask an owner.'}, statusCode: 403),
+      );
+      await paginator.loadFirst();
+      expect(paginator.error, 'Ask an owner.');
+    });
+
+    test('a page that lands clears the exception of the one before', () async {
+      bool refuse = true;
+      final paginator = MagicPaginator<_Row>.fetcher(
+        fetch: (MagicPageRequest _) async =>
+            refuse ? throw Exception('gone') : MagicPage<_Row>(items: <_Row>[]),
+      );
+      await paginator.loadFirst();
+      expect(paginator.exception, isNotNull);
+
+      refuse = false;
+      await paginator.refresh();
+      expect(paginator.error, isNull);
+      expect(paginator.exception, isNull);
+    });
+
     test('refresh restarts a fetcher that keeps its own page number', () async {
       // The defect: `reset` was collapsed into the cursor, so a cursorless
       // fetcher received null for BOTH "first page" and "next page" and had no

@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../actions/action_request_failed.dart';
 import '../facades/http.dart';
 import 'load_failure.dart';
 
@@ -189,6 +190,7 @@ class MagicPaginator<E> extends ChangeNotifier {
   bool _isLoading = false;
   bool _isReset = true;
   String? _error;
+  Exception? _exception;
   bool _loaded = false;
   bool _disposed = false;
   Future<void>? _inFlight;
@@ -244,8 +246,15 @@ class MagicPaginator<E> extends ChangeNotifier {
   /// separate.
   bool get isLoadingMore => _isLoading && !_isReset;
 
-  /// The message from the last failed request, cleared by the next success.
+  /// What a person reads about the last failed request, cleared by the next
+  /// one: the server's sentence when it wrote one, else `magic.load_failed`. A
+  /// fetcher passes the server's sentence on by throwing an
+  /// [ActionRequestFailed]; the text of any other exception is not shown.
   String? get error => _error;
+
+  /// The exception a fetcher threw for [error], for a log. Null when the last
+  /// page landed, and always null in url mode, which throws nothing.
+  Exception? get exception => _exception;
 
   /// Whether a first page has been read and it held nothing.
   ///
@@ -380,6 +389,7 @@ class MagicPaginator<E> extends ChangeNotifier {
     // all: by the time a caller can await the future, all three are false.
     _isReset = reset;
     _error = null;
+    _exception = null;
     _notify();
 
     try {
@@ -480,7 +490,10 @@ class MagicPaginator<E> extends ChangeNotifier {
       // failure becomes state, and the caller that renders it is the one with
       // the context to decide whether it is worth a log line.
       if (_disposed) return;
-      _error = error.toString();
+      _exception = error;
+      _error =
+          (error is ActionRequestFailed ? error.message : null) ??
+          loadFailedMessage();
     }
   }
 

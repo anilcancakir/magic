@@ -346,13 +346,13 @@ void main() {
 
     test('error response: sets isError with server message', () async {
       Http.fake({
-        'user': Http.response({'message': 'Not found'}, 404),
+        'user': Http.response({'message': 'This user left the team.'}, 404),
       });
 
       await controller.fetchOne('user', (m) => m);
 
       expect(controller.isError, isTrue);
-      expect(controller.rxStatus.message, contains('Not found'));
+      expect(controller.rxStatus.message, equals('This user left the team.'));
     });
 
     test('a 500 reads as a failed load, not as the framework text', () async {

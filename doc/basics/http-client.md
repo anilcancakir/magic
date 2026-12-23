@@ -308,7 +308,8 @@ checks.loadedPages;   // how many pages are held
 checks.isLoading;     // a request is in flight
 checks.isRefreshing;  // ...rebuilding page one under rows already on screen
 checks.isLoadingMore; // ...fetching the page after the last one
-checks.error;         // the last failure, cleared by the next success; magic.load_failed when the server wrote no userMessage
+checks.error;         // the last failure, cleared by the next request; magic.load_failed when the server wrote no userMessage
+checks.exception;     // what a fetcher threw for it, for a log
 checks.isEmpty;       // a first page arrived and held nothing
 checks.mode;          // cursor, offset or single, read from the response
 checks.generation;    // bumps on every landed reset
@@ -388,7 +389,7 @@ fetch: (MagicPageRequest request) async {
 > A source that keeps its own position MUST branch on `isFirst`. The cursor is null for every page of such a source, so without it a `refresh()` is indistinguishable from a `loadMore()` and renders whatever page it was up to as the whole list.
 
 > [!NOTE]
-> A fetcher reports failure by **throwing**, where an endpoint reports it with a status code. Either way the rows already in hand stay, `error` is set, and `hasMore` is untouched so a retry has a target. Only an `Exception` becomes state: an `Error` (a bad cast, a failed assertion) is the fetcher itself being wrong and propagates instead of landing in `error`.
+> A fetcher reports failure by **throwing**, where an endpoint reports it with a status code. Either way the rows already in hand stay, `error` is set, and `hasMore` is untouched so a retry has a target. Only an `Exception` becomes state: an `Error` (a bad cast, a failed assertion) is the fetcher itself being wrong and propagates instead of landing in `error`. Throw `ActionRequestFailed(action, response)` for a refused request, or `ActionRequestFailed.withMessage(action, sentence)` for a sentence of your own: `error` shows those, and `magic.load_failed` for any other exception, whose text is on `exception` for a log.
 
 `mode` reports `PaginationMode.fetcher` on this path, because how the pages are addressed is the fetcher's business and the paginator does not know.
 
@@ -537,8 +538,8 @@ if (!response.successful) {
 
 | Response | `userMessage` |
 |:---|:---|
-| A 4xx whose JSON body has a `message` | That message |
-| A 429 with the framework's "Too Many Attempts." or "Too Many Requests" | `null`; an app's own sentence on a 429 is returned |
+| A 4xx whose JSON body has a `message` of the app | That message |
+| A 4xx with a sentence Laravel or HTTP wrote itself: "Unauthenticated.", "Unauthorized", "Forbidden", "Not Found", "Bad Request", "This action is unauthorized.", "CSRF token mismatch.", "Invalid signature.", "The POST data is too large.", "Too Many Attempts.", "Too Many Requests", "No query results for model [...]", "The route ... could not be found.", "The ... method is not supported for route ..." | `null`. It is matched whole: "This action is unauthorized for guests." is returned |
 | Any 5xx, a debug body and a 503 in maintenance included | `null` |
 | No connection, a timeout, any other `failure` | `null` |
 | A body that is not JSON, or a blank `message` | `null` |
