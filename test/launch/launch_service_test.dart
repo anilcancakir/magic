@@ -44,11 +44,13 @@ class MockLaunchAdapter implements LaunchAdapter {
 
 class MockLogDriver implements LoggerDriver {
   List<String> errorMessages = [];
+  List<dynamic> errorContexts = [];
 
   @override
   void log(String level, String message, [dynamic context]) {
     if (level == 'error') {
       errorMessages.add(message);
+      errorContexts.add(context);
     }
   }
 
@@ -282,6 +284,59 @@ void main() {
 
         expect(result, isFalse);
         expect(adapter.launchCalls.isEmpty, isTrue);
+      });
+    });
+
+    group('the log of a failure', () {
+      const String signed =
+          'https://ada:pass@files.test/exports/abc?signature=secret#part';
+
+      void expectLogged(String message) {
+        expect(logDriver.errorMessages, [message]);
+        expect(logDriver.errorContexts, [null]);
+      }
+
+      setUp(() => adapter.shouldThrow = true);
+
+      test('names the scheme and host of a URL, and nothing after', () async {
+        await service.url(signed);
+
+        expectLogged(
+          'Launch failed: https://files.test (PlatformException test_error)',
+        );
+      });
+
+      test('is as short for a check', () async {
+        await service.canLaunch(signed);
+
+        expectLogged(
+          'Launch failed: https://files.test (PlatformException test_error)',
+        );
+      });
+
+      test('names the scheme alone for a link without a host', () async {
+        await service.url('myapp:open?token=secret');
+
+        expectLogged('Launch failed: myapp: (PlatformException test_error)');
+      });
+
+      test('holds nothing of a URL that does not parse', () async {
+        await service.url('h t t p://bad?signature=secret');
+
+        expectLogged('Invalid URL format');
+      });
+
+      test('holds no address, number or text', () async {
+        await service.email('ada@files.test', subject: 'Hello');
+        await service.phone('+1234567890');
+        await service.sms('+1234567890', body: 'Hello');
+
+        expect(logDriver.errorMessages, [
+          'Launch failed: mailto: (PlatformException test_error)',
+          'Launch failed: tel: (PlatformException test_error)',
+          'Launch failed: sms: (PlatformException test_error)',
+        ]);
+        expect(logDriver.errorContexts, [null, null, null]);
       });
     });
 

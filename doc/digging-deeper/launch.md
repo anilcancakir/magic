@@ -87,7 +87,7 @@ await Launch.url(link, webOnlyWindowName: '_self');
 
 ### Return Value
 
-`Launch.url()` returns `Future<bool>`. It returns `false` immediately for empty strings and `false` on any URI parse error or launch failure (errors are logged via `Log.error`).
+`Launch.url()` returns `Future<bool>`. It returns `false` immediately for empty strings and `false` on any URI parse error or launch failure (errors are logged via `Log.error`). The log names the scheme and host only, because the path and query of a signed link are a credential; `email()`, `phone()` and `sms()` log no address, number or text.
 
 <a name="email"></a>
 ## Email
