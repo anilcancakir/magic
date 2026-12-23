@@ -553,6 +553,24 @@ On the web the browser's history keeps step with it:
 - When the browser does not answer a step within a second, the page stays open and the history keeps its record, so `back()` can be called again.
 - A `replace()` in the same frame as the `to()` before it adds one entry for both, since overwriting would lose the page the reader came from. A navigation in the same frame after a `replace()` takes the replaced page's entry.
 
+### Opening a Page with an Empty History
+
+A page that ends something, such as "you were signed out on every device", must not lead back to the screens before it. Pass `clearHistory: true` to `MagicRoute.to()` or `MagicRoute.toNamed()`, and `back()` on the new page takes its `fallback` or does nothing:
+
+```dart
+MagicRoute.to('/signed-out', clearHistory: true);
+```
+
+- The history is emptied when the navigation is applied, not when it is asked for, and the page being left is not recorded. A redirect on the way does not bring it back.
+- A navigation that a `canDismiss` exit guard refuses, or that fails (no such route, a middleware whose `redirectTarget` throws), leaves the history as it was. A middleware's `handle()` runs after the page has opened, so the history is already empty when it blocks, throws or navigates.
+- With no `Router` mounted, only a missing route is known in advance: a guard or middleware that refuses once it mounts finds the history already empty.
+- Asking for the page already showing counts as applied: the history is emptied, even where a `.stacked()` page does not navigate.
+- An unstacked page replaces the stack, so there is nothing left to pop. A `.stacked()` page or an `.overlay()` is still pushed, and `back()` pops to the page beneath it: open an unstacked page when the old screens have to go.
+- The intended URL is left alone; drop a stale one with `MagicRouter.instance.pullIntendedUrl()`.
+
+> [!WARNING]
+> On the web the browser keeps its own history, which this cannot reach: the browser's Back button still returns to the earlier addresses. Guard those pages with a middleware.
+
 ### Back to an Earlier Page
 
 `MagicRoute.backTo(path)` goes back to a page already in the stack, closing every page above it in one move. It is what a breadcrumb wants: the reader drilled into `/files/movies`, then `/files/movies%2F2024`, then a third folder, and the crumb for `/files/movies` returns there with that page, and every page under it, keeping its state and the data it loaded.
@@ -970,6 +988,7 @@ Widget build(BuildContext context) {
 
 | Mistake | Fix |
 |:---|:---|
+| `back()` on the page opened after a sign-out returns to a screen of the ended session | `to()` recorded that screen; open the page with `clearHistory: true` |
 | Reading `Request.query()` once in `initState()` | A query change does not remount the screen; read it in `build()` (or through `queryParameterOf(context, key)`) |
 | Loading a screen's data by hand when only a path parameter changes | Not needed: a new path parameter mounts the page again, runs its middleware and fires `initState` and `RefetchesOnMount`; only a query-only change keeps the instance |
 | A `const` page widget in `MagicRoute.page('/search', () => const SearchPage())` | It hands back one identical instance, so nothing rebuilds on a query change; take a path parameter or read the query in `build()` |

@@ -655,6 +655,24 @@ void main() {
         expect(find.text('plain'), findsNothing);
       });
 
+      testWidgets('back() after a cleared history never steps', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/stock']);
+        MagicRoute.to('/plain', clearHistory: true);
+        await tester.pumpAndSettle();
+
+        await back(tester);
+        expect(browser.backs, 0);
+        expect(find.text('plain'), findsOneWidget);
+
+        MagicRoute.back(fallback: '/');
+        await tester.pumpAndSettle();
+        expect(browser.backs, 0);
+        expect(find.text('home'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
       testWidgets('two back() step twice, one at a time', (tester) async {
         register();
         await pumpBrowser(tester);

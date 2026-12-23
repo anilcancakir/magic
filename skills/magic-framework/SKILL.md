@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.9
+version: 0.4.11
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.11.1 | Skill v0.4.9 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.11.1 | Skill v0.4.11 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -109,7 +109,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
 | `Event` | (dispatcher) | `dispatch(MagicEvent)`; `listen<T extends MagicEvent>(() => Listener())` (name `T`, register in `register()` not `boot()`); or `EventDispatcher.instance.register(Type, [() => Listener()])`; an event that implements `ReportsBreadcrumb` is recorded as a breadcrumb by `magic_sentry` |
-| `MagicRoute` | (router) | `page`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to`, `toNamed`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config` |
+| `MagicRoute` | (router) | `page`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config` |
 | `Gate` | (manager) | `define`, `before`, `allows`, `denies`, `allowsAny(list)`, `allowsAll(list)`, `has`, `abilities`, `flush` |
 | `Session` | (store) | `flash(map)`, `flashErrors(map)`, `old(field, [fallback])`, `oldRaw`, `error(field)`, `errors(field)`, `hasError`, `hasFlash`, `tick()` |
 | `Lang` | (translator) | `get(key, [replace])`, `has`, `current`, `isLoaded`, `supportedLocales`, `setLocale(locale, {reload, remember})`, `forgetLocale`, `detectLocale`, `detectAndSetLocale`, `setSupportedLocales`, `addSource(package, loader)`, `addListener/removeListener`, `delegate` |
@@ -422,7 +422,7 @@ dart run magic:dowel make:resource Monitor            # a full CRUD vertical: mo
 
 Other generators: `make:middleware`, `make:provider`, `make:event`, `make:listener`, `make:enum` (`--wire` for a backend-mirroring enum), `make:lang` (`--from=<locale>` copies an existing catalogue's key tree), `make:repository`, `make:action` (`--kind=create|update|delete --model=<Model>`), `make:form` (`--resource=<Model>` for the full create and edit contract) and `make:test` (`--kind=controller|action|form|repository|request|view|unit`, which mirrors a generator's own output under `test/`). `make:controller`, `make:view`, `make:action`, `make:form`, `make:repository` and `make:request` also accept `--test` to chain `make:test` after a successful write. Generators accept `--force` and nested paths (`Admin/Dashboard`). `make:migration`, `make:seeder` and `make:factory` come from `magic_local_storage`, and `key:generate` from `magic_encryption`, each only after that plugin is installed.
 
-Design-first workflow: `make:component Avatar [--variants=intent,size] [--slots]` scaffolds an atomic component folder (`avatar.dart`, `avatar.recipe.dart`, `index.dart`) under `lib/ui/components/` plus its widget test; `avatar.preview.dart` and the chained `previews:refresh` appear only when the project already keeps a preview catalogue (`--preview` and `--no-preview` override). `previews:refresh [--path=lib]` regenerates `_previews.g.dart` from every `*.preview.dart` file. `design:sync [--input=DESIGN.md] [--output=lib/config/wind_theme.g.dart]` emits `designAliases` and `designColors` from a DESIGN.md front matter, plus `designBorderRadius`, `designFontFamilies` and `designTypographyAliases` when it has `rounded:` and `typography:`; `design:lint [--input=DESIGN.md]` validates it (a nonzero exit on error severity only), and `design:lint --dart [--allowlist=.design-token-allowlist]` instead scans `lib/**/*.dart` for `Color(0x...)`, `Color.fromARGB`, `Color.fromRGBO` and `Colors.*` outside comments, printing `path:line` per hit and exiting 1 on any; `design:lint --widgets [--paths=lib/ui,lib/resources/views]` flags native layout widgets (`Padding`, `SizedBox`, `Row`, `Stack`, `Positioned`, ...) in UI code, so the UI stays on Wind `className` strings and `W` widgets, unless the line carries `// wind: <reason>`.
+Design-first workflow: `make:component Avatar [--variants=intent,size] [--slots]` scaffolds an atomic component folder (`avatar.dart`, `avatar.recipe.dart`, `index.dart`) under `lib/ui/components/` plus its widget test; `avatar.preview.dart` and the chained `previews:refresh` appear only when the project already keeps a preview catalogue (`--preview` and `--no-preview` override). `previews:refresh [--path=lib]` regenerates `_previews.g.dart` from every `*.preview.dart` file. `design:sync [--input=DESIGN.md] [--output=lib/config/wind_theme.g.dart]` emits `designAliases` and `designColors` from a DESIGN.md front matter, plus `designBorderRadius`, `designFontFamilies` and `designTypographyAliases` when it has `rounded:` and `typography:`; `design:lint [--input=DESIGN.md]` validates it (a nonzero exit on error severity only), and `design:lint --dart [--allowlist=.design-token-allowlist]` instead scans `lib/**/*.dart` for `Color(0x...)`, `Color.fromARGB`, `Color.fromRGBO` and `Colors.*` outside comments, printing `path:line` per hit and exiting 1 on any; `design:lint --widgets [--paths=lib/ui,lib/resources/views]` flags native layout widgets (`Padding`, `SizedBox`, `Row`, `Stack`, `Positioned`, `Flex`, `Wrap`, ...) in UI code, so the UI stays on Wind `className` strings and `W` widgets, unless the line carries `// wind: <reason>`.
 
 Every command and flag: `${CLAUDE_SKILL_DIR}/references/cli-commands.md`.
 

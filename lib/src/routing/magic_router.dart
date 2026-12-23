@@ -109,11 +109,25 @@ class MagicRouter {
   /// Navigation history for back() fallback when canPop() is false.
   ///
   /// Populated by [to] and [toNamed] before each `go()` call.
-  /// Consumed by [back] when native pop is unavailable.
+  /// Consumed by [back] when native pop is unavailable, and emptied by a
+  /// navigation asked for with `clearHistory: true`.
   final List<String> _history = [];
 
   /// Maximum number of entries retained in the navigation history.
   static const int _maxHistorySize = 50;
+
+  /// Whether the navigation being applied was refused by an exit guard or
+  /// failed. Reset and read by [_toClearingHistory] around one navigation,
+  /// which go_router applies synchronously.
+  bool _isNavigationRefused = false;
+
+  /// What [_currentState] was when [_toClearingHistory] emptied the history.
+  ///
+  /// While the two are the same object no page has built since, so
+  /// [currentLocation] may still name the page left. It guards that window
+  /// only: a page pushed over a layout can leave the page beneath it as the
+  /// one built last, and [currentLocation] then names that page as usual.
+  GoRouterState? _stateLeftBehind;
 
   /// The transition a route takes when it does not name one.
   ///
@@ -476,6 +490,8 @@ class MagicRouter {
       // reset, a one-time sign-in) and GoRouter's own messages repeat the
       // address, so both are logged up to their `?` or `#`.
       onException: (context, state, router) {
+        _isNavigationRefused = true;
+
         final error = state.error;
         final path = state.uri.path;
         final reason = '$error'.replaceAll(RegExp(r'(?<=\S)[?#]\S+'), '');
@@ -1234,9 +1250,13 @@ class MagicRouter {
   /// A page already granted its exit in this event, or already gone from the
   /// stack, is refused: go_router would otherwise complete it twice.
   bool _allowExit(LocalKey key, bool Function() canDismiss) {
+    // Marked before the guard is asked: one that throws keeps its page too.
+    final bool wasRefused = _isNavigationRefused;
+    _isNavigationRefused = true;
     if (_grantedExits.contains(key) || !_isInStack(key)) return false;
     if (!canDismiss()) return false;
 
+    _isNavigationRefused = wasRefused;
     _grantedExits.add(key);
     Timer.run(() => _grantedExits.remove(key));
 
@@ -1470,18 +1490,82 @@ class MagicRouter {
   ///   than remounting, which is what a query change does everywhere in
   ///   Magic, so read the query in `build` (through [queryParameterOf] where
   ///   a [BuildContext] is at hand) and never in `initState`.
-  void to(String path, {Map<String, String>? queryParameters}) {
+  ///
+  /// [clearHistory] opens the page with an empty history, so [back] on it has
+  /// nothing recorded to return to: it takes its `fallback` or does nothing.
+  /// It is for a page that ends something, such as the one shown after a
+  /// sign-out, from which the screens before must not be reachable.
+  ///
+  /// - The history is emptied when the navigation is applied, a redirect on
+  ///   the way included. One that a page's `canDismiss` refuses, or that fails
+  ///   (no such route, a middleware whose `redirectTarget` throws), leaves it
+  ///   as it was. A middleware's `handle()` runs after the page has opened, so
+  ///   the history is already empty when it blocks, throws or navigates.
+  /// - With no `Router` mounted, only a missing route is known in advance: a
+  ///   guard or middleware that refuses once it mounts finds the history
+  ///   already empty.
+  /// - Asking for the page already showing counts as applied: the history is
+  ///   emptied, even where a stacked page does not navigate.
+  /// - An unstacked page replaces the stack, so nothing is left to pop. A
+  ///   stacked one is still pushed and [back] pops to the page beneath it, so
+  ///   open an unstacked page when the old screens have to go.
+  /// - The browser's own history is out of reach on the web: its Back button
+  ///   still returns to the earlier entries, so guard those pages with a
+  ///   middleware.
+  /// - The intended URL ([setIntendedUrl]) is left alone.
+  void to(
+    String path, {
+    Map<String, String>? queryParameters,
+    bool clearHistory = false,
+  }) {
     if (_router == null) {
       throw StateError(
         'Router not initialized. Make sure to use routerConfig with MaterialApp.router first.',
       );
     }
 
-    _whenSettled(() => _to(path, queryParameters));
+    _whenSettled(
+      () => clearHistory
+          ? _toClearingHistory(path, queryParameters)
+          : _to(path, queryParameters),
+    );
   }
 
+  /// [_to] with nothing recorded, and the history emptied unless the
+  /// navigation was refused.
+  void _toClearingHistory(String path, Map<String, String>? queryParameters) {
+    _isNavigationRefused = false;
+    _to(path, queryParameters, recordsHistory: false);
+    if (_isNavigationRefused || _isUnparsedMiss(path)) return;
+
+    _history.clear();
+    _stateLeftBehind = _currentState;
+  }
+
+  /// Whether [path] matches no route while nothing is mounted to say so: the
+  /// `Router` parses a location, and refuses it, only once it is.
+  bool _isUnparsedMiss(String path) =>
+      navigatorKey.currentContext == null &&
+      _router!.configuration.findMatch(Uri.parse(_bareLocation(path))).isError;
+
+  /// Whether [currentLocation] still names the page a cleared history left,
+  /// because no page has built since.
+  ///
+  /// The state alone does not say so: asking for the page already showing
+  /// builds nothing, and that page is worth recording. With no Router mounted
+  /// the stack does not move either, so there the state is all there is.
+  bool get _isCurrentLeftBehind =>
+      _stateLeftBehind != null &&
+      identical(_currentState, _stateLeftBehind) &&
+      (navigatorKey.currentContext == null ||
+          currentLocation != _topLocation());
+
   /// [to], once nothing that closes the top page is still pending.
-  void _to(String path, Map<String, String>? queryParameters) {
+  void _to(
+    String path,
+    Map<String, String>? queryParameters, {
+    bool recordsHistory = true,
+  }) {
     final current = currentLocation;
     final target = queryParameters != null && queryParameters.isNotEmpty
         ? Uri(path: path, queryParameters: queryParameters).toString()
@@ -1592,12 +1676,14 @@ class MagicRouter {
       return;
     }
 
-    // 2. Record current location before replacing it.
-    if (current != null) {
-      _recordHistory(current);
-    }
+    // 2. Record current location before replacing it, unless that would bring
+    //    back a location the history was just emptied of.
+    final String? record = recordsHistory && !_isCurrentLeftBehind
+        ? current
+        : null;
+    if (record != null) _recordHistory(record);
 
-    _navigateOnTrail(() => _router!.go(target), record: current);
+    _navigateOnTrail(() => _router!.go(target), record: record);
   }
 
   /// Whether navigating to [path] should push rather than replace.
@@ -1675,6 +1761,7 @@ class MagicRouter {
     String name, {
     Map<String, String> pathParameters = const {},
     Map<String, String> queryParameters = const {},
+    bool clearHistory = false,
   }) {
     if (_router == null) {
       throw StateError(
@@ -1694,6 +1781,7 @@ class MagicRouter {
         pathParameters: pathParameters,
         queryParameters: queryParameters,
       ),
+      clearHistory: clearHistory,
     );
   }
 
