@@ -94,13 +94,15 @@ class MagicFeedback {
         type,
       );
     } else {
-      snackbarContent = WDiv(
-        className: '$styleClass flex flex-col px-4 py-3 rounded-lg shadow-lg',
-        children: [
-          WText(title, className: 'font-bold text-sm'),
-          if (message.isNotEmpty)
-            WText(message, className: 'text-sm mt-1 opacity-90'),
-        ],
+      snackbarContent = _announced(
+        WDiv(
+          className: '$styleClass flex flex-col px-4 py-3 rounded-lg shadow-lg',
+          children: [
+            WText(title, className: 'font-bold text-sm'),
+            if (message.isNotEmpty)
+              WText(message, className: 'text-sm mt-1 opacity-90'),
+          ],
+        ),
       );
     }
 
@@ -414,9 +416,11 @@ class MagicFeedback {
     if (MagicViewRegistry.instance.hasToastBuilder) {
       toastContent = MagicViewRegistry.instance.buildToast(message);
     } else {
-      toastContent = WDiv(
-        className: toastClass,
-        child: WText(message, className: 'text-sm text-center'),
+      toastContent = _announced(
+        WDiv(
+          className: toastClass,
+          child: WText(message, className: 'text-sm text-center'),
+        ),
       );
     }
 
@@ -426,6 +430,11 @@ class MagicFeedback {
   // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
+
+  /// [content] as a live region: it takes no focus and goes by itself, so a
+  /// screen reader would otherwise never speak it.
+  static Widget _announced(Widget content) =>
+      Semantics(container: true, liveRegion: true, child: content);
 
   /// The currently visible toast overlay entry and its auto-dismiss timer.
   ///

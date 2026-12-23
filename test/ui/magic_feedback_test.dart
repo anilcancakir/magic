@@ -231,6 +231,32 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 
+  group('announcement', () {
+    for (final (String name, void Function() show, String label) in [
+      ('a toast', () => MagicFeedback.toast('Copied'), 'Copied'),
+      ('a snackbar', () => MagicFeedback.error('Oops', 'Again'), 'Oops\nAgain'),
+    ]) {
+      testWidgets('$name is a live region a screen reader speaks', (
+        tester,
+      ) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        await tester.pumpWidget(harness());
+
+        show();
+        await tester.pumpAndSettle();
+
+        final SemanticsNode region = find.semantics
+            .byPredicate((node) => node.flagsCollection.isLiveRegion)
+            .evaluate()
+            .single;
+        expect(region.label, label);
+
+        await tester.pump(const Duration(seconds: 5));
+        semantics.dispose();
+      });
+    }
+  });
+
   group('confirm actions row', () {
     double gapAboveButtons(WidgetTester tester) =>
         tester.getTopLeft(find.text('Cancel')).dy -

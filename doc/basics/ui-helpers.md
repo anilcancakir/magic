@@ -241,7 +241,7 @@ Magic.toast('Item added to cart');
 Magic.toast('Copied!', duration: Duration(seconds: 1));
 ```
 
-Toasts are ideal for quick confirmations that don't require user interaction.
+Toasts are ideal for quick confirmations that don't require user interaction. A toast and a snackbar are live regions, so a screen reader speaks them as they appear; a builder registered on `MagicViewRegistry` sets its own semantics.
 
 <a name="configuration"></a>
 ## Configuration
