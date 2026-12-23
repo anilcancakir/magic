@@ -177,11 +177,12 @@ await Auth.refreshToken();       // Refresh token
 // Navigation
 MagicRoute.to('/path');
 MagicRoute.to('/search', query: {'q': 'flutter'});
+MagicRoute.to('/path', clearHistory: true); // Empty the router history
 MagicRoute.push('/path');
 MagicRoute.back();
 MagicRoute.backTo('/path');      // Close every page above an earlier one
 MagicRoute.replace('/path');
-MagicRoute.toNamed('route.name', params: {}, query: {});
+MagicRoute.toNamed('route.name', params: {}, query: {}, clearHistory: false);
 
 // Route definition
 MagicRoute.page('/path', () => Widget());
