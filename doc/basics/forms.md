@@ -130,9 +130,9 @@ Widget build(BuildContext context) {
 
 `MagicForm` provides:
 - Form key for validation
-- Auto-validation mode when errors exist
+- Live validation of every field while a server error stands
 - Automatic error state binding
-- Server-side error display
+- Server-side error display, spoken once by a screen reader
 
 <a name="form-inputs"></a>
 ## Form Inputs
@@ -352,7 +352,7 @@ class ProfileController extends MagicController with ValidatesRequests {
       // Success path
     } on ValidationException {
       // validationErrors is already populated and the view was refreshed
-      // The MagicForm widget switches to AutovalidateMode.always automatically
+      // The MagicForm widget shows them on their fields automatically
     }
   }
 }
@@ -363,8 +363,10 @@ class ProfileController extends MagicController with ValidatesRequests {
 When the controller bound to a `MagicFormData` instance implements `ValidatesRequests`, field errors flow to the form automatically:
 
 - `handleApiError(response)` calls `setErrorsFromResponse(response)`, which parses the Laravel `{"errors": {"field": ["msg"]}}` format and populates `validationErrors`.
-- `MagicForm` detects `hasRelevantErrors` on the form data and switches `AutovalidateMode` to `always`, so server-side errors display inline next to each field.
+- `MagicForm` detects `hasRelevantErrors` on the form data and validates every field while one stands, so server-side errors display inline next to each field.
 - `MagicFormData` attaches listeners to each field controller so `clearFieldError(field)` fires as soon as the user types, removing stale errors one field at a time.
+- When the last server error goes, a field that still shows an error (a refused address the user is retyping, `validation.email` after the first letter) keeps validating on every change until it is clean. The other fields wait for the next submit, or follow the form's own `autovalidateMode`.
+- A screen reader hears the errors once, when they arrive: all of one refusal in a single announcement, in field order. An error is spoken again when the text on its field changes, and when a new refusal brings it back, not while the user types in another field. Android takes no announcements, so there the error text is heard only when the field makes it a live region, as `TextFormField` does.
 
 **Available mixin members:**
 
