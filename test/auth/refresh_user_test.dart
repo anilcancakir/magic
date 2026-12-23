@@ -493,6 +493,30 @@ void main() {
       expect(Auth.user<_User>()?.name, 'After');
     });
 
+    test('records every call, one that applied nothing included', () async {
+      final fake = Auth.fake(user: _user(1, 'Before'));
+      expect(() => fake.assertUserRefreshCount(0), returnsNormally);
+
+      await Auth.refreshUser<_User>();
+      fake.refreshUserUsing(() => null);
+      await Auth.refreshUser<_User>();
+
+      expect(() => fake.assertUserRefreshCount(2), returnsNormally);
+      expect(
+        () => fake.assertUserRefreshCount(1),
+        throwsA(
+          isA<AssertionError>().having(
+            (error) => error.message,
+            'message',
+            'Expected 1 user refresh(es) but found 2.',
+          ),
+        ),
+      );
+
+      fake.reset();
+      expect(() => fake.assertUserRefreshCount(0), returnsNormally);
+    });
+
     test('answers null for a guest, and forgets the script on reset', () async {
       final fake = Auth.fake()..refreshUserUsing(() => _user(1, 'After'));
 
