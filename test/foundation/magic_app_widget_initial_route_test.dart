@@ -157,6 +157,71 @@ void main() {
       expect(location(), '/invite');
     });
 
+    testWidgets('keeps a link sent while a localization delegate loads', (
+      tester,
+    ) async {
+      // `Localizations` leaves the router out until every delegate has loaded.
+      final _HeldDelegate delegate = _HeldDelegate();
+      registerPages();
+      buildRouter();
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          initialRoute: '/dashboard',
+          localizationsDelegates: [
+            delegate,
+            DefaultMaterialLocalizations.delegate,
+            DefaultWidgetsLocalizations.delegate,
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(MagicRouter.instance.navigatorKey.currentContext, isNull);
+
+      await pushLink(tester, 'https://example.com/invite');
+      delegate.answer.complete();
+      await tester.pumpAndSettle();
+
+      expect(location(), '/invite');
+    });
+
+    testWidgets('keeps a link sent while the builder holds the router back', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> ready = ValueNotifier<bool>(false);
+      addTearDown(ready.dispose);
+      registerPages();
+      buildRouter();
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          initialRoute: '/dashboard',
+          builder: (context, child) => ValueListenableBuilder<bool>(
+            valueListenable: ready,
+            builder: (context, isReady, _) =>
+                isReady ? child! : const Text('splash'),
+          ),
+        ),
+      );
+      for (int frame = 0; frame < 3; frame++) {
+        tester.binding.scheduleFrame();
+        await tester.pump();
+      }
+      expect(find.text('splash'), findsOneWidget);
+
+      await pushLink(tester, 'https://example.com/invite');
+      ready.value = true;
+      await tester.pumpAndSettle();
+
+      expect(location(), '/invite');
+
+      // The router is up, so later links go straight to it.
+      await pushLink(tester, 'https://example.com/session-ended');
+      await tester.pumpAndSettle();
+
+      expect(location(), '/session-ended');
+    });
+
     testWidgets('is not opened again when the widget rebuilds or remounts', (
       tester,
     ) async {
@@ -284,6 +349,24 @@ void main() {
       reason: 'the failure screen must not take the deep path as its route',
     );
   });
+}
+
+/// A delegate whose load waits for [answer].
+class _HeldDelegate extends LocalizationsDelegate<String> {
+  final Completer<void> answer = Completer<void>();
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<String> load(Locale locale) async {
+    await answer.future;
+
+    return 'loaded';
+  }
+
+  @override
+  bool shouldReload(_HeldDelegate old) => false;
 }
 
 /// A vault whose reads wait for [answer].

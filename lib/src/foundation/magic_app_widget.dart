@@ -278,6 +278,13 @@ class _MagicApplicationState extends State<MagicApplication>
   void _releaseHeldLink() {
     if (!mounted) return;
 
+    // A localization delegate still loading, or a `builder` holding `child`
+    // back, leaves the router out of the frame: look again after the next one.
+    if (MagicRouter.instance.navigatorKey.currentContext == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _releaseHeldLink());
+      return;
+    }
+
     WidgetsBinding.instance.removeObserver(this);
     final RouteInformation? link = _heldLink;
     if (link != null) {
