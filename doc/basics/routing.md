@@ -524,7 +524,7 @@ MagicRoute.back(fallback: '/home');
 // Go back to an earlier page in the stack, closing every page above it
 MagicRoute.backTo('/files/movies');
 
-// Replace current route (no new history entry)
+// Replace current route (no new history entry, in the browser either)
 MagicRoute.replace('/home');
 
 // With query parameters
@@ -544,6 +544,15 @@ MagicRoute.back(fallback: '/dashboard');
 
 > [!NOTE]
 > The history stack is populated automatically by `MagicRoute.to()` and `MagicRoute.toNamed()` on an UNSTACKED route. A stacked one records nothing, deliberately: the push itself is the record, and `back()` prefers the native pop, so an entry there would leave a string naming the location the pop just landed on and make the next press look like a press that did nothing. `replace()` swaps the last entry without growing the stack, so back navigation after a replace lands at the entry before the replace.
+
+On the web the browser's history keeps step with it:
+
+- `back()` from a page `to()` opened steps the browser back when the entry before is known to be the page it was opened from. Settings, `to('/auth/login')`, `back()` leaves `[/settings, /auth/login]` with `/settings` current, so the browser's Back does not reopen the sign-in page; Forward does.
+- `replace()` overwrites the browser's current entry. Settings, `to('/auth/login')`, `replace('/auth/register')`, `back()` is one step to `/settings`, and the login page is nowhere in the browser's history.
+- `back()` opens the recorded page as a new entry instead when the router cannot vouch for the entry before: two navigations shared one frame, the browser's own Back or Forward was used on the way, a go_router `context.go` or an in-app pop came in between, or the page has a `canDismiss` guard.
+- The browser's own Back and Forward never touch the history: `back()` afterwards opens the last page recorded, which can be the page already showing or one the reader has left, and takes its `fallback` when there is no record, as after a reload.
+- When the browser does not answer a step within a second, the page stays open and the history keeps its record, so `back()` can be called again.
+- A `replace()` in the same frame as the `to()` before it adds one entry for both, since overwriting would lose the page the reader came from. A navigation in the same frame after a `replace()` takes the replaced page's entry.
 
 ### Opening a Page with an Empty History
 
@@ -645,7 +654,7 @@ On the web a stacked route owns the address bar: opening `/monitors/42` shows `/
 
 On the web, `MagicRoute.back()` closes a pushed page through the browser's own Back instead of adding an entry. go_router reports every change of the page stack to the browser as a new entry, so `back()` from `/monitors/42` used to leave `[/monitors, /monitors/42, /monitors]` behind and the next browser Back reopened the monitor. Now the history stays `[/monitors, /monitors/42]` with `/monitors` current, and Forward reopens the monitor. A second `back()` before the browser has answered does nothing, and a `to()`, `push()` or `replace()` issued meanwhile runs once it has, so `MagicRoute.back(); MagicRoute.to('/monitors/7')` lands on `/monitors/7` with the history `[/monitors, /monitors/7]`. If the browser does not answer within a second the step is given up and the page stays open (a sheet a drag slid shut slides back up); nothing closes in the app then, so an answer the browser sends late closes the page like its own Back instead of stepping past an entry the app just added.
 
-The router steps back only when it can vouch for the entry before: the page was pushed by `to()` or `push()` while the browser's current entry held exactly the stack beneath it, and the browser is still on the entry that push created (compared by its full encoded stack, page keys included, not only its address). A page whose top was swapped by `replace()`, including the query swap `to()` does on the screen already showing, gives up that claim: go_router keeps the page key and reports the swap as a new entry, so the entry before is the page as it was. Every other close happens in the app and adds an entry the old way, so the closed page can sit behind browser Back, one entry back, rather than the router stepping into an entry it cannot vouch for:
+The router steps back only when it can vouch for the entry before: the page was pushed by `to()` or `push()` while the browser's current entry held exactly the stack beneath it, and the browser is still on the entry that push created (compared by its full encoded stack, page keys included, not only its address). A page swapped in by `MagicRoute.replace()` keeps that claim, since the replacement overwrites the entry and the one before is still the page beneath. The query swap `to()` does on the screen already showing gives it up: go_router keeps the page key and reports the swap as a new entry, so the entry before is the page as it was. Every other close happens in the app and adds an entry the old way, so the closed page can sit behind browser Back, one entry back, rather than the router stepping into an entry it cannot vouch for:
 
 - `Navigator.pop` and `Navigator.popUntil` from app code, which keep go_router's synchronous pop on every route except a guarded bottom sheet;
 - a page pushed by a go_router `context.push`, or two pushes in one frame (they share one entry, so neither owns it);
