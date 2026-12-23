@@ -1,18 +1,21 @@
 import 'package:dio/dio.dart' show FormData;
 
 import '../network/magic_response.dart';
+import '../network/contracts/keeps_credential.dart';
 import '../network/contracts/magic_network_interceptor.dart';
 import '../facades/auth.dart';
 import '../facades/config.dart';
 import '../facades/http.dart';
 import '../facades/log.dart';
+import '../foundation/magic.dart';
 import 'guards/base_guard.dart';
 
 /// Auth Interceptor.
 ///
 /// - Attaches auth headers to requests
 /// - Handles 401 responses with automatic token refresh
-class AuthInterceptor extends MagicNetworkInterceptor {
+class AuthInterceptor extends MagicNetworkInterceptor
+    implements KeepsCredential {
   bool _isRefreshing = false;
 
   /// The credential a retry was sent with, which [onRequest] leaves in place.
@@ -39,6 +42,27 @@ class AuthInterceptor extends MagicNetworkInterceptor {
     return tokenConfig?['prefix'] as String? ?? 'Bearer';
   }
 
+  /// Tells a replaced session from a rotated token by the guard's session, so
+  /// a token refreshed after the call still reaches the request.
+  @override
+  String? Function()? noteCredential() {
+    // Without the auth service, [onRequest] reports it as the failed request.
+    if (!Magic.bound('auth')) return null;
+
+    final guard = Auth.guard();
+    if (guard is! BaseGuard) return null;
+
+    final credential = _currentCredential;
+    if (credential == null) return null;
+
+    final epoch = guard.sessionEpoch;
+
+    return () => guard.sessionEpoch == epoch ? null : credential;
+  }
+
+  /// Attach the guard's token, or the credential the request was made with
+  /// when its session was replaced right after the call. After a sign-out the
+  /// guard holds no token, and neither is attached.
   @override
   dynamic onRequest(MagicRequest request) {
     final guard = Auth.guard();
@@ -51,7 +75,7 @@ class AuthInterceptor extends MagicNetworkInterceptor {
     if (guard is BaseGuard) {
       final token = guard.cachedToken;
       if (token != null && token.isNotEmpty) {
-        request.headers[_header] = '$_prefix $token';
+        request.headers[_header] = request.keptCredential ?? '$_prefix $token';
       }
     }
 

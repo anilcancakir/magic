@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../../storage/magic_file.dart';
+import '../contracts/keeps_credential.dart';
 import '../contracts/network_driver.dart';
 import '../contracts/magic_network_interceptor.dart';
 import '../contracts/sends_requests.dart';
@@ -16,6 +17,11 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
   /// Where a request's id travels in [RequestOptions.extra], so every hop
   /// that only sees Dio's options (an error, a response) can still name it.
   static const String _requestIdKey = 'magic.request_id';
+
+  /// Where [KeepsCredential.noteCredential]'s answer travels in
+  /// [RequestOptions.extra]. It stays a function there, so a consumer that
+  /// prints the map prints no credential.
+  static const String _credentialKey = 'magic.credential';
 
   /// Where the [MagicNetworkFailure] of an interceptor's own answer travels in
   /// [Response.extra]: Dio's response has nowhere else to say why it is empty.
@@ -36,6 +42,11 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
   static int _lastRequestId = 0;
 
   late final Dio _dio;
+
+  /// The interceptor that is asked for the credential of each request as it is
+  /// made.
+  KeepsCredential? _credentials;
+
   final String baseUrl;
   final int timeout;
   final Map<String, String> defaultHeaders;
@@ -61,12 +72,15 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
     );
 
     // Added first so every interceptor after it, and every response or
-    // error the request produces, sees the id. `putIfAbsent` keeps it when
-    // Dio re-runs the same options through the chain.
+    // error the request produces, sees the id. It is kept, and the credential
+    // with it, when Dio re-runs the same options through the chain.
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-          options.extra.putIfAbsent(_requestIdKey, () => ++_lastRequestId);
+          if (!options.extra.containsKey(_requestIdKey)) {
+            options.extra[_requestIdKey] = ++_lastRequestId;
+            _settleCredential(options);
+          }
           handler.next(options);
         },
       ),
@@ -75,6 +89,8 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
 
   @override
   void addInterceptor(MagicNetworkInterceptor interceptor) {
+    if (interceptor case final KeepsCredential keeper) _credentials = keeper;
+
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
@@ -86,6 +102,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
             data: options.data,
             queryParameters: options.queryParameters,
             id: _requestId(options),
+            keptCredential: _credentialOf(options),
           );
 
           final result = await interceptor.onRequest(magicRequest);
@@ -235,7 +252,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
       final response = await _dio.get(
         url,
         queryParameters: query,
-        options: Options(headers: headers),
+        options: Options(headers: headers, extra: _noteCredential()),
       );
       return _toMagicResponse(response);
     } on DioException catch (e) {
@@ -253,7 +270,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
       final response = await _dio.post(
         url,
         data: data,
-        options: Options(headers: headers),
+        options: Options(headers: headers, extra: _noteCredential()),
       );
       return _toMagicResponse(response);
     } on DioException catch (e) {
@@ -271,7 +288,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
       final response = await _dio.put(
         url,
         data: data,
-        options: Options(headers: headers),
+        options: Options(headers: headers, extra: _noteCredential()),
       );
       return _toMagicResponse(response);
     } on DioException catch (e) {
@@ -287,7 +304,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
     try {
       final response = await _dio.delete(
         url,
-        options: Options(headers: headers),
+        options: Options(headers: headers, extra: _noteCredential()),
       );
       return _toMagicResponse(response);
     } on DioException catch (e) {
@@ -302,6 +319,9 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
     required Map<String, dynamic> files,
     Map<String, String>? headers,
   }) async {
+    // Before the files are read, which takes turns of its own.
+    final Map<String, dynamic>? credential = _noteCredential();
+
     try {
       final processedFiles = await _processFiles(files);
       final formData = FormData.fromMap({...data, ...processedFiles});
@@ -311,6 +331,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
         data: formData,
         options: Options(
           headers: {...?headers, 'Content-Type': 'multipart/form-data'},
+          extra: credential,
         ),
       );
       return _toMagicResponse(response);
@@ -336,6 +357,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
         options: Options(
           method: request.method,
           headers: request.headers,
+          extra: _noteCredential(),
           connectTimeout: options.timeout,
           // Dio's web adapter warns about a send timeout with nothing to send.
           sendTimeout: request.data == null ? null : options.timeout,
@@ -459,6 +481,23 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
 
   int? _requestId(RequestOptions options) =>
       options.extra[_requestIdKey] as int?;
+
+  /// The [RequestOptions.extra] of a request being made now.
+  Map<String, dynamic>? _noteCredential() {
+    final String? Function()? note = _credentials?.noteCredential();
+
+    return note == null ? null : {_credentialKey: note};
+  }
+
+  /// Ask the note once, before any interceptor can change the session itself.
+  static void _settleCredential(RequestOptions options) {
+    final String? kept = _credentialOf(options);
+    options.extra.remove(_credentialKey);
+    if (kept != null) options.extra[_credentialKey] = () => kept;
+  }
+
+  static String? _credentialOf(RequestOptions options) =>
+      (options.extra[_credentialKey] as String? Function()?)?.call();
 
   MagicResponse _toMagicResponse(Response response) {
     return MagicResponse(

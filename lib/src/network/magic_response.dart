@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show internal;
+
 /// Why nobody answered a request.
 ///
 /// Set on [MagicResponse.failure] and [MagicError.failure] exactly when no
@@ -43,6 +45,11 @@ class MagicRequest {
   /// order. Null for a request no driver has sent (a hand-built one).
   final int? id;
 
+  /// The credential this request was made with, when the session was replaced
+  /// before the first interceptor ran; null in every other case.
+  @internal
+  final String? keptCredential;
+
   MagicRequest({
     required this.url,
     this.method = 'GET',
@@ -50,6 +57,7 @@ class MagicRequest {
     this.data,
     this.queryParameters,
     this.id,
+    @internal this.keptCredential,
   });
 }
 
