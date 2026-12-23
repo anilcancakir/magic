@@ -305,6 +305,8 @@ class MonitorController extends MagicController with RunsActions, OwnsTimers {
   }
 
   // Repository<T>: one row per id, shared by every RepositoryQuery built over it.
+  // query.loadFailed: a read failed and nothing is on screen. query.loadError says why (null otherwise): an
+  // ActionRequestFailed (isTransportFailure, statusCode, message) or another exception.
   late final query = RepositoryQuery<Monitor>(repository: MonitorRepository.instance);
 
   @override void onClose() { query.dispose(); super.onClose(); }

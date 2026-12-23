@@ -70,6 +70,21 @@ class MonitorListController extends MagicController {
 }
 ```
 
+`loadFailed` is `true` when a read failed and there is nothing to show, and `loadError` holds the reason until the next load starts:
+
+```dart
+final error = query.loadError;
+
+if (error is ActionRequestFailed && error.isTransportFailure) {
+  // No readable answer: "Check your connection."
+} else if (error is ActionRequestFailed) {
+  error.statusCode; // 403, 500, ...
+  error.message;    // the server's own sentence, or null
+} else if (error != null) {
+  // A page that could not be read (a FormatException)
+}
+```
+
 <a name="showonlykeys"></a>
 ## showOnlyKeys
 
@@ -109,7 +124,7 @@ A `Repository` implements `SessionScoped` and registers itself with `SessionScop
 
 | Situation | What happens |
 |:---|:---|
-| A list page throws mid-fetch | `RepositoryQuery.items` and `.meta` keep what they already held; `loadFailed` is `true` only when `items` is also empty |
+| A list page throws mid-fetch | `RepositoryQuery.items` and `.meta` keep what they already held; `loadFailed` is `true`, and `loadError` set, only when `items` is also empty |
 | A page lands after a session reset (`repository.epoch` moved) | The page's rows never reach the repository or the query's ids |
 | `refresh(id)` gets a 404 | The row is evicted; answers `null` |
 | `refresh(id)` gets a 500 or times out | The cached row stands; answers the cached copy |
