@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../routing/magic_overlay_page.dart';
 import '../routing/magic_router.dart';
+import '../routing/magic_shell.dart';
 import '../routing/resource_controller.dart';
 import '../routing/route_definition.dart';
 import '../routing/title_manager.dart';
@@ -180,6 +181,32 @@ class MagicRoute {
   /// see-through when any of them asks, since a group that registers its pages
   /// into another's shell has no say over the backdrop. The flag with no
   /// [layout] has no pages to apply to, and fails an assertion.
+  ///
+  /// [branches] are the tabs of the layout, each named by the path of its
+  /// first page, in tab order. The pages of a branch stay mounted while
+  /// another one is open, and the layout switches with [MagicShell]:
+  ///
+  /// ```dart
+  /// MagicRoute.group(
+  ///   layoutId: 'app',
+  ///   layout: (child) => AppLayout(child: child),
+  ///   branches: ['/', '/orders', '/settings'],
+  ///   routes: () {
+  ///     MagicRoute.page('/', HomePage.new);
+  ///     MagicRoute.page('/orders', OrdersPage.new);
+  ///     MagicRoute.page('/orders/:id', (id) => OrderPage(id: id)).stacked();
+  ///     MagicRoute.page('/settings', SettingsPage.new);
+  ///   },
+  /// );
+  /// ```
+  ///
+  /// Every page of the shell, one another group registers under [layoutId]
+  /// included, belongs to the branch with the longest path its own starts
+  /// with, compared by whole segments. A page no branch claims belongs to
+  /// `'/'`, or to the first branch without one. Declare the list on one group:
+  /// two different lists for one [layoutId], or a list with no [layout], fail
+  /// an assertion, and a branch that names no page of the shell stops the
+  /// router build with a [StateError].
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],
@@ -189,6 +216,7 @@ class MagicRoute {
     LayoutPageWrapper? wrapPage,
     Clip clipBehavior = Clip.hardEdge,
     bool transparentPages = false,
+    List<String> branches = const [],
     required void Function() routes,
   }) {
     assert(
@@ -205,6 +233,11 @@ class MagicRoute {
       !transparentPages || layout != null,
       'MagicRoute.group: transparentPages applies to the pages of a layout; '
       'pass layout: too, or set it on a group of the layoutId that has one.',
+    );
+    assert(
+      branches.isEmpty || layout != null,
+      'MagicRoute.group: branches are the tabs of a layout; pass layout: '
+      'too, or declare them on the group of the layoutId that has one.',
     );
 
     // If layout is provided, start collecting routes
@@ -247,6 +280,7 @@ class MagicRoute {
           wrapPage: wrapPage,
           clipBehavior: clipBehavior,
           transparentPages: transparentPages,
+          branches: branches,
           children: collected,
         ),
       );
@@ -274,14 +308,15 @@ class MagicRoute {
   ///
   /// The layout widget should include a `MagicRouterOutlet` or use
   /// the `child` parameter to render nested content. [wrapPage],
-  /// [clipBehavior] and [transparentPages] are the per-page hook, the shell
-  /// clip and the see-through pages [group] describes.
+  /// [clipBehavior], [transparentPages] and [branches] are the per-page hook,
+  /// the shell clip, the see-through pages and the tabs [group] describes.
   static void layout({
     String? id,
     required Widget Function(Widget child) builder,
     LayoutPageWrapper? wrapPage,
     Clip clipBehavior = Clip.hardEdge,
     bool transparentPages = false,
+    List<String> branches = const [],
     required List<RouteDefinition> routes,
   }) {
     final layout = LayoutDefinition(
@@ -290,6 +325,7 @@ class MagicRoute {
       wrapPage: wrapPage,
       clipBehavior: clipBehavior,
       transparentPages: transparentPages,
+      branches: branches,
       children: routes,
     );
 

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A layout can have tabs that keep their place: `branches: ['/', '/orders', '/settings']`.** A layout showed one page at a time, so leaving a tab lost its scroll offset and the page open in it. `MagicRoute.group` and `MagicRoute.layout` now take the first page of each tab, and every page of the `layoutId`, a plugin's included, belongs to the tab with the longest path its own starts with. The layout reads the open tab from `MagicShell.of(context).branch` and switches with `.open(index)`, which returns to where the tab was left and, on the open tab, to its first page. All tabs are dropped when the signed-in identity changes, and the middleware of kept pages is asked again when a tab reopens. A layout without `branches:` builds the same routes as before. (`lib/src/routing/`, `lib/src/facades/route.dart`)
+
 ## [1.12.0] - 2026-12-23
 
 ### Added
