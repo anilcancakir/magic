@@ -68,7 +68,11 @@ date.format('EEEE');                 // "Monday"
 date.format('h:mm a');               // "2:30 PM"
 
 // ISO 8601
-date.toIso8601String();              // "2024-01-15T14:30:00.000Z"
+date.toIso8601String();                          // "2024-01-15T14:30:00.000", local: no offset
+Carbon.fromDateTime(date.toDateTime.toUtc())
+    .toIso8601String();                          // "2024-01-15T11:30:00.000Z", UTC (from Istanbul)
+date.setTimezone('Asia/Tokyo')
+    .toIso8601String();                          // "2024-01-15T20:30:00.000+09:00", named zone
 
 // Convenience methods
 date.toDateString();                 // "2024-01-15"
