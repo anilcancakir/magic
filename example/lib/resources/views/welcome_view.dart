@@ -110,6 +110,20 @@ class WelcomeView extends StatelessWidget {
                   ),
                 ),
 
+                const WSpacer(className: 'h-3'),
+
+                // --------------------------------------------------
+                // Layout with branches: tabs that keep their place
+                // --------------------------------------------------
+                WButton(
+                  onTap: () => MagicRoute.to('/lists'),
+                  className: 'px-4 py-2 rounded-lg',
+                  child: WText(
+                    'Open the tabs',
+                    className: 'text-sm font-medium text-primary',
+                  ),
+                ),
+
                 const WSpacer(className: 'h-8'),
 
                 // --------------------------------------------------

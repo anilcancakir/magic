@@ -1,0 +1,63 @@
+import 'package:example/resources/views/tabs_layout.dart';
+import 'package:example/routes/app.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:magic/magic.dart';
+
+void main() {
+  setUp(() {
+    MagicApp.reset();
+    Magic.flush();
+    TitleManager.reset();
+    MagicRouter.reset();
+  });
+
+  testWidgets('a tab keeps its scroll offset and its open page', (
+    tester,
+  ) async {
+    registerAppRoutes();
+    MagicRouter.instance.setInitialLocation('/lists');
+    await tester.pumpWidget(
+      WindTheme(
+        data: WindThemeData(),
+        child: MaterialApp.router(
+          routerConfig: MagicRouter.instance.routerConfig,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(RowsView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(find.text('List 0'), findsNothing);
+    final String row =
+        tester
+            .widgetList<WText>(
+              find.textContaining('List ', findRichText: false),
+            )
+            .isEmpty
+        ? (tester.widget<Text>(find.textContaining('List ').first).data!)
+        : tester.widget<Text>(find.textContaining('List ').first).data!;
+
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Note 0'), findsOneWidget);
+
+    await tester.tap(find.text('Lists'));
+    await tester.pumpAndSettle();
+    expect(find.text(row), findsOneWidget);
+    expect(find.text('List 0'), findsNothing);
+
+    MagicRoute.to('/lists/7');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lists'));
+    await tester.pumpAndSettle();
+    expect(find.text('This is list 7'), findsOneWidget);
+
+    await tester.tap(find.text('Lists'));
+    await tester.pumpAndSettle();
+    expect(find.text(row), findsOneWidget);
+  });
+}
