@@ -279,7 +279,7 @@ mixin InteractsWithPersistence on Model {
     updateTimestamps();
 
     // Prepare data
-    final data = toArray();
+    final data = Model.encodable(this, toArray());
     var success = false;
 
     // Save to remote
@@ -468,7 +468,7 @@ mixin InteractsWithPersistence on Model {
         model.table,
         model.primaryKey,
         model.id,
-        model.toArray(),
+        Model.encodable(model, model.toArray()),
       );
     } catch (_) {
       // Sync failed silently

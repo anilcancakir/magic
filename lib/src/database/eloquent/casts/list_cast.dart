@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show internal;
+
 import '../model.dart';
 import 'casts_attributes.dart';
 
@@ -26,18 +28,20 @@ class ListCast<T> implements CastsAttributes<List<T>> {
   /// The per-element cast applied to every item in the list.
   final CastsAttributes<T> inner;
 
+  /// The elements of a stored list, before [inner] reads them.
+  @internal
+  static List<dynamic> itemsOf(Object? raw) => switch (raw) {
+    final List<dynamic> list => list,
+    final String s => jsonDecode(s) as List<dynamic>,
+    _ => <dynamic>[raw],
+  };
+
   @override
   List<T>? get(Model model, String key, Object? raw) {
     if (raw == null) return null;
 
-    final List<dynamic> items = switch (raw) {
-      final List<dynamic> list => list,
-      final String s => jsonDecode(s) as List<dynamic>,
-      _ => <dynamic>[raw],
-    };
-
     final result = <T>[];
-    for (final item in items) {
+    for (final item in itemsOf(raw)) {
       final cast = inner.get(model, key, item);
       if (cast != null) result.add(cast);
     }
