@@ -33,14 +33,17 @@ class PageGoRoute extends GoRoute {
   static String readable(String encoded) =>
       isDecodable(encoded) ? encoded : encoded.replaceAll('%', '%25');
 
-  /// [uri] with each query pair [readable]; [uri] itself when all of them are.
+  /// [uri] with each query key and value [readable]; [uri] itself when all of
+  /// them are.
   ///
   /// go_router decodes the query of the address it is on at every navigation,
   /// so one it cannot decode would fail the later ones too.
   static Uri withReadableQuery(Uri uri) {
     if (isDecodable(uri.query)) return uri;
 
-    return uri.replace(query: uri.query.split('&').map(readable).join('&'));
+    return uri.replace(
+      query: uri.query.splitMapJoin(RegExp('[&=]'), onNonMatch: readable),
+    );
   }
 }
 

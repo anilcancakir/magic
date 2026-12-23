@@ -345,6 +345,18 @@ void main() {
       await expectReadable(tester, 'plain');
     });
 
+    testWidgets('and leaves the key of the pair as it was', (tester) async {
+      registerPages();
+      await pumpRouter(tester);
+      MagicRoute.to('/plain?a%20b=%FF=1&a%20b=%C3%A7');
+      await tester.pumpAndSettle();
+
+      final Uri uri = Uri.parse(router().currentLocation!);
+      expect(uri.queryParametersAll, {
+        'a b': ['%FF=1', 'ç'],
+      });
+    });
+
     testWidgets('from setInitialLocation', (tester) async {
       router().setInitialLocation('/plain?$query');
       registerPages();
