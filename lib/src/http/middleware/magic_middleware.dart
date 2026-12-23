@@ -85,6 +85,11 @@ abstract class MagicMiddleware {
   /// as an auth guard that must send the reader back to the exact link after
   /// login. The loop rule is the same: return `null` on the target itself.
   ///
+  /// Compare `uri.path` or [location], not `uri.pathSegments`: that throws a
+  /// [FormatException] on a path with an escape that is not UTF-8
+  /// (`/items/%FF`), which reaches a guard on its way to the not-found page.
+  /// Such a guard is logged and skipped there.
+  ///
   /// ```dart
   /// class EnsureAuthenticated extends MagicMiddleware {
   ///   @override

@@ -291,6 +291,72 @@ void main() {
     });
   });
 
+  group('a middleware that decodes the path', () {
+    setUp(() => Kernel.global([_ReadsSegments.new]));
+
+    testWidgets('does not hide the not-found page', (tester) async {
+      launchAt(tester, '/items/%FF?token=secret');
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester);
+      expect(find.text('missing /items/%FF'), findsOneWidget);
+      expect(warnings().join(), isNot(contains('secret')));
+      expect(warnings().first, contains('_ReadsSegments'));
+
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+      MagicRoute.to('/files/%FF');
+      await tester.pumpAndSettle();
+      expect(find.text('missing /files/%FF'), findsOneWidget);
+    });
+
+    testWidgets('does not keep the guards after it from redirecting', (
+      tester,
+    ) async {
+      registerPages();
+      registerNotFound().middleware([() => _RedirectTo('/plain')]);
+      await pumpRouter(tester);
+
+      MagicRoute.to('/items/%FF');
+      await tester.pumpAndSettle();
+
+      expect(find.text('plain'), findsOneWidget);
+    });
+
+    testWidgets('still stops a page when it throws on a path that decodes', (
+      tester,
+    ) async {
+      registerPages();
+      registerNotFound();
+      MagicRoute.page('/locked', () => const Text('locked'));
+      await pumpRouter(tester);
+
+      MagicRoute.to('/locked');
+      await tester.pumpAndSettle();
+
+      expect(find.text('home'), findsOneWidget);
+      expect(find.text('locked'), findsNothing);
+    });
+  });
+
+  group('a half-written escape is a literal percent sign', () {
+    for (final (String path, String shown) in [
+      ('/items/a%', 'item a%'),
+      ('/items/a%2', 'item a%2'),
+      ('/items/caf%C3%A', 'missing /items/caf%C3%25A'),
+    ]) {
+      testWidgets('at $path', (tester) async {
+        registerPages();
+        registerNotFound();
+        await pumpRouter(tester);
+
+        MagicRoute.to(path);
+        await tester.pumpAndSettle();
+        expect(find.text(shown), findsOneWidget);
+      });
+    }
+  });
+
   group('a well-formed escape opens the page, decoded', () {
     for (final (String path, String id) in [
       ('/items/%C3%A7ay', 'çay'),
@@ -473,6 +539,17 @@ class _LinkCounter with WidgetsBindingObserver {
     links++;
 
     return false;
+  }
+}
+
+class _ReadsSegments extends MagicMiddleware {
+  @override
+  String? redirectTargetFor(Uri uri, String location) {
+    if (uri.pathSegments.contains('locked')) {
+      throw const FormatException('locked');
+    }
+
+    return null;
   }
 }
 

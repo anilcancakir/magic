@@ -1389,6 +1389,198 @@ void main() {
     });
   });
 
+  group('an address that does not decode', () {
+    /// Tab 1 with order 7 pushed over the list, in front or behind tab 2.
+    Future<State> placeInOrders(WidgetTester tester) async {
+      await mount(tester);
+      await tab(tester, 1);
+      await go(tester, '/orders/7');
+
+      return stateOf(tester, 'order 7');
+    }
+
+    Future<void> openLink(WidgetTester tester, String link) async {
+      await tester.binding.handlePushRoute(link);
+      // The observer of the View the binding mounted before the test.
+      tester.takeException();
+      await tester.pumpAndSettle();
+    }
+
+    for (final (String verb, void Function(String) navigate) in [
+      ('to()', MagicRoute.to),
+      ('push()', MagicRoute.push),
+    ]) {
+      testWidgets('$verb to a stacked not-found page stays in the tab', (
+        tester,
+      ) async {
+        register(
+          more: () => MagicRoute.notFound((path) => Text('no $path')).stacked(),
+        );
+        final State order = await placeInOrders(tester);
+
+        navigate('/settings/%FF');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('no /settings/%FF'), findsOneWidget);
+        expect(find.text('open 1'), findsOneWidget);
+
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(stateOf(tester, 'order 7'), same(order));
+        expect(path(), '/orders/7');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(page('orders'), findsOneWidget);
+      });
+    }
+
+    for (final (String how, Future<void> Function(WidgetTester) open) in [
+      ('to()', (tester) => go(tester, '/orders/%FF')),
+      ('a link', (tester) => openLink(tester, '/orders/%FF')),
+    ]) {
+      testWidgets('$how to an unstacked one keeps the place of the tab', (
+        tester,
+      ) async {
+        register(more: () => MagicRoute.notFound((path) => Text('no $path')));
+        final State order = await placeInOrders(tester);
+
+        await open(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('no /orders/%FF'), findsOneWidget);
+
+        await tab(tester, 1);
+        expect(stateOf(tester, 'order 7'), same(order));
+        expect(page('order 7'), findsOneWidget);
+      });
+
+      testWidgets('back() after $how returns to the tab and the page', (
+        tester,
+      ) async {
+        register(more: () => MagicRoute.notFound((path) => Text('no $path')));
+        await placeInOrders(tester);
+
+        await open(tester);
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(page('order 7'), findsOneWidget);
+        expect(find.text('open 1'), findsOneWidget);
+        expect(path(), '/orders/7');
+      });
+    }
+
+    testWidgets('a link leaves the page a hidden tab holds', (tester) async {
+      register(more: () => MagicRoute.notFound((path) => Text('no $path')));
+      final State order = await placeInOrders(tester);
+      await tab(tester, 2);
+
+      await openLink(tester, '/orders/%FF?a=%FF');
+      expect(find.text('no /orders/%FF'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('settings'), findsOneWidget);
+      expect(find.text('open 2'), findsOneWidget);
+      await tab(tester, 1);
+      expect(stateOf(tester, 'order 7'), same(order));
+      expect(page('order 7'), findsOneWidget);
+    });
+
+    testWidgets('without a not-found page every tab stays as it is', (
+      tester,
+    ) async {
+      register();
+      final State order = await placeInOrders(tester);
+
+      await go(tester, '/orders/%FF');
+      MagicRoute.push('/orders/%FF');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/orders/%FF');
+
+      expect(tester.takeException(), isNull);
+      expect(stateOf(tester, 'order 7'), same(order));
+      expect(page('order 7'), findsOneWidget);
+      await tab(tester, 2);
+      await tab(tester, 1);
+      expect(page('order 7'), findsOneWidget);
+    });
+
+    testWidgets('at the root of a branch is a miss as well', (tester) async {
+      register(more: () => MagicRoute.notFound((path) => Text('no $path')));
+      await mount(tester, '/%FF');
+      expect(find.text('no /%FF'), findsOneWidget);
+
+      await go(tester, '/orders%FF');
+      expect(find.text('no /orders%FF'), findsOneWidget);
+      for (final (int index, String label) in ['orders', 'settings'].indexed) {
+        await tab(tester, index + 1);
+        expect(page(label), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (int index, String start) in branches.indexed) {
+      testWidgets('a redirect with such a query is followed from $start', (
+        tester,
+      ) async {
+        _Gate.redirect = '/orders/9?q=%FF&n=%C3%A7';
+        register(
+          more: () => MagicRoute.page(
+            '/orders/gated/:id',
+            (String id) => _Scrolling('gated $id'),
+          ).middleware(['gate']).stacked(),
+        );
+        await mount(tester, start);
+
+        void expectRedirected() {
+          expect(tester.takeException(), isNull);
+          expect(page('order 9'), findsOneWidget);
+          expect(find.text('open 1'), findsOneWidget);
+          expect(MagicRouter.instance.queryParameter('q'), '%FF');
+          expect(MagicRouter.instance.queryParameter('n'), 'ç');
+        }
+
+        // 1. Asked as the page opens.
+        _Gate.closed = true;
+        await go(tester, '/orders/gated/1');
+        expectRedirected();
+
+        // 2. Asked of a page the branch was left at.
+        _Gate.closed = false;
+        await go(tester, '/orders/gated/2');
+        expect(page('gated 2'), findsOneWidget);
+        await tab(tester, index == 1 ? 0 : index);
+        _Gate.closed = true;
+        await tab(tester, 1);
+        expectRedirected();
+      });
+    }
+
+    testWidgets('a redirect to one opens the not-found page', (tester) async {
+      _Gate.redirect = '/settings/%FF';
+      register(
+        more: () {
+          MagicRoute.page(
+            '/orders/gated/:id',
+            (String id) => Text(id),
+          ).middleware(['gate']).stacked();
+          MagicRoute.notFound((path) => Text('no $path')).stacked();
+        },
+      );
+      final State order = await placeInOrders(tester);
+
+      _Gate.closed = true;
+      await go(tester, '/orders/gated/1');
+      expect(find.text('no /settings/%FF'), findsOneWidget);
+      expect(find.text('open 1'), findsOneWidget);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(stateOf(tester, 'order 7'), same(order));
+      expect(page('order 7'), findsOneWidget);
+    });
+  });
+
   group('system back', () {
     testWidgets('pops in the open branch, then leaves the app', (tester) async {
       final List<Object?> handled = <Object?>[];
@@ -1551,7 +1743,7 @@ void main() {
 
   group('registration', () {
     test('a branch that names no page of the shell stops the build', () {
-      for (final String branch in ['/gone', '/orders/:id', '/sheet']) {
+      for (final String branch in ['/gone', '/orders/:id', '/sheet', '/%FF']) {
         MagicRouter.reset();
         MagicRoute.page('/gone', () => const SizedBox());
         MagicRoute.group(
@@ -1560,6 +1752,7 @@ void main() {
           routes: () {
             MagicRoute.page('/', () => const SizedBox());
             MagicRoute.page('/orders/:id', (id) => const SizedBox());
+            MagicRoute.page('/%FF', () => const SizedBox());
             MagicRoute.page(
               '/sheet',
               () => const SizedBox(),
