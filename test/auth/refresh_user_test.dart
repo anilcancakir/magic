@@ -123,7 +123,120 @@ class _ManualDriver extends FakeNetworkDriver {
   );
 }
 
+enum _Role { member, owner }
+
+class _RoleUser extends _User {
+  @override
+  Map<String, dynamic> get casts => const {
+    'role': EnumCast(_Role.values),
+    'roles': ListCast(EnumCast(_Role.values)),
+  };
+}
+
+class _StrictUser extends _User {
+  @override
+  Map<String, dynamic> get casts => const {
+    'role': EnumCast(_Role.values, strict: true),
+  };
+}
+
 void main() {
+  group('BaseGuard.cacheUser', () {
+    setUp(() {
+      MagicApp.reset();
+      Magic.flush();
+      Vault.fake();
+    });
+
+    tearDown(() {
+      Vault.unfake();
+      Log.unfake();
+    });
+
+    test('keeps a user whose model casts to an enum', () async {
+      final log = Log.fake();
+      final guard = BearerTokenGuard(
+        userFactory: (data) => _RoleUser()..setRawAttributes(data, sync: true),
+      );
+      final user = _RoleUser()
+        ..setRawAttributes({
+          'id': 1,
+          'role': 'owner',
+          'roles': ['member', 'unheard-of'],
+        });
+
+      await guard.cacheUser(user);
+
+      log.assertNothingLogged();
+      expect(jsonDecode((await Vault.get('auth_user'))!), {
+        'id': 1,
+        'role': 'owner',
+        'roles': ['member', 'unheard-of'],
+      });
+      final cached = await guard.loadCachedUser();
+      expect(cached?.getAttribute('role'), _Role.owner);
+    });
+
+    test('a user that cannot be cached leaves no older one behind', () async {
+      Log.fake();
+      Http.fake((_) => Http.failure(MagicNetworkFailure.connection));
+      await _guard().login({'token': 'token-1'}, _user(1, 'Before'));
+      expect(await Vault.get('auth_user'), isNotNull);
+
+      final unencodable = _StrictUser()
+        ..setRawAttributes({'id': 2, 'role': 'unheard-of'});
+      await _guard().login({'token': 'token-2'}, unencodable);
+
+      // A cold start with nobody answering.
+      final restarted = _guard();
+      await restarted.restore();
+
+      expect(restarted.cachedToken, 'token-2');
+      expect(restarted.user<_User>()?.id, isNull);
+      expect(await Vault.get('auth_user'), isNull);
+    });
+
+    test('a failed write keeps the older copy of the same user', () async {
+      Log.fake();
+      Http.fake((_) => Http.failure(MagicNetworkFailure.connection));
+      Vault.fake({
+        'auth_token': 'token-1',
+        'auth_user': jsonEncode({'id': 1, 'name': 'Before'}),
+      }).throwOnPut(StateError('locked'));
+
+      await _guard().cacheUser(_user(1, 'After'));
+
+      final restarted = _guard();
+      await restarted.restore();
+      expect(restarted.user<_User>()?.name, 'Before');
+    });
+
+    test('a failed write removes a copy that names no user', () async {
+      Log.fake();
+      for (final (String cached, _User user) in [
+        ('not json', _user(1, 'After')),
+        ('{"name":"Before"}', _User()..setRawAttributes({'name': 'After'})),
+      ]) {
+        Vault.fake({'auth_user': cached}).throwOnPut(StateError('locked'));
+
+        await _guard().cacheUser(user);
+
+        expect(await Vault.get('auth_user'), isNull, reason: cached);
+      }
+    });
+
+    test('a vault that refuses the write and the removal is logged', () async {
+      final log = Log.fake();
+      Vault.fake()
+        ..throwOnPut(StateError('locked'))
+        ..throwOnRemove(StateError('locked'));
+
+      await _guard().cacheUser(_user(1, 'Ada'));
+
+      log.assertLoggedCount(2);
+    });
+  });
+
   late BearerTokenGuard guard;
   late int notifications;
 

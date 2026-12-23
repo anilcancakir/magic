@@ -272,6 +272,33 @@ void main() {
       });
     });
 
+    test('hold a related model that was assigned the same way', () async {
+      _Sent related(Map<String, dynamic> map) => _Sent()..setRawAttributes(map);
+      final model = _Sent()
+        ..setAttribute(
+          'parent',
+          related({
+            'status': 'archived',
+            'tags': ['urgent', 'new'],
+          }),
+        )
+        ..setAttribute('children', [
+          related({'status': 'archived'}),
+          related({'status': 'paused'}),
+        ]);
+
+      expect(await bodyOf(model), {
+        'parent': {
+          'status': 'archived',
+          'tags': ['urgent', 'new'],
+        },
+        'children': [
+          {'status': 'archived'},
+          {'status': 'paused'},
+        ],
+      });
+    });
+
     test('leave what could be encoded before as it was', () async {
       final model = _Sent()
         ..setAttribute('words', ['Ada', 'Grace'])

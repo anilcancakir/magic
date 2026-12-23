@@ -677,7 +677,10 @@ abstract class Model {
   ) => {
     for (final MapEntry(:key, :value) in map.entries)
       key:
-          _encodableRelation(model._relationCache[key], value) ??
+          _encodableRelation(
+            model._relationCache[key] ?? model._attributes[key],
+            value,
+          ) ??
           model._encodableAttribute(key, value),
   };
 
