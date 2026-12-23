@@ -85,6 +85,8 @@ void main() async {
 }
 ```
 
+A deep link or a navigation already issued wins over `initialRoute`; see [The Initial Route](../basics/routing.md#the-initial-route).
+
 ### Magic.init() Steps
 
 1. **Load Environment** - Reads `.env` file into memory via `Env.load()`

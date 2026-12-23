@@ -346,6 +346,7 @@ class MagicRouter {
     if (_router == null) {
       _router = _buildRouter();
       _isBuilt = true;
+      _launchInformation = _router!.routeInformationProvider.value;
       _router!.routerDelegate.addListener(_onRouteChanged);
       if (browserBack != null) {
         _router!.routeInformationProvider.addListener(_onRouteInformation);
@@ -354,8 +355,31 @@ class MagicRouter {
     return _router!;
   }
 
-  /// The initial route location (default: '/').
-  String _initialLocation = '/';
+  /// The initial route location, or null while nothing has chosen one.
+  String? _initialLocation;
+
+  /// What the provider of a freshly built router holds. Every navigation, and
+  /// a route the platform pushes, replaces it.
+  RouteInformation? _launchInformation;
+
+  /// Open [location] first, unless something else already chose where the app
+  /// starts: [setInitialLocation], a navigation since the build, or a link the
+  /// platform reports. `MagicApplication.initialRoute` asks through this.
+  void applyInitialRoute(String location) {
+    if (_initialLocation != null) return;
+    if (!_isBuilt) {
+      _initialLocation = location;
+      return;
+    }
+
+    // `Magic.init` builds the router before the app can ask, so go there
+    // instead. Unmounted, this is what the `Router` parses first.
+    final RouteInformation current = _router!.routeInformationProvider.value;
+    if (!identical(current, _launchInformation)) return;
+    if (current.uri.toString() != '/') return;
+
+    _router!.go(location);
+  }
 
   /// Set the initial route location.
   ///
@@ -490,7 +514,7 @@ class MagicRouter {
 
     return GoRouter(
       navigatorKey: navigatorKey,
-      initialLocation: _initialLocation,
+      initialLocation: _initialLocation ?? '/',
       observers: _observers,
       routes: _buildRoutes(),
       redirect: _handleRedirect,

@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
-/// Pins that the boot-phase [MaterialApp]s of [MagicApplication] ignore the
-/// browser's deep path.
+/// Where [MagicApplication] starts: `initialRoute`, and the boot-phase
+/// [MaterialApp]s ignoring the browser's deep path.
 ///
 /// On web the platform's default route name is the URL path. A [MaterialApp]
 /// built with `home` receives it as its initial route, finds no named route
@@ -60,6 +60,132 @@ void main() {
     );
   });
 
+  group('initialRoute', () {
+    final _RecordingMiddleware recording = _RecordingMiddleware();
+
+    void registerPages() {
+      recording.handled = 0;
+      Kernel.flush();
+      Kernel.register('signed-in', () => _RedirectToLogin());
+      Kernel.register('record', () => recording);
+      MagicRoute.page('/', () => const Text('home'));
+      MagicRoute.page('/dashboard', () => const Text('dashboard'));
+      MagicRoute.page(
+        '/login',
+        () => const Text('login'),
+      ).middleware(['record']);
+      MagicRoute.page('/invite', () => const Text('invite'));
+      MagicRoute.page('/session-ended', () => const Text('session ended'));
+      MagicRoute.page(
+        '/account',
+        () => const Text('account'),
+      ).middleware(['signed-in']);
+    }
+
+    /// What `Magic.init` does last, before the app's `runApp`.
+    void buildRouter() => MagicRouter.instance.routerConfig;
+
+    Future<void> pumpApp(
+      WidgetTester tester, {
+      String initialRoute = '/dashboard',
+      Key? key,
+    }) async {
+      await tester.pumpWidget(
+        MagicApplication(key: key, title: 'test', initialRoute: initialRoute),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    String? location() => MagicRouter.instance.currentPath;
+
+    testWidgets('opens when Magic.init has already built the router', (
+      tester,
+    ) async {
+      registerPages();
+      buildRouter();
+
+      await pumpApp(tester);
+
+      expect(location(), '/dashboard');
+      expect(find.text('dashboard'), findsOneWidget);
+    });
+
+    testWidgets('opens when the router is not built yet', (tester) async {
+      registerPages();
+
+      await pumpApp(tester);
+
+      expect(location(), '/dashboard');
+    });
+
+    testWidgets('meets the guards and middleware', (tester) async {
+      registerPages();
+      buildRouter();
+
+      await pumpApp(tester, initialRoute: '/account');
+
+      expect(location(), '/login');
+      expect(recording.handled, 1);
+    });
+
+    testWidgets('loses to a link the platform reports', (tester) async {
+      tester.binding.platformDispatcher.defaultRouteNameTestValue = '/invite';
+      addTearDown(
+        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+      );
+      registerPages();
+      buildRouter();
+
+      await pumpApp(tester);
+
+      expect(location(), '/invite');
+    });
+
+    testWidgets('is not opened again when the widget rebuilds or remounts', (
+      tester,
+    ) async {
+      registerPages();
+      buildRouter();
+      await pumpApp(tester);
+      MagicRoute.to('/invite');
+      await tester.pumpAndSettle();
+
+      await pumpApp(tester);
+      expect(location(), '/invite');
+
+      await pumpApp(tester, key: UniqueKey());
+      expect(location(), '/invite');
+    });
+
+    for (final bool builtFirst in [true, false]) {
+      final String when = builtFirst ? 'a built router' : 'an unbuilt router';
+
+      testWidgets('keeps a location set before the build, with $when', (
+        tester,
+      ) async {
+        registerPages();
+        MagicRouter.instance.setInitialLocation('/session-ended');
+        if (builtFirst) buildRouter();
+
+        await pumpApp(tester);
+
+        expect(location(), '/session-ended');
+      });
+    }
+
+    for (final String target in ['/session-ended', '/']) {
+      testWidgets('keeps a to($target) issued after the build', (tester) async {
+        registerPages();
+        buildRouter();
+        MagicRoute.to(target);
+
+        await pumpApp(tester);
+
+        expect(location(), target);
+      });
+    }
+  });
+
   testWidgets('the failure screen shows its own page on a deep link without an '
       'initial route error', (tester) async {
     tester.binding.platformDispatcher.defaultRouteNameTestValue = deepPath;
@@ -83,4 +209,22 @@ void main() {
       reason: 'the failure screen must not take the deep path as its route',
     );
   });
+}
+
+class _RedirectToLogin extends MagicMiddleware {
+  @override
+  String? redirectTarget(String location) => '/login';
+
+  @override
+  Future<void> handle(void Function() next) async => next();
+}
+
+class _RecordingMiddleware extends MagicMiddleware {
+  int handled = 0;
+
+  @override
+  Future<void> handle(void Function() next) async {
+    handled++;
+    next();
+  }
 }

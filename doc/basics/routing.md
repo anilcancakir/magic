@@ -4,6 +4,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
 
 - [Introduction](#introduction)
 - [Basic Routing](#basic-routing)
+    - [The Initial Route](#the-initial-route)
 - [Route Parameters](#route-parameters)
 - [Query Parameters](#query-parameters)
 - [Named Routes](#named-routes)
@@ -64,6 +65,7 @@ MagicRoute.page('/dashboard', () => DashboardController.instance.index());
 MagicRoute.page('/about', () => AboutPage());
 ```
 
+<a name="the-initial-route"></a>
 ### The Initial Route
 
 Configure your application's initial route via `MagicApplication`:
@@ -76,6 +78,8 @@ runApp(
   ),
 );
 ```
+
+`initialRoute` is where the app opens when nothing else has chosen. A `MagicRouter.instance.setInitialLocation()` made first, a navigation issued after `Magic.init()` built the router (a boot-time listener's `to()`, see [Navigating During Boot](#navigating-during-boot)) and a deep link the platform opens the app on all win over it. The route's middleware applies as it does anywhere else, and a rebuild of `MagicApplication` does not navigate again.
 
 <a name="route-parameters"></a>
 ## Route Parameters
