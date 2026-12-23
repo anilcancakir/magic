@@ -392,8 +392,9 @@ class MagicRouter {
     if (_isBuilt) {
       debugPrint(
         'Warning: setInitialLocation called after router was built. '
-        'This will have no effect until the app is restarted.',
+        'It has no effect.',
       );
+      return;
     }
     _initialLocation = location;
   }

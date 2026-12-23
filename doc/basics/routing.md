@@ -79,7 +79,7 @@ runApp(
 );
 ```
 
-`initialRoute` is where the app opens when nothing else has chosen. A `MagicRouter.instance.setInitialLocation()` made first, a navigation issued after `Magic.init()` built the router (a boot-time listener's `to()`, see [Navigating During Boot](#navigating-during-boot)) and a deep link the platform opens the app on all win over it. The route's middleware applies as it does anywhere else, and a rebuild of `MagicApplication` does not navigate again.
+`initialRoute` is where the app opens when nothing else has chosen. A `MagicRouter.instance.setInitialLocation()` made before the router is built, a navigation issued after `Magic.init()` built the router (a boot-time listener's `to()`, see [Navigating During Boot](#navigating-during-boot)) and a deep link the platform opens the app on all win over it. The route's middleware applies as it does anywhere else, and a rebuild of `MagicApplication` does not navigate again.
 
 <a name="route-parameters"></a>
 ## Route Parameters

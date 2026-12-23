@@ -157,6 +157,18 @@ void main() {
       expect(location(), '/invite');
     });
 
+    testWidgets('ignores a setInitialLocation too late to take effect', (
+      tester,
+    ) async {
+      registerPages();
+      buildRouter();
+      MagicRouter.instance.setInitialLocation('/session-ended');
+
+      await pumpApp(tester);
+
+      expect(location(), '/dashboard');
+    });
+
     for (final bool builtFirst in [true, false]) {
       final String when = builtFirst ? 'a built router' : 'an unbuilt router';
 
