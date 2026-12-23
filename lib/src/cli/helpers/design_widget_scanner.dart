@@ -16,7 +16,7 @@ class DesignWidgetScanner {
   static const String _widgets =
       'Padding|SizedBox|Row|Column|Center|Align|Expanded|Flexible|Spacer'
       '|ConstrainedBox|DecoratedBox|Stack|Positioned|Container|Text|Icon'
-      '|Opacity';
+      '|Opacity|Flex|Wrap|FractionallySizedBox';
 
   /// An import with an `as <prefix>`: group 1 holds its uri and any
   /// conditional `if (...) 'uri'` clauses, group 2 the prefix. A `show` or
