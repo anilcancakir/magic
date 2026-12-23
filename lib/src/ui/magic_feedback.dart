@@ -444,8 +444,8 @@ class MagicFeedback {
   static Timer? _toastTimer;
 
   /// Renders [content] as a transient overlay toast for [durationMs], pinned
-  /// to the bottom edge, or to the top edge when [atTop] is set (the snackbar
-  /// reads it from `view.snackbar.position`).
+  /// to the bottom edge (above an open keyboard), or to the top edge when
+  /// [atTop] is set (the snackbar reads it from `view.snackbar.position`).
   ///
   /// Delivery is via the router's [Navigator] overlay, NOT
   /// `ScaffoldMessenger.showSnackBar`: the whole magic UI layer is Wind-based
@@ -475,11 +475,11 @@ class MagicFeedback {
     _dismissToast();
 
     final OverlayEntry entry = OverlayEntry(
-      builder: (_) => Positioned(
+      builder: (context) => Positioned(
         left: 0,
         right: 0,
         top: atTop ? 0 : null,
-        bottom: atTop ? null : 0,
+        bottom: atTop ? null : MediaQuery.viewInsetsOf(context).bottom,
         child: SafeArea(
           minimum: atTop
               ? const EdgeInsets.only(top: 24)

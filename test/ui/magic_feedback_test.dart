@@ -257,6 +257,79 @@ void main() {
     }
   });
 
+  testWidgets('a toast builder with a live region of its own is read once', (
+    tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    MagicViewRegistry.instance.setToastBuilder(
+      (message) => Semantics(liveRegion: true, child: Text('Own $message')),
+    );
+    addTearDown(MagicViewRegistry.instance.reset);
+    await tester.pumpWidget(harness());
+
+    MagicFeedback.toast('Copied');
+    await tester.pumpAndSettle();
+
+    final Iterable<SemanticsNode> regions = find.semantics
+        .byPredicate((node) => node.flagsCollection.isLiveRegion)
+        .evaluate();
+    expect(regions.map((node) => node.label), ['Own Copied']);
+
+    await tester.pump(const Duration(seconds: 3));
+    semantics.dispose();
+  });
+
+  group('the keyboard', () {
+    /// How far the toast ends above the bottom of the screen.
+    double gapBelow(WidgetTester tester) {
+      final Finder toast = find.ancestor(
+        of: find.text('Copied'),
+        matching: find.byType(WDiv),
+      );
+
+      return tester.view.physicalSize.height / tester.view.devicePixelRatio -
+          tester.getBottomLeft(toast.first).dy;
+    }
+
+    void openKeyboard(WidgetTester tester) {
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 260 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+    }
+
+    testWidgets('closed leaves a toast at the bottom', (tester) async {
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      expect(gapBelow(tester), 24);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('open puts a toast above it', (tester) async {
+      openKeyboard(tester);
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      expect(gapBelow(tester), 284);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('opening lifts the toast that shows', (tester) async {
+      await tester.pumpWidget(harness());
+      MagicFeedback.toast('Copied');
+      await tester.pumpAndSettle();
+
+      openKeyboard(tester);
+      await tester.pump();
+
+      expect(gapBelow(tester), 284);
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
+
   group('confirm actions row', () {
     double gapAboveButtons(WidgetTester tester) =>
         tester.getTopLeft(find.text('Cancel')).dy -
