@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Arr.join` joins a list with a last glue word, and `Str.ucfirst` raises the first letter only.** `Arr.join(items, ', ', ' and ')` answers `a, b and c`; `glue` defaults to `', '` and `finalGlue` to `glue`, and a lazy iterable is walked once. `Str.ucfirst(value, {locale})` uppercases the first user-perceived character by the same dotted-i rule as `Str.upper` (`istanbul` is `İstanbul` in `tr` and `az`) and leaves the rest untouched. (`lib/src/support/arr.dart`, `lib/src/support/str.dart`) (#390)
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

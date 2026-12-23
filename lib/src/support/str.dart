@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import '../facades/lang.dart';
 
 /// Locale-aware string casing and initials, Laravel's `Str` helper ported to
@@ -22,6 +24,21 @@ abstract final class Str {
     if (!_usesDottedI(locale)) return value.toUpperCase();
 
     return value.replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase();
+  }
+
+  /// Uppercases the first user-perceived character of [value] as [upper] does
+  /// under [locale], and leaves the rest untouched.
+  ///
+  /// A first character with no case (a digit, an emoji, a space) leaves [value]
+  /// as it is. A surrogate pair is never split and a combining mark stays on
+  /// its letter. `ß` follows the platform's own uppercasing: a native build
+  /// keeps it, the web answers `SS`.
+  static String ucfirst(String value, {String? locale}) {
+    if (value.isEmpty) return '';
+
+    final String first = value.characters.first;
+
+    return upper(first, locale: locale) + value.substring(first.length);
   }
 
   /// Lowercases [value] under [locale] (default: [Lang.current]).

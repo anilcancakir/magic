@@ -29,6 +29,14 @@ Str.lower('İSTANBUL', locale: 'tr');            // 'istanbul'
 Str.lower('IŞIK', locale: 'tr');                // 'ışık'
 ```
 
+`Str.ucfirst(value, {locale})` uppercases the first user-perceived character as `Str.upper` does and leaves the rest untouched, Laravel's `Str::ucfirst`. A first character with no case (a digit, an emoji, a space) leaves `value` as it is, a surrogate pair is never split and a combining mark stays on its letter. `ß` follows the platform's own uppercasing: a native build keeps it, the web answers `SS`.
+
+```dart
+Str.ucfirst('istanbul', locale: 'tr'); // 'İstanbul'
+Str.ucfirst('istanbul', locale: 'en'); // 'Istanbul'
+Str.ucfirst('3 eggs');                 // '3 eggs'
+```
+
 `Str.initials(value, {limit, capitalize, locale})` takes the first letter of each whitespace-separated word. `limit` (greater than 0) keeps only the first N words; `capitalize` routes the result through `Str.upper` under `locale`. A blank or null `value` returns `''`.
 
 ```dart
@@ -108,7 +116,17 @@ Number.abbreviate(1500000, maxPrecision: 1, locale: 'tr'); // '1,5 Mn'
 <a name="arr"></a>
 ## Arr
 
-`Arr` carries dot-path access into a nested `Map<String, dynamic>`, mirroring Laravel's `Arr::get` / `has` / `set` / `dot`.
+`Arr` carries dot-path access into a nested `Map<String, dynamic>` and a list join, mirroring Laravel's `Arr::get` / `has` / `set` / `dot` / `join`.
+
+`Arr.join(items, [glue = ', ', finalGlue])` joins the strings with `glue`, and with `finalGlue` (default `glue`) before the last one. No items answer `''` and one item answers itself. Both glues are used as given, so pass the spaces and the translated word; an empty `finalGlue` joins the last two with nothing, where Laravel reads it as "none". `items` is iterated once.
+
+```dart
+Arr.join(['salt', 'pepper', 'thyme'], ', ', ' and '); // 'salt, pepper and thyme'
+Arr.join(['salt'], ', ', ' and ');                    // 'salt'
+Arr.join(['a', 'b']);                                 // 'a, b'
+```
+
+Dot-path access:
 
 ```dart
 Arr.get({'a': {'b': [10, 20]}}, 'a.b.1'); // 20
