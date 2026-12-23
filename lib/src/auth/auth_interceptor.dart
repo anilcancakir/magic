@@ -7,7 +7,6 @@ import '../facades/auth.dart';
 import '../facades/config.dart';
 import '../facades/http.dart';
 import '../facades/log.dart';
-import '../foundation/magic.dart';
 import 'guards/base_guard.dart';
 
 /// Auth Interceptor.
@@ -46,11 +45,17 @@ class AuthInterceptor extends MagicNetworkInterceptor
   /// a token refreshed after the call still reaches the request.
   @override
   String? Function()? noteCredential() {
-    // Without the auth service, [onRequest] reports it as the failed request.
-    if (!Magic.bound('auth')) return null;
+    final BaseGuard guard;
+    try {
+      final current = Auth.guard();
+      if (current is! BaseGuard) return null;
 
-    final guard = Auth.guard();
-    if (guard is! BaseGuard) return null;
+      guard = current;
+    } catch (_) {
+      // [onRequest] meets the same error inside the driver's chain, which
+      // answers it as a failed request. Thrown here, it would reach the caller.
+      return null;
+    }
 
     final credential = _currentCredential;
     if (credential == null) return null;

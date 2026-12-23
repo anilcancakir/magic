@@ -66,6 +66,7 @@ void main() {
       },
     });
     Magic.singleton('auth', () => AuthManager());
+    AuthManager().forgetGuards();
     transport = _Transport();
     driver = DioNetworkDriver(baseUrl: 'http://localhost')
       ..configureDriver((Dio dio) => dio.httpClientAdapter = transport);
@@ -73,6 +74,7 @@ void main() {
   });
 
   tearDown(() {
+    AuthManager().forgetGuards();
     Vault.unfake();
     Log.unfake();
   });
@@ -225,15 +227,24 @@ void main() {
       expect(transport.credentials, ['Bearer rotated']);
     });
 
-    test('a call without the auth service answers a failure', () async {
-      Magic.flush();
-      Magic.singleton('network', () => driver);
-      driver.addInterceptor(AuthInterceptor());
+    for (final (String name, void Function() register) in [
+      ('without the auth service', () {}),
+      (
+        'with an auth service that fails',
+        () => Magic.singleton('auth', () => throw StateError('no auth')),
+      ),
+    ]) {
+      test('a call $name answers a failure', () async {
+        Magic.flush();
+        Magic.singleton('network', () => driver);
+        register();
+        driver.addInterceptor(AuthInterceptor());
 
-      final MagicResponse response = await Http.get('/notes');
+        final MagicResponse response = await Http.get('/notes');
 
-      expect(response.successful, isFalse);
-      expect(transport.credentials, isEmpty);
-    });
+        expect(response.successful, isFalse);
+        expect(transport.credentials, isEmpty);
+      });
+    }
   });
 }
