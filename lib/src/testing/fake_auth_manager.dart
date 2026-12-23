@@ -3,9 +3,11 @@ import 'package:flutter/foundation.dart';
 import '../auth/auth_manager.dart';
 import '../auth/authenticatable.dart';
 import '../auth/contracts/guard.dart';
+import '../auth/contracts/refreshes_user.dart';
 import '../auth/events/auth_events.dart';
 import '../database/eloquent/model.dart';
 import '../facades/event.dart';
+import '../support/same_value.dart';
 
 /// A fake [AuthManager] for testing.
 ///
@@ -40,6 +42,19 @@ class FakeAuthManager extends AuthManager {
   @override
   void forgetGuards() {
     _fakeGuard.reset();
+  }
+
+  /// Script the backend's answer to every following `Auth.refreshUser()`.
+  ///
+  /// Null from [answer] stands for a backend that could not be reached. With
+  /// nothing scripted the fake confirms the user it holds. A guest is never
+  /// asked about, as with a real guard.
+  ///
+  /// ```dart
+  /// Auth.fake(user: freeUser).refreshUserUsing(() => proUser);
+  /// ```
+  void refreshUserUsing(Authenticatable? Function() answer) {
+    _fakeGuard._refreshAnswer = answer;
   }
 
   // ---------------------------------------------------------------------------
@@ -93,7 +108,8 @@ class FakeAuthManager extends AuthManager {
   // Reset
   // ---------------------------------------------------------------------------
 
-  /// Clear all fake state — user, token, and login attempts.
+  /// Clear all fake state: user, token, login attempts and the answer
+  /// [refreshUserUsing] scripted.
   void reset() {
     _fakeGuard.reset();
   }
@@ -103,9 +119,10 @@ class FakeAuthManager extends AuthManager {
 // Internal fake guard
 // ---------------------------------------------------------------------------
 
-class _FakeGuard implements Guard {
+class _FakeGuard implements Guard, RefreshesUser {
   Authenticatable? _user;
   String? _token;
+  Authenticatable? Function()? _refreshAnswer;
   final List<Map<String, dynamic>> _loginAttempts = [];
 
   @override
@@ -163,10 +180,28 @@ class _FakeGuard implements Guard {
   @override
   Future<void> restore() => Future<void>.value();
 
+  @override
+  Future<T?> refreshUser<T extends Model>() async {
+    final held = _user;
+    if (held == null) return null;
+
+    final answer = _refreshAnswer;
+    final user = answer == null ? held : answer();
+    if (user == null) return null;
+
+    final changed = !sameValue(held.toMap(), user.toMap());
+    setUser(user);
+
+    await Event.dispatch(AuthRestored(user, changed: changed));
+
+    return user as T?;
+  }
+
   /// Reset all internal state.
   void reset() {
     _user = null;
     _token = null;
+    _refreshAnswer = null;
     _loginAttempts.clear();
   }
 }

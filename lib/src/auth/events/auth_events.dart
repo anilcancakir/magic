@@ -44,8 +44,8 @@ class AuthFailed extends MagicEvent {
 
 /// Fired when authentication state is restored.
 ///
-/// Dispatched by `BaseGuard.restore()`'s user sync once the API confirmed the
-/// user, on a cold boot and on every later `Auth.restore()` call alike.
+/// Dispatched by `BaseGuard`'s user sync once the API confirmed the user: on a
+/// cold boot, on every later `Auth.restore()` and on `Auth.refreshUser()`.
 class AuthRestored extends MagicEvent {
   /// The user who was restored.
   final Authenticatable user;

@@ -147,6 +147,9 @@ await Auth.logout()
 // Restore session from cache
 await Auth.restore()
 
+// Read the user again from the backend
+await Auth.refreshUser<User>()  // User?
+
 // Manually refresh token
 await Auth.refreshToken()
 
@@ -456,6 +459,30 @@ A sign-in or a sign-out that completes while the sync is in the air wins: a late
 
 If `userFactory` is not set on the guard, the cache load and API sync steps are skipped gracefully (no error is thrown). Set `userFactory` via `Auth.manager.setUserFactory()` (or pass it to `BaseGuard`'s constructor) during the boot phase to enable full session restore.
 
+### Refreshing the User
+
+`Auth.refreshUser()` asks the backend for the signed-in user again. Call it when the server changed the user on its own: a purchase, an accepted invitation, a verified email.
+
+```dart
+await Http.post('/purchases', data: receipt);
+
+final user = await Auth.refreshUser<User>();
+if (user == null) {
+  // Nothing was applied: Auth.user<User>() is still the one to show.
+}
+```
+
+It reads the `endpoints.user` route the restore sync reads, sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. It answers `null` when it applied nothing:
+
+| What happened | The session |
+|:---|:---|
+| Nobody is signed in, or a sign-in is still storing its token | No request is sent |
+| The backend could not be reached, failed, or answered without a user | The user stays as it was |
+| A sign-in, a sign-out, a `setUser()` or a newer refresh landed while the request ran | Theirs stays; the late answer is dropped |
+| The backend refused the token with a 401 or a 403 | It ends, as it does for a restore, after the interceptor tried its [token refresh](#auto-token-refresh) |
+
+A custom guard has it by extending `BaseGuard`. One that implements `Guard` alone adds the `RefreshesUser` contract; without it the call throws an `UnsupportedError`.
+
 <a name="auth-events"></a>
 ## Auth Events
 
@@ -463,7 +490,7 @@ If `userFactory` is not set on the guard, the cache load and API sync steps are 
 
 - **`AuthLogin`** fires at the end of `startSession`, once the token (when given) is persisted and the user is set and cached. Not fired on a restore; a restored user announces itself through `AuthRestored` instead. Skipped when the session ended or was replaced while the user was being cached, so a sign-out racing a sign-in never gets a stray `AuthLogin` for the session it just ended.
 - **`AuthLogout`** fires from `logout()`, after the `stateNotifier` bump and before a rethrown Vault failure. It carries the user held when the logout began (`null` for a guest), and a guest logout still dispatches. It means "the in-memory session ended", not "the credentials are gone": it fires even when a Vault delete failed, so a listener releasing server-side state must still gate on `Auth.hasToken()`.
-- **`AuthRestored`** fires only after an API-confirmed sync (`BaseGuard`'s background `/user` fetch inside `restore()`), never for the cache-only step that runs first. A sign-in or sign-out racing that sync suppresses it the same way `AuthLogin` is suppressed. Its `changed` field is `false` when the synced user serialises (`toMap()`, compared deeply) the same as the user the guard held before the sync, the usual warm cold boot, and `true` when an attribute moved or no user was held; a listener that remounts or refetches on it should skip `changed: false`. It defaults to `true` for an event built by hand.
+- **`AuthRestored`** fires only after an API-confirmed sync (the `/user` fetch of `BaseGuard`'s `restore()` and `refreshUser()`), never for the cache-only step that runs first. A sign-in or sign-out racing that sync suppresses it the same way `AuthLogin` is suppressed. Its `changed` field is `false` when the synced user serialises (`toMap()`, compared deeply) the same as the user the guard held before the sync, the usual warm cold boot, and `true` when an attribute moved or no user was held; a listener that remounts or refetches on it should skip `changed: false`. It defaults to `true` for an event built by hand.
 
 ```dart
 class LogAuthEvents extends MagicListener<AuthLogout> {
@@ -521,7 +548,17 @@ void main() {
 | `fake.assertLoggedOut()` | Fails if a user is currently set. |
 | `fake.assertLoginAttempted()` | Fails if `Auth.login()` was never called. |
 | `fake.assertLoginCount(n)` | Fails if `Auth.login()` was not called exactly `n` times. |
-| `fake.reset()` | Clears user, token, and login-attempt history. |
+| `fake.reset()` | Clears user, token, login-attempt history and the scripted refresh. |
+
+`Auth.refreshUser()` on the fake confirms the user it holds, notifying once. Script another answer with `refreshUserUsing`; `null` stands for a backend that could not be reached:
+
+```dart
+final fake = Auth.fake(user: freeUser)..refreshUserUsing(() => proUser);
+
+await Auth.refreshUser<User>();
+
+expect(Auth.user<User>(), same(proUser));
+```
 
 Call `Auth.unfake()` in `tearDown()` to restore normal auth resolution after each test.
 

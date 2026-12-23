@@ -121,10 +121,24 @@ test('controller logs out user', () async {
 
 ### Resetting State
 
-Call `fake.reset()` to clear the current user, token, and login attempt records without restoring the real driver:
+Call `fake.reset()` to clear the current user, token, login attempt records and the answer given to `refreshUserUsing` without restoring the real driver:
 
 ```dart
-fake.reset(); // Clears user, token, and login attempt history
+fake.reset();
+```
+
+### Scripting a User Refresh
+
+`Auth.refreshUser()` confirms the user the fake holds. `fake.refreshUserUsing()` scripts what the backend answers instead, and `null` stands for one that could not be reached:
+
+```dart
+test('the plan updates after a purchase', () async {
+  Auth.fake(user: freeUser).refreshUserUsing(() => proUser);
+
+  await Auth.refreshUser<User>();
+
+  expect(Auth.user<User>(), same(proUser));
+});
 ```
 
 <a name="cache-fake"></a>

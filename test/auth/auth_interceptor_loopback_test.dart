@@ -276,6 +276,37 @@ void main() {
     },
   );
 
+  test('refreshUser survives an expired token, notifying once', () async {
+    await signInRefreshable();
+    panel.answerWith = (path, authorization) => switch ((path, authorization)) {
+      ('/refresh', _) => (200, '{"token": "rotated-token"}'),
+      ('/user', 'Bearer rotated-token') => (200, '{"id": 1, "plan": "pro"}'),
+      _ => null,
+    };
+    var notifications = 0;
+    guard.stateNotifier.addListener(() => notifications++);
+
+    final user = await Auth.refreshUser<_User>();
+
+    expect(user?.getAttribute('plan'), 'pro');
+    expect(guard.cachedToken, 'rotated-token');
+    expect(notifications, 1);
+  });
+
+  test('refreshUser refused for good signs out, notifying once', () async {
+    // The interceptor signs out first, and the guard's own reading of the
+    // same 401 must not do it a second time.
+    await signInRefreshable();
+    panel.answerWith = null;
+    var notifications = 0;
+    guard.stateNotifier.addListener(() => notifications++);
+
+    expect(await Auth.refreshUser<_User>(), isNull);
+
+    expect(guard.check(), isFalse);
+    expect(notifications, 1);
+  });
+
   test('an upload retried after a refresh sends its body again', () async {
     // `Http.upload` posts a Dio `FormData`, which is single use: a second
     // `finalize()` throws, the retry's catch swallowed it, and the caller got

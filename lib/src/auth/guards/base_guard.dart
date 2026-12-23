@@ -11,6 +11,7 @@ import '../../facades/vault.dart';
 import '../../support/same_value.dart';
 import '../authenticatable.dart';
 import '../contracts/guard.dart';
+import '../contracts/refreshes_user.dart';
 import '../events/auth_events.dart';
 
 /// Base Guard.
@@ -41,7 +42,7 @@ import '../events/auth_events.dart';
 ///   }
 /// }
 /// ```
-abstract class BaseGuard implements Guard {
+abstract class BaseGuard implements Guard, RefreshesUser {
   Authenticatable? _user;
   String? _cachedToken;
 
@@ -63,6 +64,21 @@ abstract class BaseGuard implements Guard {
   /// set or cleared, after the Vault awaits. A refresh rotates the token
   /// inside one session and does not move it.
   int _sessionEpoch = 0;
+
+  /// User syncs numbered as they are sent, and the number of the newest one
+  /// whose user was applied: an answer to an older question never replaces a
+  /// newer one's.
+  int _lastSyncSent = 0;
+  int _lastSyncApplied = 0;
+
+  /// How many of [stateNotifier]'s bumps a user sync made itself, so
+  /// [_changesOutsideSync] counts the rest.
+  int _syncBumps = 0;
+
+  /// Moves when anything but a user sync changed the auth state. The boot
+  /// sync landing must not make a [refreshUser] sent after it drop its own,
+  /// newer answer.
+  int get _changesOutsideSync => stateNotifier.value - _syncBumps;
 
   /// Auth state notifier.
   ///
@@ -654,7 +670,33 @@ abstract class BaseGuard implements Guard {
     await _syncUserFromApi();
   }
 
-  /// Sync user data from API.
+  /// Read the signed-in user again from [userEndpoint], through the sync
+  /// [restore] uses, and hold the answer.
+  ///
+  /// Answers the new user, having cached it, bumped [stateNotifier] once and
+  /// awaited the listeners of [AuthRestored]. Answers null when nothing was
+  /// applied:
+  ///
+  /// - Nobody is signed in or a sign-in is still storing its token (no request
+  ///   is sent), or the guard has no [userEndpoint] or [userFactory].
+  /// - The backend could not be reached, failed, or answered without a user.
+  ///   The held user stays, with no notification.
+  /// - A sign-in, a sign-out, a [setUser] or a newer refresh landed while the
+  ///   request ran. Theirs is the state that stays.
+  /// - The backend refused the current token with a 401 or a 403. That is its
+  ///   verdict on the session, so the guard signs out, as [restore] does. A
+  ///   refusal of a token that was refreshed meanwhile is asked once more
+  ///   under the current one.
+  @override
+  Future<T?> refreshUser<T extends Model>() async {
+    // The token of a sign-in still being stored goes back if a write fails,
+    // and its user must not be left behind under the previous one.
+    if (cachedToken == null || _signingIn != null) return null;
+
+    return await _syncUserFromApi() as T?;
+  }
+
+  /// Sync user data from API, answering the user it applied, or null.
   ///
   /// [restore] fires this unawaited when the cache had a user, so the session
   /// can change while it is in the air, and two kinds of change need two
@@ -663,9 +705,12 @@ abstract class BaseGuard implements Guard {
   /// A sign-in or a sign-out makes the answer about a session that no longer
   /// exists, so nothing of it is applied. Either is seen from its first line,
   /// through [_sessionEpoch], and a [setUser] from anywhere else through
-  /// [stateNotifier]. A 401 used to run [logout], whose [clearTokens] deleted
-  /// the token the sign-in had just stored, and a 200 used to put the
+  /// [_changesOutsideSync]. A 401 used to run [logout], whose [clearTokens]
+  /// deleted the token the sign-in had just stored, and a 200 used to put the
   /// previous account back in memory and on disk.
+  ///
+  /// Another sync is no such change: the one sent last wins, whichever order
+  /// the answers arrive in.
   ///
   /// A token rotation (a refresh, which bumps nothing) keeps the account, so
   /// a 200 is still applied: the interceptor's own refresh-and-retry of this
@@ -682,29 +727,34 @@ abstract class BaseGuard implements Guard {
   /// answer serializes the same as the user held before it, so a listener
   /// that remounts or refetches on it can skip a sync that only confirmed the
   /// cache.
-  Future<void> _syncUserFromApi({bool afterRotation = false}) async {
+  Future<Authenticatable?> _syncUserFromApi({
+    bool afterRotation = false,
+  }) async {
     if (userEndpoint == null || userFactory == null) {
       Log.debug(
         'Auth: Skipping API sync '
         '(endpoint=${userEndpoint ?? 'null'}, hasFactory=${userFactory != null})',
       );
-      return;
+      return null;
     }
 
     final sentToken = cachedToken;
-    final sentSession = stateNotifier.value;
+    final sentChanges = _changesOutsideSync;
     final sentEpoch = _sessionEpoch;
+    final sync = ++_lastSyncSent;
 
     try {
       final response = await Http.get(userEndpoint!);
 
-      if (_sessionEpoch != sentEpoch || stateNotifier.value != sentSession) {
+      if (_sessionEpoch != sentEpoch ||
+          _changesOutsideSync != sentChanges ||
+          _lastSyncApplied > sync) {
         Log.debug(
           'Auth: user sync answered for a session that has since changed; '
           'ignoring it',
         );
 
-        return;
+        return null;
       }
 
       if (!response.successful) {
@@ -727,7 +777,7 @@ abstract class BaseGuard implements Guard {
           Log.warning('Auth: Token rejected by the server, logging out');
           await logout();
 
-          return;
+          return null;
         }
 
         Log.warning(
@@ -735,39 +785,49 @@ abstract class BaseGuard implements Guard {
           'keeping the cached session',
         );
 
-        return;
+        return null;
       }
 
       final userData = extractUserData(response.data);
-      if (userData != null) {
-        final user = userFactory!(userData);
+      if (userData == null) return null;
 
-        // Judged before [setUser] replaces the held user. The session checks
-        // above passed, so [_user] is still the one this sync was sent for.
-        final held = _user;
-        final changed = held == null || !sameValue(held.toMap(), user.toMap());
+      final user = userFactory!(userData);
 
-        setUser(user);
-        await cacheUser(user);
+      // Judged before [setUser] replaces the held user. The session checks
+      // above passed, so [_user] is still this session's.
+      final held = _user;
+      final changed = held == null || !sameValue(held.toMap(), user.toMap());
 
-        // The cache write is an await, and a sign-in or sign-out can begin
-        // inside it. Neither should hear `AuthRestored` for the session this
-        // answer was about, and a sign-out that cleared the cache before this
-        // write landed would find the user back on disk.
-        if (_sessionEpoch != sentEpoch) {
-          if (cachedToken == null) await clearUserCache();
+      // Counted first: a listener [setUser] notifies may start a sync of its
+      // own, which has to read this bump as a sync's.
+      _lastSyncApplied = sync;
+      _syncBumps++;
+      setUser(user);
+      await cacheUser(user);
 
-          return;
-        }
+      // The cache write is an await, and a sign-in or sign-out can begin
+      // inside it. Neither should hear `AuthRestored` for the session this
+      // answer was about, and a sign-out that cleared the cache before this
+      // write landed would find the user back on disk. A sign-out that was
+      // already deleting its tokens when this sync was sent has moved the
+      // epoch before that, and shows only as the user being gone.
+      if (_sessionEpoch != sentEpoch || guest) {
+        if (cachedToken == null) await clearUserCache();
 
-        Log.info('Auth: User synced from API');
-
-        // Dispatch updated event
-        await Event.dispatch(AuthRestored(user, changed: changed));
+        return null;
       }
+
+      Log.info('Auth: User synced from API');
+
+      // Dispatch updated event
+      await Event.dispatch(AuthRestored(user, changed: changed));
+
+      return user;
     } catch (e) {
-      Log.error('Auth: Sync failed: $e');
       // Keep cached user if sync fails
+      Log.error('Auth: Sync failed: $e');
+
+      return null;
     }
   }
 

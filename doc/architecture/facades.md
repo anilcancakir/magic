@@ -167,6 +167,7 @@ Auth.id();                       // Get user ID
 await Auth.login(data, user);    // Login
 await Auth.logout();             // Logout
 await Auth.restore();            // Restore from cache
+await Auth.refreshUser<User>();  // Read the user again from the backend
 await Auth.refreshToken();       // Refresh token
 ```
 
