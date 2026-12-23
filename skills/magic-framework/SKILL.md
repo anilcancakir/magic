@@ -323,6 +323,8 @@ SessionScope.attach();
 ```dart
 Number.currency(1234.5, code: 'TRY', locale: 'tr');   // '₺1.234,50'
 Str.upper('istanbul', locale: 'tr');                   // 'İSTANBUL', dotted-i aware
+Str.ucfirst('istanbul', locale: 'tr');                 // 'İstanbul', rest untouched
+Arr.join(['a', 'b', 'c'], ', ', ' and ');              // 'a, b and c'
 Cast.intOr(Arr.get(payload, 'meta.priority'), 0);      // Arr does no type check; compose with Cast
 ```
 

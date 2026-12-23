@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - **A layout can have tabs that keep their place: `branches: ['/', '/orders', '/settings']`.** A layout showed one page at a time, so leaving a tab lost its scroll offset and the page open in it. `MagicRoute.group` and `MagicRoute.layout` now take the first page of each tab, and every page of the `layoutId`, a plugin's included, belongs to the tab with the longest path its own starts with. The layout reads the open tab from `MagicShell.of(context).branch` and switches with `.open(index)`, which returns to where the tab was left and, on the open tab, to its first page. All tabs are dropped when the signed-in identity changes, and the middleware of kept pages is asked again when a tab reopens. A layout without `branches:` builds the same routes as before. (`lib/src/routing/`, `lib/src/facades/route.dart`)
+- **`Arr.join` joins a list with a last glue word, and `Str.ucfirst` raises the first letter only.** `Arr.join(items, ', ', ' and ')` answers `a, b and c`; `glue` defaults to `', '` and `finalGlue` to `glue`, and a lazy iterable is walked once. `Str.ucfirst(value, {locale})` uppercases the first user-perceived character by the same dotted-i rule as `Str.upper` (`istanbul` is `İstanbul` in `tr` and `az`) and leaves the rest untouched. (`lib/src/support/arr.dart`, `lib/src/support/str.dart`) (#390)
 
 ## [1.12.0] - 2026-12-23
 
