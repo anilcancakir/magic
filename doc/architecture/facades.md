@@ -187,6 +187,9 @@ MagicRoute.toNamed('route.name', params: {}, query: {}, clearHistory: false);
 // Whether the router exists; before that the calls above throw
 MagicRoute.isBuilt;
 
+// The location of the page on top, pushed pages included
+MagicRoute.topLocation;
+
 // Route definition
 MagicRoute.page('/path', () => Widget());
 MagicRoute.notFound((path) => NotFoundView(path: path)); // No route matches

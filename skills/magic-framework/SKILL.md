@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.25
+version: 0.4.26
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.13.0 | Skill v0.4.25 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.13.0 | Skill v0.4.26 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -109,7 +109,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
 | `Event` | (dispatcher) | `dispatch(MagicEvent)`; `listen<T extends MagicEvent>(() => Listener())` (name `T`, register in `register()` not `boot()`); or `EventDispatcher.instance.register(Type, [() => Listener()])`; an event that implements `ReportsBreadcrumb` is recorded as a breadcrumb by `magic_sentry` |
-| `MagicRoute` | (router) | `page`, `notFound((path) => ...)`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config`, `isBuilt` (false during boot, when navigation throws: use `MagicRouter.instance.setInitialLocation`) |
+| `MagicRoute` | (router) | `page`, `notFound((path) => ...)`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `topLocation` (the page on top, pushed ones included), `config`, `isBuilt` (false during boot, when navigation throws: use `MagicRouter.instance.setInitialLocation`) |
 | `Gate` | (manager) | `define`, `before`, `allows`, `denies`, `allowsAny(list)`, `allowsAll(list)`, `has`, `abilities`, `flush` |
 | `Session` | (store) | `flash(map)`, `flashErrors(map)`, `old(field, [fallback])`, `oldRaw`, `error(field)`, `errors(field)`, `hasError`, `hasFlash`, `tick()` |
 | `Lang` | (translator) | `get(key, [replace])`, `has`, `current`, `isLoaded`, `supportedLocales`, `setLocale(locale, {reload, remember})`, `forgetLocale`, `detectLocale`, `detectAndSetLocale`, `setSupportedLocales`, `addSource(package, loader)`, `addListener/removeListener`, `delegate` |

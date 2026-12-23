@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`MagicRoute.topLocation` names the page on top of the stack, a pushed page included.** Work that ends in a navigation has to know whether the person is still on the page it started from, and `MagicRouter.instance.currentLocation` cannot say: it names the page built last, which over a layout can be the page beneath a pushed one, and it changes only when a page builds. `topLocation`, on `MagicRouter` too, changes as soon as a navigation is applied and holds the path and the query. It is null before the first page is open. A dialog or a sheet that is not a route is no location. (`lib/src/routing/magic_router.dart`, `lib/src/facades/route.dart`) (#402)
+
 ### Changed
 
 - **BREAKING: a `Carbon` in a named zone hands out its zone, not a bare clock reading.** This concerns a date from `Carbon.now(zone)` or `setTimezone(zone)`. Write `format('yyyy-MM-ddTHH:mm:ss')` where the bare reading is wanted, and `toDateTime.toUtc()` for an API. (`lib/src/support/carbon.dart`) (#398)

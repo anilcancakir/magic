@@ -977,15 +977,15 @@ class MagicRouter {
     return goRoute;
   }
 
-  /// The location of the top page in the delegate's stack, or null before
-  /// anything is mounted.
+  /// The location of the top page in the delegate's stack, or null before the
+  /// router is built and before anything is mounted.
   ///
   /// A pushed page's location lives on its [ImperativeRouteMatch]; the list's
   /// own `uri` stays the one the stack was built from.
   String? _topLocation() {
-    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
-    final RouteMatch? top = stack.lastOrNull;
-    if (top == null) return null;
+    final RouteMatchList? stack = _router?.routerDelegate.currentConfiguration;
+    final RouteMatch? top = stack?.lastOrNull;
+    if (stack == null || top == null) return null;
     if (top is ImperativeRouteMatch) return top.matches.uri.toString();
 
     return stack.uri.toString();
@@ -2846,6 +2846,34 @@ class MagicRouter {
   /// // e.g. '/invitations/abc123/accept'
   /// ```
   String? get currentLocation => _currentState?.uri.toString();
+
+  /// The location (path and query, encoded) of the page on top of the stack, a
+  /// pushed page included.
+  ///
+  /// [currentLocation] names the page built last: over a layout that can be
+  /// the page beneath a pushed one, and it changes only when a page builds.
+  /// This one changes the moment a navigation is applied. That is before the
+  /// call returns, with two exceptions: every navigation away from a page with
+  /// an exit guard (`canDismiss`), a push included, is applied a moment later,
+  /// and on the web a `back()` waits for the browser, and so does a navigation
+  /// asked for meanwhile.
+  ///
+  /// It is null before the first page is open, and while the `redirectTarget`
+  /// of a middleware runs it still names the page being left. A dialog or sheet
+  /// opened with `showDialog`, `Magic.dialog` or the like has no location and
+  /// changes nothing here; a route declared with `.overlay()` has one.
+  ///
+  /// It does not identify a page instance: the same location opened again
+  /// compares equal, so a screen checks `mounted` as well.
+  ///
+  /// ```dart
+  /// final String? from = MagicRouter.instance.topLocation;
+  /// final bool isOutdated = await check();
+  /// if (isOutdated && mounted && MagicRouter.instance.topLocation == from) {
+  ///   MagicRoute.push('/update');
+  /// }
+  /// ```
+  String? get topLocation => _topLocation();
 
   /// Get the [RouteDefinition] resolved for the current location.
   ///

@@ -479,7 +479,20 @@ final staticQuery = MagicRouter.instance.queryParameter('q');
 final allPathParams = MagicRouter.instance.pathParameters;
 final allQueryParams = MagicRouter.instance.queryParameters;
 
-// Current location (path + query)
+// The page on top of the stack, a pushed page included (path + query, encoded).
+// Changes as soon as a navigation is applied; any navigation away from a
+// canDismiss page is applied a moment later, and back() on the web waits for the
+// browser. A dialog or sheet that is not a route changes nothing. Use it in a
+// State to ask whether the person moved on; the same location opened again
+// compares equal, so check mounted too:
+final from = MagicRoute.topLocation;
+final isOutdated = await check();
+if (isOutdated && mounted && MagicRoute.topLocation == from) {
+  MagicRoute.push('/update');
+}
+
+// Location of the page built last (path + query): under a layout it can be the
+// page beneath a pushed one
 final location = MagicRouter.instance.currentLocation;
 
 // Current path only (without query string)
