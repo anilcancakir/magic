@@ -261,7 +261,9 @@ A bare text that `datetime` copied from a UTC answer of the API holds the UTC re
 UtcDateTimeCast.textOf(Carbon.now().subDays(7)); // "2025-12-25T10:00:00.123Z"
 ```
 
-A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. Do not wrap `UtcDateTimeCast` in `ListCast`: `toMap()` does not turn the dates in the list into text. Such a subclass changes how a value is read, not how `toMap()` writes it: that is always UTC with milliseconds, whatever its `set` returns.
+A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. A subclass changes how a value is read, not how `toMap()` writes it: that is always UTC with milliseconds, whatever its `set` returns.
+
+Do not wrap `UtcDateTimeCast` in `ListCast`: `toMap()` does not turn the dates in the list into text.
 
 <a name="json-casting"></a>
 ## JSON Casting
