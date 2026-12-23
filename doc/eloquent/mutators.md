@@ -243,11 +243,15 @@ note.toMap()['written_at'];     // the same text, in the request body and the lo
 note.writtenAt;                 // 11:00:00.123 on a device one hour ahead of UTC
 ```
 
-It takes a `Carbon`, a `DateTime` or a date text, and drops microseconds. Writing back the time that was read keeps the text already there, so the model stays clean.
+It takes a `Carbon`, a `DateTime` or a text that `Carbon.parse` reads, and drops microseconds. Anything else throws: a number is an `ArgumentError`, because it does not say whether it counts seconds or milliseconds. Writing back the time that was read keeps the text already there, so the model stays clean.
 
 **When to use it.** Use it for a moment: when something was written, sent or finished, above all in rows that sync between devices or are compared with the server's time. Keep `datetime` for a reading that means the same clock time wherever it is read, such as an alarm at 08:00, and for an endpoint that expects the bare form.
 
-**Check the server's rule first.** A strict Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Before a client with the cast ships, change it to a rule that takes both forms, because older clients still send the bare one: `date`, or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`. An older client that saves the row again also drops the zone again.
+Do not use it for a birthday or another column that holds only a date: `2026-01-01` is midnight on the device, which one hour ahead of UTC is stored as `2025-12-31T23:00:00.000Z`, another day.
+
+**Check the server first.** A strict Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Before a client with the cast ships, change it to a rule that takes both forms, because older clients still send the bare one: `date`, or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`. An older client that saves the row again also drops the zone again.
+
+The rule is not all of it. Eloquent formats the date with the model's `$dateFormat` as it stands and does not convert it to `app.timezone`, so in an application that does not run in UTC the column holds the UTC reading and is read back as local time. Set `app.timezone` to `UTC`, or convert the date before you assign it. The default format, `Y-m-d H:i:s`, also drops the milliseconds. Where they decide which of two rows is newer, give the column a precision (`$table->timestamp('written_at', 3)`) and the model `protected $dateFormat = 'Y-m-d H:i:s.v';`, which applies to all its dates.
 
 **Rows saved before the change.** A text without a zone is read as local time of the device, as `datetime` reads it. It is written in the new form the next time its model is saved. Until every old row is saved again, the column holds both forms: `ORDER BY` and `<` compare the texts, so rows near each other can come in the wrong order.
 
@@ -259,7 +263,7 @@ A bare text that `datetime` copied from a UTC answer of the API holds the UTC re
 UtcDateTimeCast.textOf(Carbon.now().subDays(7)); // "2025-12-25T10:00:00.123Z"
 ```
 
-A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone.
+A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. A subclass changes how a value is read, not how `toMap()` writes it: that is always UTC with milliseconds, whatever its `set` returns.
 
 <a name="json-casting"></a>
 ## JSON Casting
