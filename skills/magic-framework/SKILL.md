@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.19
+version: 0.4.20
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.12.0 | Skill v0.4.19 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.12.0 | Skill v0.4.20 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -69,7 +69,7 @@ void main() async {
 
 Lifecycle (`lib/src/foundation/magic.dart`): `Env.load()`, then `configFactories` evaluate, then `MagicApp.init` (config merge), then the web URL strategy when `routing.url_strategy == 'path'`, then core bindings, then providers `register()` (sync), then `await boot()` (async), then the router pre-builds, then ready.
 
-Use `configFactories` (not `configs`) whenever a config value reads `Env.get()`: `configs` is evaluated before Env is loaded. `MagicApplication` accepts `title`, `titleSuffix`, `windTheme`, `themeMode`, `locale`, `localizationsDelegates`, `onThemeChanged`, `onInit`, `initialRoute` and `builder`, which wraps the router like `MaterialApp.builder` so a layer above every page (a floating player) survives each navigation.
+Use `configFactories` (not `configs`) whenever a config value reads `Env.get()`: `configs` is evaluated before Env is loaded. `MagicApplication` accepts `title`, `titleSuffix`, `windTheme`, `themeMode`, `locale`, `localizationsDelegates`, `onThemeChanged`, `onInit`, `initialRoute` and `builder`, which wraps the router like `MaterialApp.builder` so a layer above every page (a floating player) survives each navigation. `initialRoute` yields to a `setInitialLocation()` made before the router is built, a navigation issued since `Magic.init()` and a platform deep link.
 
 ## 3. Mental model: Laravel to magic, and where it diverges
 
@@ -109,7 +109,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
 | `Event` | (dispatcher) | `dispatch(MagicEvent)`; `listen<T extends MagicEvent>(() => Listener())` (name `T`, register in `register()` not `boot()`); or `EventDispatcher.instance.register(Type, [() => Listener()])`; an event that implements `ReportsBreadcrumb` is recorded as a breadcrumb by `magic_sentry` |
-| `MagicRoute` | (router) | `page`, `notFound((path) => ...)`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config` |
+| `MagicRoute` | (router) | `page`, `notFound((path) => ...)`, `group`, `layout`, `resource(name, ctrl, {only, except})`, `to(path, {query, clearHistory})`, `toNamed(name, {params, query, clearHistory})`, `push`, `back({fallback})`, `backTo(path, {fallback})`, `replace`, `setTitle`, `currentTitle`, `config`, `isBuilt` (false during boot, when navigation throws: use `MagicRouter.instance.setInitialLocation`) |
 | `Gate` | (manager) | `define`, `before`, `allows`, `denies`, `allowsAny(list)`, `allowsAll(list)`, `has`, `abilities`, `flush` |
 | `Session` | (store) | `flash(map)`, `flashErrors(map)`, `old(field, [fallback])`, `oldRaw`, `error(field)`, `errors(field)`, `hasError`, `hasFlash`, `tick()` |
 | `Lang` | (translator) | `get(key, [replace])`, `has`, `current`, `isLoaded`, `supportedLocales`, `setLocale(locale, {reload, remember})`, `forgetLocale`, `detectLocale`, `detectAndSetLocale`, `setSupportedLocales`, `addSource(package, loader)`, `addListener/removeListener`, `delegate` |

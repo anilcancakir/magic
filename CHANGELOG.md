@@ -6,7 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`MagicRoute.isBuilt` says whether the router exists.** A listener that opens a page on a logout can be heard during boot, when `Auth.restore()` has a stored token refused: `MagicRoute.to()` threw there, the dispatcher logged it and the page never opened, and the private flag left no way to choose `setInitialLocation()` instead. It is true once `routerConfig` has been read and false again after `MagicRouter.reset()`, on `MagicRouter` too. `to()` and the other navigation methods still throw before the build. (`lib/src/routing/magic_router.dart`, `lib/src/facades/route.dart`) (#389)
 - **`Arr.join` joins a list with a last glue word, and `Str.ucfirst` raises the first letter only.** `Arr.join(items, ', ', ' and ')` answers `a, b and c`; `glue` defaults to `', '` and `finalGlue` to `glue`, and a lazy iterable is walked once. `Str.ucfirst(value, {locale})` uppercases the first user-perceived character by the same dotted-i rule as `Str.upper` (`istanbul` is `İstanbul` in `tr` and `az`) and leaves the rest untouched. (`lib/src/support/arr.dart`, `lib/src/support/str.dart`) (#390)
+
+### Fixed
+
+- **`MagicApplication(initialRoute:)` opens its route after `Magic.init()`.** It did nothing there: `Magic.init()` has already built the router, and the widget called `setInitialLocation()`, which only warns by then. It now goes to the route when nothing else has chosen where to start; a `setInitialLocation()` made before the build, a navigation since the build and a platform deep link all win over it, and it no longer overwrites that `setInitialLocation()`. A `setInitialLocation()` after the build, which already warned that it does nothing, no longer stores its value either. An app that already passes `initialRoute` now opens there, on the web also when the address is exactly `/`; remove it if that is not wanted. (`lib/src/routing/magic_router.dart`, `lib/src/foundation/magic_app_widget.dart`) (#391)
+- **A deep link that arrives while `MagicApplication` shows its loading screen is no longer lost.** The loading screen's own `MaterialApp` took it, found no route for it and dropped it, which is when iOS with Flutter's deep linking sends a cold-start link. `MagicApplication` now holds the last one and hands it to the router once that has mounted. (`lib/src/foundation/magic_app_widget.dart`) (#391)
 
 ## [1.12.0] - 2026-12-23
 

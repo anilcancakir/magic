@@ -184,6 +184,9 @@ MagicRoute.backTo('/path');      // Close every page above an earlier one
 MagicRoute.replace('/path');
 MagicRoute.toNamed('route.name', params: {}, query: {}, clearHistory: false);
 
+// Whether the router exists; before that the calls above throw
+MagicRoute.isBuilt;
+
 // Route definition
 MagicRoute.page('/path', () => Widget());
 MagicRoute.notFound((path) => NotFoundView(path: path)); // No route matches

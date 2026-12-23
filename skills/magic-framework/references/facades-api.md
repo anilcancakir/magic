@@ -437,6 +437,7 @@ The facade class is `MagicRoute`. Resolves `MagicRouter.instance`.
 | `MagicRoute.backTo(String path, {String? fallback})` | `void` | Close every page above the nearest earlier page opened at `path`, in one move; that page and those under it keep their state (breadcrumbs). Query compared only when `path` has one. Each closing page's `canDismiss` exit guard is asked, top first, and one refusal closes nothing (a `PopScope` or `MagicForm.onWillPop` is not asked). Top already at `path`: no-op. Not in the stack: always `go()` to `fallback ?? path` (stack replaced, no history entry, history cut back to before that page's last visit). Web: one `history.go(-n)` when every closing page owns its entry, Forward reopens them one per press, and the guards are asked again on the browser's restore, so a guard that refuses then leaves the old page with the URL moved. Throws `StateError` when the router is not initialised. |
 | `MagicRoute.replace(String path)` | `void` | Replace current route in history. |
 | `MagicRoute.config` | `GoRouter` | **Getter.** Pass to `MaterialApp.router(routerConfig:)`. |
+| `MagicRoute.isBuilt` | `bool` | **Getter.** Whether the router has been built; reading it does not build it. While false every navigation method throws, so code that can run during boot calls `MagicRouter.instance.setInitialLocation` instead; see `routing-navigation.md`. |
 
 ```dart
 import 'package:magic/magic.dart';
