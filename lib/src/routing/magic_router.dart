@@ -329,10 +329,14 @@ class MagicRouter {
   /// this to choose between [to] and [setInitialLocation]; before the build
   /// every navigation method throws.
   ///
-  /// The two differ against a deep link the platform opens at a cold start (on
-  /// the web, the address the browser is on): a link to any path but `/` wins
-  /// over [setInitialLocation], while a [to] issued after the build wins over
-  /// the link, mounted or not.
+  /// A deep link the platform opens at a cold start competes with both. On
+  /// Android and the web (where it is the address the browser is on) it is
+  /// there when the router builds: it wins over [setInitialLocation] unless
+  /// the platform reports exactly `/`, with no host, query or fragment
+  /// (Android passes the full URL), while a [to] issued after the build wins
+  /// over it, mounted or not. On iOS with Flutter's own deep linking the
+  /// engine sends the link after the first frame, so it replaces either
+  /// choice.
   bool get isBuilt => _isBuilt;
 
   /// Get the GoRouter configuration for MaterialApp.router.

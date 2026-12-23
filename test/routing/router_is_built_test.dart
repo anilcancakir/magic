@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
@@ -133,6 +134,39 @@ void main() {
       expect(MagicRouter.instance.currentPath, '/session-ended');
     },
   );
+
+  // iOS with Flutter's own deep linking: the link is not there at the build,
+  // the engine pushes it once the first frame is up.
+  for (final bool builtFirst in [false, true]) {
+    final String choice = builtFirst ? 'to()' : 'setInitialLocation()';
+
+    testWidgets('a link pushed after the first frame replaces $choice', (
+      tester,
+    ) async {
+      registerPages();
+      if (builtFirst) {
+        MagicRouter.instance.routerConfig;
+        MagicRoute.to('/session-ended');
+      } else {
+        MagicRouter.instance.setInitialLocation('/session-ended');
+      }
+      await pumpRouter(tester);
+      expect(MagicRouter.instance.currentPath, '/session-ended');
+
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.navigation.name,
+        SystemChannels.navigation.codec.encodeMethodCall(
+          const MethodCall('pushRouteInformation', <String, dynamic>{
+            'location': '/invite',
+          }),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+
+      expect(MagicRouter.instance.currentPath, '/invite');
+    });
+  }
 }
 
 class _SessionUser extends Model with Authenticatable {
