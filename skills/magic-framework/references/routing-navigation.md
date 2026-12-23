@@ -9,6 +9,7 @@ Comprehensive guide to route registration, context-free navigation, middleware, 
 - [Route Groups](#route-groups)
 - [Resource Routes (ResourceController)](#resource-routes-resourcecontroller)
 - [Persistent Layouts (Shell Routes)](#persistent-layouts-shell-routes)
+- [Not-Found Page](#not-found-page)
 - [Route Transitions](#route-transitions)
 - [Stacking and the Back Button](#stacking-and-the-back-button)
 - [Bottom Sheet Routes](#bottom-sheet-routes)
@@ -233,6 +234,27 @@ MagicApplication(
 ```
 
 Passed straight to `MaterialApp.builder`: the builder runs inside `Theme`, localizations, `Directionality` and `MediaQuery`, `child` is the `Router` (which builds the root Navigator), and the layer's State survives every `to()`, push and `back()`. From the layer's own context `Navigator.of` and `Overlay.of` find nothing: navigate with `MagicRoute`, open dialogs with `Magic.dialog<T>()` (answer it with `Magic.closeDialog(result)`), and put an `Overlay` inside the layer around any `Tooltip`, `WPopover` or `WSelect`, which throw without one. `Magic.reload()` (and `Lang.setLocale()` without `reload: false`) remounts the layer with a new State. The loading and failure screens before init are not wrapped; null wraps nothing.
+
+## Not-Found Page
+
+```dart
+MagicRoute.group(
+  layoutId: 'app',
+  layout: (child) => AppLayout(child: child),
+  routes: () {
+    MagicRoute.notFound((path) => NotFoundView(path: path)).title('Page not found');
+  },
+);
+```
+
+- The handler gets the asked path (decoded, no query); `MagicRouter.instance.currentLocation` has the whole address.
+- Shown for `to()`, a platform link while the app runs and a cold start, under the address asked for. It has no address of its own; web reload, Back and Forward work as on any page.
+- `back()` returns to the page before, a platform link included; after a cold start pass `fallback:`.
+- Tried after every other route wherever it is registered, sharing the shell of its `layoutId`. The group's `prefix` does not apply; the last registration wins. A catch-all of the app's own (`/:path(.*)`) matches first.
+- `.title()`, `.middleware()`, `.transition()` and `.stacked()` apply. A redirect to another unmatched path opens the page there.
+- A miss is logged as a warning by path only. A middleware that throws in `redirectTarget` is logged and does not show the page. With no registration a miss is only logged and the page showing stays.
+- With one registered, a missed path loses its repeated and trailing slashes and is matched again (`/a//b` opens `/a/b`); `//gone/x` opens `/gone/x`.
+- `/items/%FF` (an escape that is not UTF-8) against `/items/:id` throws inside go_router's matching, with or without this page.
 
 ## Route Transitions
 

@@ -46,7 +46,7 @@ Proxies calls to the default guard via the `AuthManager` singleton.
 | `Auth.manager.setUserFactory(Authenticatable Function(Map<String, dynamic>) f)` | `void` | **Required** in `ServiceProvider.boot()` - auth won't work without it. |
 | `Auth.manager.extend(String name, Guard Function(Map) f)` | `void` | Register a custom authentication guard. |
 | `Auth.stateNotifier` | `ValueNotifier<int>` | **Getter.** Bumps on every login/logout/restore - use in layout widgets to rebuild reactively. |
-| `Auth.fake({Authenticatable? user})` | `FakeAuthManager` | **Testing.** Swap real `AuthManager` with `FakeAuthManager`. Pass `user` to pre-authenticate. Returns fake for assertions (`assertLoggedIn`, `assertLoggedOut`, `assertLoginAttempted`, `assertLoginCount`). |
+| `Auth.fake({Authenticatable? user})` | `FakeAuthManager` | **Testing.** Swap real `AuthManager` with `FakeAuthManager`. Pass `user` to pre-authenticate. Returns fake for assertions (`assertLoggedIn`, `assertLoggedOut`, `assertLoginAttempted`, `assertLoginCount`, `assertUserRefreshCount`). |
 | `Auth.unfake()` | `void` | **Testing.** Remove fake and restore real `AuthManager`. Call in `tearDown`. |
 
 ```dart
@@ -426,6 +426,7 @@ The facade class is `MagicRoute`. Resolves `MagicRouter.instance`.
 | Signature | Return Type | Notes |
 |-----------|-------------|-------|
 | `MagicRoute.page(String path, Function handler)` | `RouteDefinition` | Register a page route; returns definition for fluent chaining. |
+| `MagicRoute.notFound(Widget Function(String path) handler)` | `RouteDefinition` | The page for a path no route matches, under the address asked for. Tried last; the last registration wins; a group gives it a layout and middleware (its `prefix` does not apply). Without one a miss is only logged; see `routing-navigation.md`. |
 | `MagicRoute.group({String? prefix, List middleware, String? as, Widget Function(Widget)? layout, String? layoutId, LayoutPageWrapper? wrapPage, Clip clipBehavior = Clip.hardEdge, bool transparentPages = false, required void Function() routes})` | `void` | Group routes with shared prefix/middleware; `wrapPage` wraps each shell page in its own route; `clipBehavior` is the shell navigator's clip; `transparentPages` draws the shell's pages over the layout with no opaque ground. |
 | `MagicRoute.layout({String? id, required Widget Function(Widget child) builder, LayoutPageWrapper? wrapPage, Clip clipBehavior = Clip.hardEdge, bool transparentPages = false, required List<RouteDefinition> routes})` | `void` | Persistent shell layout for nested routes. |
 | `MagicRoute.resource(String name, ResourceController controller, {List<String>? only, List<String>? except})` | `List<RouteDefinition>` | Auto-wire canonical GET routes (index/create/show/edit) to a `ResourceController` mixin. Each definition gets a `{slug}.{method}` name + title. Throws `ArgumentError` for unknown method names in `only`/`except`. |
