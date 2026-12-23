@@ -130,20 +130,23 @@ class LaunchService {
 
   /// Run [launch], answering false and logging when it throws.
   ///
-  /// The log names the scheme, the host and the kind of error only. The path
-  /// and query of a signed link let whoever reads them use it, a `mailto:`,
-  /// `tel:` or `sms:` holds a person's address or number, and the message of a
-  /// platform exception may repeat any of it.
+  /// The log names the scheme, the host of a web link and the kind of error
+  /// only. The path and query of a signed link let whoever reads them use it, a
+  /// `mailto:`, `tel:` or `sms:` holds a person's address or number (as the
+  /// host in `tel://+1234567890`), and the message of a platform exception may
+  /// repeat any of it, as may its code: older `url_launcher_android` releases
+  /// send the whole native error there.
   Future<bool> _guard(Uri uri, Future<bool> Function() launch) async {
     try {
       return await launch();
     } catch (e) {
-      final target = uri.host.isEmpty
-          ? '${uri.scheme}:'
-          : '${uri.scheme}://${uri.host}';
-      final kind = e is PlatformException
-          ? 'PlatformException ${e.code}'
-          : '${e.runtimeType}';
+      final isWeb = uri.isScheme('http') || uri.isScheme('https');
+      final target = isWeb ? '${uri.scheme}://${uri.host}' : '${uri.scheme}:';
+      final kind = switch (e) {
+        PlatformException(:final code) when RegExp(r'^\w+$').hasMatch(code) =>
+          'PlatformException $code',
+        _ => '${e.runtimeType}',
+      };
       Log.error('Launch failed: $target ($kind)');
 
       return false;

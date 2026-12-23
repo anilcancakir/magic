@@ -12,6 +12,7 @@ import 'package:magic/src/foundation/magic.dart';
 class MockLaunchAdapter implements LaunchAdapter {
   bool shouldSucceed = true;
   bool shouldThrow = false;
+  String errorCode = 'test_error';
   List<Uri> launchCalls = [];
   List<Uri> canLaunchCalls = [];
   LaunchMode? lastMode;
@@ -27,7 +28,7 @@ class MockLaunchAdapter implements LaunchAdapter {
     lastMode = mode;
     lastWebOnlyWindowName = webOnlyWindowName;
     if (shouldThrow) {
-      throw PlatformException(code: 'test_error', message: 'Launch failed');
+      throw PlatformException(code: errorCode, message: 'Launch failed');
     }
     return shouldSucceed;
   }
@@ -318,6 +319,19 @@ void main() {
         await service.url('myapp:open?token=secret');
 
         expectLogged('Launch failed: myapp: (PlatformException test_error)');
+      });
+
+      test('names no host outside the web, where it can be a number', () async {
+        await service.url('tel://+1234567890');
+
+        expectLogged('Launch failed: tel: (PlatformException test_error)');
+      });
+
+      test('leaves out a platform code that is a sentence', () async {
+        adapter.errorCode = 'FileUriExposedException: file:///ada/tax.pdf';
+        await service.url('file:///ada/tax.pdf');
+
+        expectLogged('Launch failed: file: (PlatformException)');
       });
 
       test('holds nothing of a URL that does not parse', () async {

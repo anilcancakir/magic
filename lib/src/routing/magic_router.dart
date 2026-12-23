@@ -453,13 +453,19 @@ class MagicRouter {
       // from the `redirect` callback above lands in this callback too. Saying
       // `Route not found` for all of them named the wrong problem, and was
       // measured doing exactly that for an unresolvable middleware alias.
+      //
+      // A link into the app can carry a credential in its query (a password
+      // reset, a one-time sign-in) and GoRouter's own messages repeat the
+      // address, so both are logged up to their `?` or `#`.
       onException: (context, state, router) {
         final error = state.error;
+        final path = state.uri.path;
+        final reason = '$error'.replaceAll(RegExp(r'(?<=\S)[?#]\S+'), '');
 
         Log.warning(
           error == null
-              ? 'Route not found: ${state.uri}'
-              : 'Route ${state.uri} failed: $error',
+              ? 'Route not found: $path'
+              : 'Route $path failed: $reason',
         );
       },
     );
