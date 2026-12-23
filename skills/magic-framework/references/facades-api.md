@@ -439,6 +439,7 @@ The facade class is `MagicRoute`. Resolves `MagicRouter.instance`.
 | `MagicRoute.replace(String path)` | `void` | Replace current route in history. |
 | `MagicRoute.config` | `GoRouter` | **Getter.** Pass to `MaterialApp.router(routerConfig:)`. |
 | `MagicRoute.isBuilt` | `bool` | **Getter.** Whether the router has been built; reading it does not build it. While false every navigation method throws, so code that can run during boot calls `MagicRouter.instance.setInitialLocation` instead; see `routing-navigation.md`. |
+| `MagicRoute.topLocation` | `String?` | **Getter.** Path and query of the page on top of the stack, a pushed page included; null before the first page is open. Compare it before and after an `await` that ends in a push. A dialog is not a location. See `routing-navigation.md`. |
 
 ```dart
 import 'package:magic/magic.dart';

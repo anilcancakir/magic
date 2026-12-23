@@ -608,4 +608,17 @@ class MagicRoute {
   /// Whether the router has been built, without building it as reading
   /// [config] would. See [MagicRouter.isBuilt].
   static bool get isBuilt => MagicRouter.instance.isBuilt;
+
+  /// The location of the page on top of the stack, a pushed page included, or
+  /// null before the first page is open. See [MagicRouter.topLocation].
+  ///
+  /// ```dart
+  /// // Ask before a push that follows an await: has the person moved on?
+  /// final String? from = MagicRoute.topLocation;
+  /// final bool isOutdated = await check();
+  /// if (isOutdated && MagicRoute.topLocation == from) {
+  ///   MagicRoute.push('/update');
+  /// }
+  /// ```
+  static String? get topLocation => MagicRouter.instance.topLocation;
 }
