@@ -228,7 +228,13 @@ void main() {
     }
 
     test('nothing when a date replaces what cannot be read', () {
-      for (final Object old in ['', 'soon', '20260101', 1767261600]) {
+      for (final Object old in [
+        '',
+        'soon',
+        '20260101',
+        '2026-1-5 10:00:00',
+        1767261600,
+      ]) {
         final _Note note = row({'written_at': old})
           ..setAttribute('written_at', Carbon.fromDateTime(DateTime(2026)));
 
