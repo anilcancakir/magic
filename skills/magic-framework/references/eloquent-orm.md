@@ -173,8 +173,8 @@ enum MonitorStatus { up, down, paused }
 
 `UtcDateTimeCast`:
 - Use it for a moment that syncs or is compared with server time. Keep `datetime` for a plain clock reading (an alarm at 08:00).
-- A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422 to the new text: change it to `date` or `date_format:Y-m-d\TH:i:s.v\Z` first.
-- Old bare texts are read as local time and rewritten at the next save. Until then the two forms sort wrongly against each other.
+- A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422 to the new text: first change it to one that takes both forms, `date` or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`, since older clients still send the bare one.
+- Old bare texts are read as local time and rewritten at the next save. Until then the two forms sort wrongly against each other. A bare text copied from a UTC API answer is read wrong: fetch it with `Http`, since `findById` and `refresh` of a `useLocal` model answer from the local row.
 - `where()` knows no casts, and a local `Carbon` is bound without its zone: pass `UtcDateTimeCast.textOf(carbon)`.
 - Writing back what was read leaves the model clean, also when the old text had another form.
 - `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. Not inside `ListCast`.

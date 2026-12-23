@@ -129,8 +129,6 @@ void main() {
       'a UTC DateTime': instant,
       'a local DateTime': instant.toLocal(),
       'a Carbon': Carbon.fromDateTime(instant.toLocal()),
-      'a Carbon in a named zone': Carbon.fromDateTime(instant)
-          .setTimezone('Asia/Tokyo'),
       'microseconds': instant.add(const Duration(microseconds: 456)),
     };
 
@@ -141,6 +139,18 @@ void main() {
         expect(note.attributes['written_at'], stored);
         expect(note.toMap()['written_at'], stored);
       });
+    });
+
+    test('a Carbon in a named zone stores UTC with milliseconds', () {
+      final Carbon tokyo = Carbon.fromDateTime(instant)
+          .setTimezone('Asia/Tokyo');
+      expect(tokyo.toIso8601String(), '2026-01-01T19:00:00.123+09:00');
+
+      final _Note note = _Note()..setAttribute('written_at', tokyo);
+
+      expect(note.attributes['written_at'], stored);
+      expect(note.toMap()['written_at'], stored);
+      expect(UtcDateTimeCast.textOf(tokyo), stored);
     });
 
     test('a whole second keeps three digits, so texts sort by time', () {

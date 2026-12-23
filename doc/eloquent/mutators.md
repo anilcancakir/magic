@@ -245,16 +245,16 @@ It takes a `Carbon`, a `DateTime` or a date text, and drops microseconds. Writin
 
 **When to use it.** Use it for a moment: when something was written, sent or finished, above all in rows that sync between devices or are compared with the server's time. Keep `datetime` for a reading that means the same clock time wherever it is read, such as an alarm at 08:00, and for an endpoint that expects the bare form.
 
-**Check the server's rule first.** A strict Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Change it to `date`, or to `date_format:Y-m-d\TH:i:s.v\Z`, before a client with the cast ships.
+**Check the server's rule first.** A strict Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Before a client with the cast ships, change it to a rule that takes both forms, because older clients still send the bare one: `date`, or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`. An older client that saves the row again also drops the zone again.
 
-**Rows saved before the change.** A text without a zone is read as local time of the device, as `datetime` reads it. It is written in the new form the next time its model is saved. A bare text that `datetime` copied from a UTC answer of the API holds the UTC reading and cannot be told apart from a local one, so fetch such rows again. Until every old row is saved again, the column holds both forms: `ORDER BY` and `<` compare the texts, so rows near each other can come in the wrong order.
+**Rows saved before the change.** A text without a zone is read as local time of the device, as `datetime` reads it. It is written in the new form the next time its model is saved. Until every old row is saved again, the column holds both forms: `ORDER BY` and `<` compare the texts, so rows near each other can come in the wrong order.
 
-**In a query.** The query builder does not know a model's casts, and binds a local `Carbon` as local text without a zone, so the comparison answers the wrong rows. Pass the stored form:
+A bare text that `datetime` copied from a UTC answer of the API holds the UTC reading and cannot be told apart from a local one. Put the server's value into that column before the model is saved or sent again, and leave its other columns alone when they hold changes not sent yet. Ask with `Http`: `findById` and `refresh` of a model with `useLocal` answer from the local row.
+
+**In a query.** The query builder of [`magic_local_storage`](https://anilcancakir.com/magic/docs/local_storage/basics/queries) does not know a model's casts, and binds a local `Carbon` as local text without a zone, so the comparison answers the wrong rows. Pass the stored form to `where()`:
 
 ```dart
-await DB.table('notes')
-    .where('written_at', '>=', UtcDateTimeCast.textOf(Carbon.now().subDays(7)))
-    .get();
+UtcDateTimeCast.textOf(Carbon.now().subDays(7)); // "2025-12-25T10:00:00.123Z"
 ```
 
 A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. Do not wrap `UtcDateTimeCast` in `ListCast`: `toMap()` does not turn the dates in the list into text.
