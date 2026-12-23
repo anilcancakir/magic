@@ -323,6 +323,8 @@ A 401 on a request that carried no auth header, or a token other than the one th
 
 A request refused on an older token while the guard holds a newer one keeps the session but is handed back refused, never replayed: a rotation and a different account signing in look the same from the interceptor, so the caller re-issues if its request still stands. A guard that does not extend `BaseGuard` is judged on whether the `auth.token.header` header was present at all, so a cookie-based or differently headered guard stays signed in on a 401 and must end its own session.
 
+The driver notes the credential as a request is made, so a session that starts right after the call does not change it. A request made without one takes the token held when it is sent, and an app interceptor registered before the auth one can still sign in or rotate the token. A rotation through `storeToken()` starts a new session: a request made just before it keeps the old token and gets no retry on the 401.
+
 Manual refresh:
 
 ```dart
