@@ -201,16 +201,9 @@ class MagicRouter {
   /// stack.
   final List<({RouteInformation info, String? record})> _trail = [];
 
-  /// The entries the last steps back went over, nearest last, each with the
-  /// history record its step consumed.
-  ///
-  /// The browser's Forward reopens them one by one and takes the record back,
-  /// so [back] still knows the page before. Any other navigation empties it.
-  final List<({RouteInformation info, String? record})> _ahead = [];
-
-  /// Identifies the navigation whose entry [_trail] waits for, dropped by any
-  /// other one before the entry is reported.
-  Object? _pendingEntry;
+  /// The provider's value for the navigation whose entry [_trail] waits for,
+  /// dropped by any other navigation before the entry is reported.
+  RouteInformation? _pendingEntry;
 
   /// The browser entry a step back left, while the browser has not answered.
   RouteInformation? _stepFrom;
@@ -1110,13 +1103,9 @@ class MagicRouter {
     final RouteInformation? stack = _router!.routeInformationParser
         .restoreRouteInformation(_router!.routerDelegate.currentConfiguration);
 
-    return stack != null && _isSameStack(stack, value);
-  }
-
-  /// Whether two reported entries hold the same encoded stack and address.
-  static bool _isSameStack(RouteInformation a, RouteInformation b) {
-    return a.uri.toString() == b.uri.toString() &&
-        jsonEncode(a.state) == jsonEncode(b.state);
+    return stack != null &&
+        stack.uri.toString() == value.uri.toString() &&
+        jsonEncode(stack.state) == jsonEncode(value.state);
   }
 
   /// Run [navigate] and note in [_trail] the browser entry it is reported as.
@@ -1155,7 +1144,8 @@ class MagicRouter {
     // 2. go_router applies the navigation here and the `Router` registers its
     //    report for the end of the frame, so the callback below runs after it.
     navigate();
-    final Object pending = _pendingEntry = Object();
+    final RouteInformation pending = _router!.routeInformationProvider.value;
+    _pendingEntry = pending;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_router == null || !identical(_pendingEntry, pending)) return;
       _pendingEntry = null;
@@ -1187,26 +1177,23 @@ class MagicRouter {
   /// over from [_trail], with the history records they consumed.
   ///
   /// An answer that is not the entry expected there (a navigation overtook
-  /// the step) leaves the history alone and ends the trail.
+  /// the step) leaves the history alone. The address is not compared: the
+  /// state names every location in the stack, and a browser may hand the
+  /// address back without its fragment or with a quote encoded.
   void _landStep() {
     final RouteInformation landed = _router!.routeInformationProvider.value;
     final int index = _trail.length - 1 - _stepCount;
     if (index < 0 ||
         !identical(_trail.last.info, _stepFrom) ||
         landed.state is RouteInformationState ||
-        !_isSameStack(landed, _trail[index].info)) {
-      _trail.clear();
-      _ahead.clear();
+        jsonEncode(landed.state) != jsonEncode(_trail[index].info.state)) {
       return;
     }
 
     for (final entry in _trail.sublist(index + 1).reversed) {
-      final bool consumes =
-          _history.isNotEmpty && _history.last == entry.record;
-      _ahead.add((
-        info: entry.info,
-        record: consumes ? _history.removeLast() : null,
-      ));
+      if (_history.isNotEmpty && _history.last == entry.record) {
+        _history.removeLast();
+      }
     }
     final String? record = _trail[index].record;
     _trail
@@ -1343,12 +1330,10 @@ class MagicRouter {
   /// Provider listener on the web: a value other than the one a step back
   /// left is the browser's answer (or a navigation that overtook it).
   void _onRouteInformation() {
-    _pendingEntry = null;
-    if (_isStepInFlight) return;
-    if (_stepFrom == null) {
-      _followForward();
-      return;
-    }
+    // A refresh of the router notifies the value it already holds.
+    final RouteInformation value = _router!.routeInformationProvider.value;
+    if (!identical(value, _pendingEntry)) _pendingEntry = null;
+    if (_stepFrom == null || _isStepInFlight) return;
 
     _landStep();
     _settleStep();
@@ -1371,25 +1356,6 @@ class MagicRouter {
       }
     });
     WidgetsBinding.instance.scheduleFrame();
-  }
-
-  /// Give the history back the record of a page the browser's Forward
-  /// reopened, or forget the pages ahead when the router moved elsewhere.
-  ///
-  /// The page reopened is left through the history all the same: [_trail]
-  /// does not follow a move the browser made on its own.
-  void _followForward() {
-    if (_ahead.isEmpty) return;
-
-    final RouteInformation value = _router!.routeInformationProvider.value;
-    if (value.state is RouteInformationState ||
-        !_isSameStack(value, _ahead.last.info)) {
-      _ahead.clear();
-      return;
-    }
-
-    final String? record = _ahead.removeLast().record;
-    if (record != null) _recordHistory(record);
   }
 
   /// Run [navigate] once nothing that closes the top page is still pending.
@@ -2015,6 +1981,10 @@ class MagicRouter {
         return;
       }
 
+      // The browser keeps its Forward entries, and the one before them is now
+      // the replacement: a page reopened from there no longer has the page
+      // beneath it one step back.
+      _ownEntries.removeWhere((key) => !_isInStack(key));
       _navigateOnTrail(
         () => Router.neglect(context, () => _router!.replace(path)),
         overwrites: true,

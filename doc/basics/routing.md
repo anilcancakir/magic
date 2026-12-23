@@ -546,10 +546,10 @@ MagicRoute.back(fallback: '/dashboard');
 
 On the web the browser's history keeps step with it:
 
-- `back()` from a page `to()` opened steps the browser back when the entry before is known to be the page it was opened from. Settings, `to('/auth/login')`, `back()` leaves `[/settings, /auth/login]` with `/settings` current, so the browser's Back does not reopen the sign-in page; Forward does, and `back()` on it returns to `/settings`.
+- `back()` from a page `to()` opened steps the browser back when the entry before is known to be the page it was opened from. Settings, `to('/auth/login')`, `back()` leaves `[/settings, /auth/login]` with `/settings` current, so the browser's Back does not reopen the sign-in page; Forward does.
 - `replace()` overwrites the browser's current entry. Settings, `to('/auth/login')`, `replace('/auth/register')`, `back()` is one step to `/settings`, and the login page is nowhere in the browser's history.
 - `back()` opens the recorded page as a new entry instead when the router cannot vouch for the entry before: two navigations shared one frame, the browser's own Back or Forward was used on the way, a go_router `context.go` or an in-app pop came in between, or the page has a `canDismiss` guard.
-- After the browser's own Back the history still names the page now showing, so the first `back()` stays on it and the next one leaves it.
+- The browser's own Back and Forward never touch the history: `back()` afterwards opens the last page recorded, which can be the page already showing or one the reader has left, and takes its `fallback` when there is no record, as after a reload.
 - When the browser does not answer a step within a second, the page stays open and the history keeps its record, so `back()` can be called again.
 - A `replace()` in the same frame as the `to()` before it adds one entry for both, since overwriting would lose the page the reader came from. A navigation in the same frame after a `replace()` takes the replaced page's entry.
 

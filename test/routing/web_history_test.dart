@@ -836,24 +836,352 @@ void main() {
         expect(find.text('stock'), findsOneWidget);
       });
 
-      testWidgets('Forward after a step brings the record back', (
+      testWidgets('Forward after a step leaves the history as the step did', (
         tester,
       ) async {
         register();
         await pumpBrowser(tester);
-        await open(tester, ['/stock', '/plain', '/detail/1']);
+        await open(tester, ['/stock', '/plain']);
         await back(tester);
-        await back(tester);
-        await back(tester);
-        expect(browser.index, 0);
-        expect(MagicRouter.instance.historyDepth, 0);
+        expect(MagicRouter.instance.historyDepth, 1);
 
-        await browser.pressForward(tester);
         await browser.pressForward(tester);
         expect(find.text('plain'), findsOneWidget);
-        expect(MagicRouter.instance.historyDepth, 2);
+        expect(MagicRouter.instance.historyDepth, 1);
+
+        // The record there is names the page before the one stepped back to.
+        await back(tester);
+        expect(browser.backs, 1);
+        expect(find.text('home'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
+      testWidgets('Forward over two entries after two steps leaves back() its '
+          'fallback', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/stock', '/plain']);
+        await back(tester);
+        await back(tester);
+
+        browser.traverse(2);
+        await tester.pumpAndSettle();
+        expect(find.text('plain'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 0);
 
         await back(tester);
+        expect(find.text('plain'), findsOneWidget);
+        MagicRoute.back(fallback: '/stock');
+        await tester.pumpAndSettle();
+
+        expect(browser.backs, 2);
+        expect(find.text('stock'), findsOneWidget);
+      });
+
+      testWidgets('browser Back to an equal page adds no record', (
+        tester,
+      ) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/stock', '/']);
+        await back(tester);
+        expect(find.text('stock'), findsOneWidget);
+
+        await browser.pressBack(tester);
+        expect(browser.index, 0);
+        expect(MagicRouter.instance.historyDepth, 1);
+        await back(tester);
+
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('nor when the equal page was left before the browser moved', (
+        tester,
+      ) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/stock']);
+        await browser.pressBack(tester);
+        await browser.pressForward(tester);
+        await open(tester, ['/']);
+        await back(tester);
+        expect(find.text('stock'), findsOneWidget);
+
+        await browser.pressBack(tester);
+        expect(browser.index, 0);
+        expect(MagicRouter.instance.historyDepth, 1);
+        await back(tester);
+
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('nor when a raw go_router go() left the equal page', (
+        tester,
+      ) async {
+        register();
+        await pumpBrowser(tester);
+        MagicRouter.instance.routerConfig.go('/stock');
+        await tester.pumpAndSettle();
+        await open(tester, ['/']);
+        await back(tester);
+        expect(find.text('stock'), findsOneWidget);
+
+        await browser.pressBack(tester);
+
+        expect(browser.index, 0);
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
+      testWidgets('nor when an in-app pop left the equal page', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/detail/1']);
+        rootNavigator().pop();
+        await tester.pumpAndSettle();
+        await open(tester, ['/stock', '/']);
+        await back(tester);
+        expect(find.text('stock'), findsOneWidget);
+
+        await browser.pressBack(tester);
+
+        expect(find.text('home'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 1);
+      });
+
+      testWidgets('nor does a redirect the app made followed by a refresh', (
+        tester,
+      ) async {
+        // The redirect reaches the page the step left, as a new entry the
+        // provider's listeners hear of only at the next refresh.
+        String? target;
+        Kernel.register('gate', () => _RedirectTo(() => target));
+        MagicRoute.page('/', () => const Text('home')).middleware(['gate']);
+        MagicRoute.page('/plain', () => const Text('plain'));
+        await pumpBrowser(tester);
+        await open(tester, ['/plain']);
+        await back(tester);
+        expect(find.text('home'), findsOneWidget);
+
+        target = '/plain';
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+        expect(find.text('plain'), findsOneWidget);
+        expect(browser.paths, ['/', '/plain']);
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
+      testWidgets('a refresh between to() and back() keeps the step', (
+        tester,
+      ) async {
+        register();
+        await pumpBrowser(tester);
+        MagicRoute.to('/stock');
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+
+        await back(tester);
+
+        expect(browser.backs, 1);
+        expect(browser.index, 0);
+        expect(find.text('home'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
+      testWidgets('a refresh after a step keeps the next step', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/stock', '/plain']);
+        await back(tester);
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+        expect(MagicRouter.instance.historyDepth, 1);
+
+        await back(tester);
+
+        expect(browser.backs, 2);
+        expect(browser.index, 0);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('a refresh after a step adds no record', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/']);
+        await back(tester);
+        expect(MagicRouter.instance.historyDepth, 0);
+
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
+      testWidgets('a refresh after an in-app pop adds no record', (
+        tester,
+      ) async {
+        // The pop is reported without a word to the provider's listeners, so
+        // the refresh is the first they hear of the new entry.
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/detail/1', '/']);
+        await back(tester);
+        expect(find.text('detail 1'), findsOneWidget);
+        rootNavigator().pop();
+        await tester.pumpAndSettle();
+
+        MagicRouter.instance.routerConfig.refresh();
+        await tester.pumpAndSettle();
+
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
+      testWidgets('a step onto a page whose fragment the browser dropped '
+          'consumes the record', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        browser.readBack = (uri) => uri.removeFragment();
+        await open(tester, ['/stock#faq', '/plain']);
+
+        await back(tester);
+        expect(find.text('stock'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 1);
+
+        await back(tester);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('a step onto a page whose query the browser encoded '
+          'consumes the record', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        browser.readBack = (uri) =>
+            Uri.parse(uri.toString().replaceAll("'", '%27'));
+        await open(tester, ["/stock?q=it's", '/plain']);
+
+        await back(tester);
+        expect(find.text('stock'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 1);
+
+        await back(tester);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('a replace() after an unanswered step and an in-app pop '
+          'does not throw', (tester) async {
+        register();
+        await pumpBrowser(tester, initial: '/stock');
+        await open(tester, ['/detail/1']);
+        browser.isDeaf = true;
+        MagicRoute.back();
+        rootNavigator().pop();
+        await tester.pump();
+        await tester.pump();
+
+        MagicRoute.replace('/plain');
+        await tester.pumpAndSettle(const Duration(milliseconds: 1100));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('plain'), findsOneWidget);
+      });
+
+      testWidgets('Forward onto a pushed page after replace() closes it in '
+          'the app', (tester) async {
+        // The entry before the pushed page now holds the replacement.
+        register();
+        await pumpBrowser(tester, initial: '/stock');
+        await open(tester, ['/detail/1']);
+        await back(tester);
+        MagicRoute.replace('/plain');
+        await tester.pumpAndSettle();
+        expect(browser.paths, ['/plain', '/detail/1']);
+        await browser.pressForward(tester);
+        expect(find.text('detail 1'), findsOneWidget);
+
+        await back(tester);
+
+        expect(browser.backs, 1);
+        expect(find.text('stock'), findsOneWidget);
+        expect(find.text('plain'), findsNothing);
+      });
+
+      testWidgets('a middleware redirect on the way is stepped over', (
+        tester,
+      ) async {
+        Kernel.register('to-plain', () => _RedirectTo(() => '/plain'));
+        register();
+        MagicRoute.page(
+          '/gated',
+          () => const Text('gated'),
+        ).middleware(['to-plain']);
+        await pumpBrowser(tester);
+        await open(tester, ['/stock', '/gated']);
+        expect(find.text('plain'), findsOneWidget);
+        expect(browser.paths, ['/', '/stock', '/plain']);
+
+        await back(tester);
+        expect(browser.backs, 1);
+        expect(browser.index, 1);
+        expect(find.text('stock'), findsOneWidget);
+        await back(tester);
+        expect(browser.backs, 2);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('a redirect of the page stepped back to does not loop', (
+        tester,
+      ) async {
+        String? target;
+        Kernel.register('gate', () => _RedirectTo(() => target));
+        register();
+        MagicRoute.page(
+          '/gated',
+          () => const Text('gated'),
+        ).middleware(['gate']);
+        await pumpBrowser(tester);
+        await open(tester, ['/gated', '/stock']);
+        target = '/plain';
+
+        await back(tester);
+        expect(browser.backs, 1);
+        expect(find.text('plain'), findsOneWidget);
+
+        await back(tester);
+        expect(browser.backs, 1);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('reset() before the page was reported throws nothing', (
+        tester,
+      ) async {
+        register();
+        await pumpBrowser(tester);
+        MagicRoute.to('/stock');
+
+        MagicRouter.reset();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('replace() then to() in one frame share an entry and are '
+          'not stepped over', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        await open(tester, ['/stock']);
+        MagicRoute.replace('/detail/9');
+        MagicRoute.to('/plain');
+        await tester.pumpAndSettle();
+        expect(browser.paths, ['/', '/plain']);
+
+        // The history names the page last built, as it did before.
+        await back(tester);
+        expect(browser.backs, 0);
         expect(find.text('stock'), findsOneWidget);
         await back(tester);
         expect(find.text('home'), findsOneWidget);
@@ -1335,6 +1663,16 @@ void main() {
   });
 }
 
+/// Sends every navigation to the location [target] answers, or to none.
+class _RedirectTo extends MagicMiddleware {
+  _RedirectTo(this.target);
+
+  final String? Function() target;
+
+  @override
+  String? redirectTarget(String location) => target();
+}
+
 /// A browser's session history: entries, the current index, and Back.
 ///
 /// A report with `replace: false` drops every entry after the current one
@@ -1350,6 +1688,9 @@ class _FakeBrowser {
 
   /// Whether a step back is ignored, as a browser that never answers does.
   bool isDeaf = false;
+
+  /// How the browser writes an address it was given when it hands it back.
+  Uri Function(Uri uri) readBack = (uri) => uri;
   late GoRouteInformationProvider provider;
 
   List<String> get paths => [for (final entry in entries) entry.uri.path];
@@ -1391,6 +1732,11 @@ class _FakeBrowser {
   void traverse(int delta) {
     if (index + delta < 0 || index + delta >= entries.length) return;
     index += delta;
-    provider.didPushRouteInformation(entries[index]);
+    provider.didPushRouteInformation(
+      RouteInformation(
+        uri: readBack(entries[index].uri),
+        state: entries[index].state,
+      ),
+    );
   }
 }
