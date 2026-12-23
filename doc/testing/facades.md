@@ -96,6 +96,7 @@ test('user is pre-authenticated', () {
 | `fake.assertLoggedOut()` | Assert no user is currently authenticated. |
 | `fake.assertLoginAttempted()` | Assert at least one login call was made. |
 | `fake.assertLoginCount(int expected)` | Assert an exact number of login calls. |
+| `fake.assertUserRefreshCount(int expected)` | Assert an exact number of `Auth.refreshUser()` calls, one that applied nothing included. |
 
 ```dart
 test('controller logs in user on success', () async {
@@ -121,7 +122,7 @@ test('controller logs out user', () async {
 
 ### Resetting State
 
-Call `fake.reset()` to clear the current user, token, login attempt records and the answer given to `refreshUserUsing` without restoring the real driver:
+Call `fake.reset()` to clear the current user, token, login attempt records, the refresh count and the answer given to `refreshUserUsing` without restoring the real driver:
 
 ```dart
 fake.reset();
@@ -133,11 +134,12 @@ fake.reset();
 
 ```dart
 test('the plan updates after a purchase', () async {
-  Auth.fake(user: freeUser).refreshUserUsing(() => proUser);
+  final fake = Auth.fake(user: freeUser)..refreshUserUsing(() => proUser);
 
   await Auth.refreshUser<User>();
 
   expect(Auth.user<User>(), same(proUser));
+  fake.assertUserRefreshCount(1);
 });
 ```
 
