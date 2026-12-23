@@ -147,6 +147,7 @@ export 'src/database/eloquent/concerns/interacts_with_persistence.dart';
 export 'src/database/eloquent/casts/casts_attributes.dart';
 export 'src/database/eloquent/casts/enum_cast.dart';
 export 'src/database/eloquent/casts/list_cast.dart';
+export 'src/database/eloquent/casts/utc_datetime_cast.dart';
 export 'src/database/eloquent/exceptions/mass_assignment_exception.dart';
 
 // Data (id-keyed remote resource caches, over the Eloquent model shape)

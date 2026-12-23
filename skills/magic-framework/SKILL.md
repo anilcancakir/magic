@@ -133,7 +133,8 @@ class User extends Model with HasTimestamps, InteractsWithPersistence, Authentic
   @override List<String> get fillable => ['name', 'email'];
   @override bool get useLocal => true;   // opt in to SQLite (needs magic_local_storage); the default is API-only
   @override Map<String, dynamic> get casts => const {
-    'created_at': 'datetime',                       // Carbon
+    'created_at': 'datetime',                       // Carbon, stored without a zone
+    'sent_at': UtcDateTimeCast(),                   // Carbon, stored in UTC with `Z`
     'settings': 'json',                             // Map or List
     'status': EnumCast(UserStatus.values),          // class-based cast
     'tags': ListCast(EnumCast(UserTag.values)),     // element-wise list cast

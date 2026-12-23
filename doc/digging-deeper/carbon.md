@@ -312,8 +312,8 @@ Carbon integrates with Eloquent models through attribute casting:
 ```dart
 class Post extends Model with HasTimestamps {
   @override
-  Map<String, String> get casts => const {
-    'published_at': 'datetime',
+  Map<String, dynamic> get casts => const {
+    'published_at': UtcDateTimeCast(), // stored in UTC; 'datetime' stores no zone
     'expires_at': 'datetime',
   };
 
