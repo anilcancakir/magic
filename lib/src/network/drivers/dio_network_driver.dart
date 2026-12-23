@@ -282,11 +282,15 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
   @override
   Future<MagicResponse> delete(
     String url, {
+    dynamic data,
+    Map<String, dynamic>? query,
     Map<String, String>? headers,
   }) async {
     try {
       final response = await _dio.delete(
         url,
+        data: data,
+        queryParameters: query,
         options: Options(headers: headers),
       );
       return _toMagicResponse(response);

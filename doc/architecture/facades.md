@@ -206,6 +206,7 @@ await Http.post('/users', data: {...});
 await Http.put('/users/1', data: {...});
 await Http.patch('/users/1', data: {...});
 await Http.delete('/users/1');
+await Http.delete('/user', data: {'password': '...'}, query: {'force': 1});
 
 // Options for one request, before the verb
 await Http.timeout(const Duration(seconds: 4)).retry(3).get('/users');

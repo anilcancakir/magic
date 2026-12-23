@@ -235,6 +235,8 @@ class AuthInterceptor extends MagicNetworkInterceptor {
         case 'DELETE':
           return await Http.delete(
             request.url,
+            data: request.data,
+            query: request.queryParameters,
             headers: _stringHeaders(request.headers),
           );
         default:

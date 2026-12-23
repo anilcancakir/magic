@@ -163,12 +163,14 @@ Perform a PATCH request for a partial update.
 final response = await Http.patch('/profile', data: {'bio': 'Updated bio'});
 ```
 
-#### `delete(String url, {Map<String, String>? headers})`
+#### `delete(String url, {dynamic data, Map<String, dynamic>? query, Map<String, String>? headers})`
 
-Perform a DELETE request.
+Perform a DELETE request, with a body or query parameters when the route wants them.
 
 ```dart
 final response = await Http.delete('/notifications/123');
+
+final response = await Http.delete('/user', data: {'password': password});
 ```
 
 #### `upload(String url, {required Map<String, dynamic> data, required Map<String, dynamic> files, Map<String, String>? headers})`
@@ -205,7 +207,7 @@ final response = await Http.timeout(const Duration(seconds: 4))
 - Tried again: `MagicNetworkFailure.connection`, `MagicNetworkFailure.timeout`, 502, 503, 504. Final: every other status (500 and all 4xx included), `certificate`, `unknown`. The last answer is returned as it is.
 - The wait is `delay` (default 200 ms), doubled per attempt, plus up to half as jitter. A `Retry-After` in seconds replaces it up to 10; a longer one ends the retries.
 - Interceptors hear a retried request ONCE: one `onRequest`, then `onResponse` or `onError` with the final answer, all attempts under one request id and with the headers of that `onRequest`. A token another request refreshed during a wait is not picked up: that attempt ends in a 401 the caller reads.
-- `patch`, `timeout` and `retry` need a driver that implements `SendsRequests` (`send(MagicRequest, MagicRequestOptions)`) beside `NetworkDriver`; `DioNetworkDriver` and `FakeNetworkDriver` do. Any other driver gets an `UnsupportedError`. Never add a member to `NetworkDriver` itself: every class that implements it would stop compiling.
+- `patch`, `timeout`, `retry` and a `delete` with `data` or `query` need a driver that implements `SendsRequests` (`send(MagicRequest, MagicRequestOptions)`) beside `NetworkDriver`; `DioNetworkDriver` and `FakeNetworkDriver` do. Any other driver gets an `UnsupportedError`. Never add a member or a parameter to `NetworkDriver` itself: every class that implements it would stop compiling.
 
 ## MagicResponse API
 

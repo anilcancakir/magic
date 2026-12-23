@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Http.delete` takes `data` and `query` beside `headers`.** It was the one verb that took neither, so a route such as `DELETE /user` that asks for the password again could not be called through the facade. `Http.timeout(...).delete` takes them too, `Http.fake()` records both, and `AuthInterceptor` sends both again when it repeats a refused DELETE after a token refresh. `NetworkDriver` is unchanged, so a class that implements it still compiles: a DELETE with a body or a query goes through `SendsRequests`, as PATCH does, and throws an `UnsupportedError` on a driver without it. (`lib/src/facades/http.dart`, `lib/src/network/`, `lib/src/auth/auth_interceptor.dart`) (#369)
+
 ## [1.11.1] - 2026-12-23
 
 ### Fixed

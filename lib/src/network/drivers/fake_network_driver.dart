@@ -195,10 +195,18 @@ class FakeNetworkDriver implements NetworkDriver, SendsRequests {
   @override
   Future<MagicResponse> delete(
     String url, {
+    dynamic data,
+    Map<String, dynamic>? query,
     Map<String, String>? headers,
   }) async {
     return _handle(
-      MagicRequest(url: url, method: 'DELETE', headers: headers ?? const {}),
+      MagicRequest(
+        url: url,
+        method: 'DELETE',
+        headers: headers ?? const {},
+        data: data,
+        queryParameters: query,
+      ),
     );
   }
 

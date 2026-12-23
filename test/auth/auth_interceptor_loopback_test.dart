@@ -95,6 +95,9 @@ class _Panel {
   /// Every request body the server received, in arrival order.
   final List<String> bodies = [];
 
+  /// Every request query the server received, in arrival order.
+  final List<String> queries = [];
+
   static Future<_Panel> start() async =>
       _Panel._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
 
@@ -103,6 +106,7 @@ class _Panel {
   Future<void> _answer(HttpRequest request) async {
     final authorization = request.headers.value('authorization');
     presented.add(authorization);
+    queries.add(request.uri.query);
     bodies.add(await utf8.decoder.bind(request).join());
 
     if (holdWhen?.call(authorization) ?? false) {
@@ -218,7 +222,7 @@ void main() {
     expect(guard.cachedToken, 'new-token');
   });
 
-  test('a PATCH is sent again after a refresh, with its body', () async {
+  Future<void> signInRefreshable() async {
     Config.set('auth', <String, dynamic>{
       'defaults': <String, dynamic>{'guard': 'api'},
       'guards': <String, dynamic>{
@@ -238,6 +242,10 @@ void main() {
       (_, 'Bearer rotated-token') => (200, '{}'),
       _ => null,
     };
+  }
+
+  test('a PATCH is sent again after a refresh, with its body', () async {
+    await signInRefreshable();
 
     final response = await Http.patch('/profile', data: {'bio': 'hello'});
 
@@ -249,6 +257,24 @@ void main() {
     expect(response.statusCode, 200);
     expect(panel.bodies.last, contains('hello'));
   });
+
+  test(
+    'a DELETE is sent again after a refresh, with its body and query',
+    () async {
+      await signInRefreshable();
+
+      final response = await Http.delete(
+        '/user',
+        data: {'password': 'secret'},
+        query: {'force': 1},
+      );
+
+      expect(panel.presented.last, 'Bearer rotated-token');
+      expect(response.statusCode, 200);
+      expect(panel.bodies.last, contains('secret'));
+      expect(panel.queries.last, 'force=1');
+    },
+  );
 
   test('an upload retried after a refresh sends its body again', () async {
     // `Http.upload` posts a Dio `FormData`, which is single use: a second

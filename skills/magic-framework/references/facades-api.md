@@ -229,7 +229,7 @@ Resolves `Magic.make<NetworkDriver>('network')`.
 | `Http.post(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | POST with body. |
 | `Http.put(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PUT with body. |
 | `Http.patch(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PATCH with body. |
-| `Http.delete(String url, {Map<String, String>? headers})` | `Future<MagicResponse>` | DELETE. |
+| `Http.delete(String url, {dynamic data, Map<String, dynamic>? query, Map<String, String>? headers})` | `Future<MagicResponse>` | DELETE, with an optional body and query params. |
 | `Http.timeout(Duration duration)` | `PendingRequest` | Limit for one request; call a verb on it. |
 | `Http.retry(int times, {Duration? delay})` | `PendingRequest` | Total attempts of a `get`; any other verb after it throws a `StateError`. |
 | `Http.upload(String url, {required Map<String, dynamic> data, required Map<String, dynamic> files, Map<String, String>? headers})` | `Future<MagicResponse>` | Multipart file upload. |
