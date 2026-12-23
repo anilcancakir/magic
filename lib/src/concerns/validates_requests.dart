@@ -1,3 +1,4 @@
+import '../http/load_failure.dart';
 import '../http/magic_controller.dart';
 import '../network/magic_response.dart';
 import '../validation/contracts/rule.dart';
@@ -266,8 +267,17 @@ mixin ValidatesRequests on MagicController implements HasValidationErrors {
   /// Handle API error response automatically.
   ///
   /// This helper encapsulates the common error handling pattern:
-  /// - For 422 validation errors: Sets field-level errors and resets to empty state
-  /// - For other errors (500, etc): Sets generic error state
+  /// - For 422 validation errors: Sets field-level errors, and the server's
+  ///   message as the error state (the empty state when only fields have one)
+  /// - For other errors (500, etc): Sets the error state
+  ///
+  /// The error state is read by a person, so it is the sentence the server
+  /// wrote on a 4xx, else [fallback], else a translatable default for the kind
+  /// of failure (`magic.connection_failed`, `magic.timed_out`,
+  /// `magic.too_many_requests`, `magic.unavailable`, `magic.server_error`,
+  /// `magic.request_failed`). An offline request, a timeout, a 5xx and the
+  /// framework's own 429 never show their raw text; it stays on [response]
+  /// (see [MagicResponse.userMessage]).
   ///
   /// Returns `true` if an error was handled (response was not successful),
   /// allowing you to use early returns in your controller methods.
@@ -308,23 +318,29 @@ mixin ValidatesRequests on MagicController implements HasValidationErrors {
     if (response.isValidationError) {
       // Set field-level validation errors from API response
       setErrorsFromResponse(response);
-      // Set the errorMessage if exists else set empty.
-      final errorMessage = response.errorMessage;
-      if (this is MagicStateMixin) {
-        if (errorMessage != null) {
-          (this as MagicStateMixin).setError(errorMessage);
-        } else {
-          (this as MagicStateMixin).setEmpty();
-        }
-      }
-    } else {
-      // Other errors (500, network, etc) - show generic message
-      final errorMessage =
-          response.firstError ?? fallback ?? 'An error occurred';
-      if (this is MagicStateMixin) {
-        (this as MagicStateMixin).setError(errorMessage);
+
+      // The fields already say what is wrong, so there is nothing to add.
+      if (response.userMessage == null && validationErrors.isNotEmpty) {
+        if (this is MagicStateMixin) (this as MagicStateMixin).setEmpty();
+
+        return;
       }
     }
+
+    if (this is! MagicStateMixin) return;
+
+    // On a 422 the message leads, since the fields show their own errors.
+    final String? fieldError =
+        response.clientError && !response.isValidationError
+        ? response.errorsList.firstOrNull
+        : null;
+
+    (this as MagicStateMixin).setError(
+      fieldError ??
+          response.userMessage ??
+          fallback ??
+          requestFailedMessage(response),
+    );
   }
 
   /// Check if a field has a validation error.

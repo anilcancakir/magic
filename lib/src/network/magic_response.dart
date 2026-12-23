@@ -192,7 +192,9 @@ class MagicResponse {
     return allErrors;
   }
 
-  /// Get the first validation error message.
+  /// Get the first validation error message, else [errorMessage].
+  ///
+  /// Raw text: on a screen, show [userMessage] with a fallback instead.
   String? get firstError {
     final allErrors = errorsList;
     if (allErrors.isNotEmpty) return allErrors.first;
@@ -202,13 +204,52 @@ class MagicResponse {
     return message;
   }
 
-  /// Get the main error message.
+  /// Get the main error message: the body's `message`, or [message] when the
+  /// body is not a JSON object.
+  ///
+  /// Raw text for a log or a test, the HTTP client's diagnosis and the
+  /// framework's "Server Error" included. A screen shows [userMessage].
   String? get errorMessage {
     if (data is Map<String, dynamic>) {
       return (data as Map<String, dynamic>)['message'] as String?;
     }
     return message;
   }
+
+  /// The sentence the server wrote for the person using the app, or null when
+  /// there is none to show, so `userMessage ?? myCopy` is always safe on a
+  /// screen.
+  ///
+  /// It is the JSON body's non-blank `message`. Null for:
+  /// - an answer nobody gave ([failure] is set) and a body that is not JSON,
+  ///   where [message] holds the HTTP client's own diagnosis;
+  /// - every 5xx, whose body carries the framework's "Server Error", or the
+  ///   exception itself while the backend runs in debug mode;
+  /// - a 429 with the framework's own "Too Many Attempts.".
+  ///
+  /// [message], [errorMessage] and [firstError] keep the raw text for a log.
+  String? get userMessage {
+    if (failure != null || serverError) return null;
+
+    final Object? body = data;
+    if (body is! Map<String, dynamic>) return null;
+
+    // `abort(404)` answers `{"message": ""}`: blank is no sentence.
+    final Object? sentence = body['message'];
+    if (sentence is! String || sentence.trim().isEmpty) return null;
+
+    if (statusCode == 429 && _frameworkThrottleText.hasMatch(sentence)) {
+      return null;
+    }
+
+    return sentence;
+  }
+
+  /// Laravel's throttle middleware, and the HTTP reason phrase.
+  static final RegExp _frameworkThrottleText = RegExp(
+    r'^\s*too many (attempts|requests)\.?\s*$',
+    caseSensitive: false,
+  );
 
   /// Cast the data to a specific type.
   T dataAs<T>() => data as T;

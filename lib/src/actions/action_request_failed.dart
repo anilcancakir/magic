@@ -52,27 +52,12 @@ class ActionRequestFailed implements Exception {
   /// idempotent write and worth a refresh first for a create.
   bool get isTransportFailure => response?.statusCode == 0;
 
-  /// The backend's own message (a JSON body's non-blank `message`), or null
-  /// when it sent none. A message given through
-  /// [ActionRequestFailed.withMessage] wins.
+  /// The backend's own sentence for the person reading a toast
+  /// ([MagicResponse.userMessage]), or null when it sent none. A message given
+  /// through [ActionRequestFailed.withMessage] wins.
   ///
-  /// Only the body is read, never [MagicResponse.message]: the driver writes
-  /// its own diagnosis there for a status 0 ("The connection errored: ...")
-  /// and for a non-JSON error page (a multi-line paragraph about
-  /// `validateStatus`), and neither is the backend's word or written for the
-  /// person reading a toast. [toString] still carries it for the log line.
-  String? get message {
-    if (_messageOverride != null) return _messageOverride;
-
-    final Object? data = response?.data;
-    if (data is! Map<String, dynamic>) return null;
-
-    // A blank message is no message: `abort(404)` answers `{"message": ""}`,
-    // and an empty string would win over a caller's `?? its own copy`.
-    final Object? message = data['message'];
-
-    return message is String && message.trim().isNotEmpty ? message : null;
-  }
+  /// [toString] still carries the raw text for the log line.
+  String? get message => _messageOverride ?? response?.userMessage;
 
   /// Seconds until a refused request may run again, read from a 429 body's
   /// `retry_after_seconds` (the manual-check cooldown), or 1 when the body
@@ -105,9 +90,9 @@ class ActionRequestFailed implements Exception {
     });
   }
 
-  /// The log line, which keeps the driver's own diagnosis that [message]
-  /// withholds from a toast: a status 0 merges connection errors, timeouts and
-  /// decode failures, and that text is what tells them apart.
+  /// The log line, which keeps the raw text that [message] withholds from a
+  /// toast: a status 0 merges connection errors, timeouts and decode failures,
+  /// and that text is what tells them apart.
   @override
   String toString() =>
       'ActionRequestFailed($action: ${statusCode ?? 'no response'} '

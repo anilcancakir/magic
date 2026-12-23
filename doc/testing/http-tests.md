@@ -287,7 +287,7 @@ class ProfileController extends MagicController
     if (response.successful) {
       setSuccess(response.data as Map<String, dynamic>);
     } else {
-      setError(response.firstError ?? 'Failed to load profile');
+      setError(response.userMessage ?? 'Failed to load profile');
     }
   }
 }

@@ -257,7 +257,8 @@ Magic automatically parses Laravel's validation error format: `{"errors": {"fiel
 | `errors` | `Map<String, List<String>>` | Validation errors by field |
 | `errorsList` | `List<String>` | Flat list of all error messages |
 | `firstError` | `String?` | First error message or root `message` key |
-| `errorMessage` | `String?` | Top-level `message` field from response |
+| `errorMessage` | `String?` | Top-level `message` field from response, or the HTTP client's text without a JSON body. Raw, for a log |
+| `userMessage` | `String?` | What a screen may show: the server's `message` on a 4xx. `null` for a transport failure, any 5xx, the framework's own 429 text, a non-JSON body and a blank message, so write `userMessage ?? yourCopy` |
 
 ```dart
 final response = await Http.post('/register', data: formData);
@@ -459,7 +460,7 @@ State transition table (both helpers):
 
 | Condition | State |
 |-----------|-------|
-| Response `failed` (>= 400, or status `0`) | `setError(response.errorMessage ?? trans('magic.load_failed'))`, English `'Failed to load'` while no catalogue has the key |
+| Response `failed` (>= 400, or status `0`) | `setError(response.userMessage ?? trans('magic.load_failed'))`, English `'Failed to load'` while no catalogue has the key |
 | Response body is not a JSON object (`Map`) | `fetchList`: `setEmpty()` / `fetchOne`: `setError('Invalid response format')` |
 | `fetchList`: `dataKey` value is not a `List`, is empty, or contains no valid `Map` elements | `setEmpty()` |
 | `fetchOne`: `dataKey` value is `null` | `setError('Resource not found')` |

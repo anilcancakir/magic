@@ -61,7 +61,7 @@ void main() {
     test('withMessage wins over the response message', () {
       final response = MagicResponse(
         data: {'message': 'from the response'},
-        statusCode: 500,
+        statusCode: 409,
       );
       final withMessage = ActionRequestFailed.withMessage(
         'pause',
@@ -106,6 +106,17 @@ void main() {
       );
 
       expect(ActionRequestFailed('create', response).message, isNull);
+    });
+
+    test('is null for a 500 body, which stays in the log line', () {
+      final response = MagicResponse(
+        data: {'message': 'Server Error'},
+        statusCode: 500,
+      );
+      final failure = ActionRequestFailed('create', response);
+
+      expect(failure.message, isNull);
+      expect(failure.toString(), contains('Server Error'));
     });
 
     test('is null for a blank body message', () {

@@ -706,6 +706,26 @@ void main() {
       expect(turkish.error, 'Yüklenemedi');
     });
 
+    test('a 500 says Failed to load, a 403 what the server wrote', () async {
+      int status = 500;
+      Http.fake(
+        (_) => Http.response(<String, dynamic>{
+          'message': status == 500 ? 'Server Error' : 'Ask an owner.',
+        }, status),
+      );
+      final paginator = MagicPaginator<_Row>(
+        url: 'checks',
+        fromMap: _Row.fromMap,
+      );
+
+      await paginator.loadFirst();
+      expect(paginator.error, 'Failed to load');
+
+      status = 403;
+      await paginator.loadFirst();
+      expect(paginator.error, 'Ask an owner.');
+    });
+
     test('refresh during an in-flight loadMore still refreshes', () async {
       // Pull-to-refresh while the tail is auto-fetching used to return
       // immediately and do nothing, so the indicator retracted over stale rows.

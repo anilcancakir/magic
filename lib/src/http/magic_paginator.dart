@@ -420,7 +420,7 @@ class MagicPaginator<E> extends ChangeNotifier {
       // The rows already on screen stay there. A page that failed to arrive is
       // a reason to offer a retry, not a reason to empty the list the reader
       // was looking at, and `hasMore` is left alone so the retry has a target.
-      _error = response.errorMessage ?? loadFailedMessage();
+      _error = response.userMessage ?? loadFailedMessage();
 
       return;
     }
