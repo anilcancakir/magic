@@ -7,6 +7,7 @@ Accessors, mutators, and attribute casts let you transform Eloquent model values
 - [Mutators](#mutators)
 - [Attribute Casting](#attribute-casting)
 - [Date Casting](#date-casting)
+- [Dates With Their Instant (`UtcDateTimeCast`)](#utc-datetime-cast)
 - [JSON Casting](#json-casting)
 - [Related Documentation](#related-documentation)
 
@@ -117,6 +118,7 @@ class Task extends Model {
 | `double` | `double` |
 | `datetime` | `Carbon` |
 | `json` | `Map` or `List` |
+| `UtcDateTimeCast()` | `Carbon` in the device's zone, [stored in UTC](#utc-datetime-cast) |
 
 ### Custom Casts (`CastsAttributes`)
 
@@ -138,10 +140,11 @@ class Monitor extends Model {
 }
 ```
 
-Two casts ship with Magic:
+Three casts ship with Magic:
 
 - **`EnumCast<T extends Enum>(values, {strict = false})`**: resolves a raw name to its enum value. Set `strict: true` to throw `ArgumentError` on unknown names instead of returning `null`.
 - **`ListCast<T>(inner)`**: applies `inner` to every list element. Stored as a JSON-encoded string.
+- **`UtcDateTimeCast()`**: stores a date and time in UTC and answers local time. See [Dates With Their Instant](#utc-datetime-cast).
 
 Roll your own by implementing `CastsAttributes<T>`:
 
@@ -208,6 +211,53 @@ if (event?.startsAt?.isFuture() == true) {
   print('Upcoming event');
 }
 ```
+
+<a name="utc-datetime-cast"></a>
+## Dates With Their Instant (`UtcDateTimeCast`)
+
+A `datetime` column is written as a bare reading of the clock, such as `2026-01-01T11:00:00`. The text names no zone and no milliseconds, so a device in another zone, or a server that takes it for UTC, reads another instant. Register `UtcDateTimeCast` for a column that has to name one instant everywhere:
+
+```dart
+class Note extends Model {
+  @override
+  String get table => 'notes';
+
+  @override
+  String get resource => 'notes';
+
+  @override
+  Map<String, dynamic> get casts => const {
+    'written_at': UtcDateTimeCast(),
+    'due_on': 'datetime',
+  };
+
+  Carbon? get writtenAt => get<Carbon>('written_at');
+}
+
+final note = Note()..setAttribute('written_at', Carbon.now());
+
+note.attributes['written_at'];  // "2026-01-01T10:00:00.123Z"
+note.toMap()['written_at'];     // the same text, in the request body and the local row
+note.writtenAt;                 // 11:00:00.123 on a device one hour ahead of UTC
+```
+
+It takes a `Carbon`, a `DateTime` or a date text, and drops microseconds. Writing back the time that was read keeps the text already there, so the model stays clean.
+
+**When to use it.** Use it for a moment: when something was written, sent or finished, above all in rows that sync between devices or are compared with the server's time. Keep `datetime` for a reading that means the same clock time wherever it is read, such as an alarm at 08:00, and for an endpoint that expects the bare form.
+
+**Check the server's rule first.** A strict Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Change it to `date`, or to `date_format:Y-m-d\TH:i:s.v\Z`, before a client with the cast ships.
+
+**Rows saved before the change.** A text without a zone is read as local time of the device, as `datetime` reads it. It is written in the new form the next time its model is saved. A bare text that `datetime` copied from a UTC answer of the API holds the UTC reading and cannot be told apart from a local one, so fetch such rows again. Until every old row is saved again, the column holds both forms: `ORDER BY` and `<` compare the texts, so rows near each other can come in the wrong order.
+
+**In a query.** The query builder does not know a model's casts, and binds a local `Carbon` as local text without a zone, so the comparison answers the wrong rows. Pass the stored form:
+
+```dart
+await DB.table('notes')
+    .where('written_at', '>=', UtcDateTimeCast.textOf(Carbon.now().subDays(7)))
+    .get();
+```
+
+A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. Do not wrap `UtcDateTimeCast` in `ListCast`: `toMap()` does not turn the dates in the list into text.
 
 <a name="json-casting"></a>
 ## JSON Casting

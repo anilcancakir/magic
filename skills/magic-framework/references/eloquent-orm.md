@@ -119,7 +119,7 @@ class Monitor extends Model with HasTimestamps, InteractsWithPersistence {
 
 | Cast | Dart Type | Conversion |
 | :--- | :--- | :--- |
-| `datetime` | `Carbon` | ISO 8601 string ↔ Carbon; Carbon stored as ISO 8601 string |
+| `datetime` | `Carbon` | ISO 8601 string ↔ Carbon; stored and sent as a bare clock reading (`yyyy-MM-ddTHH:mm:ss`), without zone or milliseconds. Use `UtcDateTimeCast()` for a column that must name one instant |
 | `json` | `Map<String, dynamic>` or `List` | JSON string ↔ Map/List; Map/List stored as JSON string |
 | `bool` | `bool` | int 0/1 or string `"true"`/`"false"` |
 | `int` | `int` | Safe parse via `int.tryParse` |
@@ -138,7 +138,7 @@ original snapshot too, so `isDirty()` still answers about writes only.
 
 ### Class-based casts (`CastsAttributes<T>`)
 
-Implement `CastsAttributes<T>` for reusable, typed, custom casts. Two built-in implementations ship in `package:magic/magic.dart`:
+Implement `CastsAttributes<T>` for reusable, typed, custom casts. Three built-in implementations ship in `package:magic/magic.dart`:
 
 ```dart
 abstract class CastsAttributes<T> {
@@ -161,9 +161,23 @@ enum MonitorStatus { up, down, paused }
 @override Map<String, dynamic> get casts => const {
   'tags': ListCast(EnumCast(MonitorTag.values)),
 };
+
+// UtcDateTimeCast: a date and time that names one instant on every device.
+// Stored and sent as '2026-01-01T10:00:00.123Z', read as a Carbon in local time.
+@override Map<String, dynamic> get casts => const {
+  'written_at': UtcDateTimeCast(),
+};
 ```
 
 `ListCast.get()` accepts either a `List`, a JSON string, or a single value (coerced into `[value]`). `ListCast.set()` emits JSON when given a `List`; otherwise passes raw storage forms through unchanged.
+
+`UtcDateTimeCast`:
+- Use it for a moment that syncs or is compared with server time. Keep `datetime` for a plain clock reading (an alarm at 08:00).
+- A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422 to the new text: change it to `date` or `date_format:Y-m-d\TH:i:s.v\Z` first.
+- Old bare texts are read as local time and rewritten at the next save. Until then the two forms sort wrongly against each other.
+- `where()` knows no casts, and a local `Carbon` is bound without its zone: pass `UtcDateTimeCast.textOf(carbon)`.
+- Writing back what was read leaves the model clean, also when the old text had another form.
+- `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. Not inside `ListCast`.
 
 Mix string-token and class-based entries in the same `casts` map - resolution happens per key.
 

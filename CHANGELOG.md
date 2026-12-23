@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`UtcDateTimeCast` stores a date and time in UTC with milliseconds and answers local time.** A `datetime` column is written as a bare clock reading (`2026-01-01T11:00:00`), so a row that reached a device in another zone, or a server that takes it for UTC, named another instant, and a cast of the app could not help because `Model.toMap()` stripped the zone again on every save. With `'written_at': UtcDateTimeCast()` in `casts`, the request body and the local row both hold `2026-01-01T10:00:00.123Z`. A text without a zone is read as local time and rewritten at the next save. `UtcDateTimeCast.textOf(carbon)` gives the stored form for a `where()`. Nothing changes for a model without the cast. Check a strict `date_format` rule on the server first: it refuses the new text. (`lib/src/database/eloquent/casts/utc_datetime_cast.dart`, `lib/src/database/eloquent/model.dart`, `doc/eloquent/mutators.md`) (#405)
+
 ## [1.14.0] - 2026-12-23
 
 ### BREAKING

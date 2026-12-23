@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.26
+version: 0.4.27
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.14.0 | Skill v0.4.26 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.14.0 | Skill v0.4.27 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -133,7 +133,8 @@ class User extends Model with HasTimestamps, InteractsWithPersistence, Authentic
   @override List<String> get fillable => ['name', 'email'];
   @override bool get useLocal => true;   // opt in to SQLite (needs magic_local_storage); the default is API-only
   @override Map<String, dynamic> get casts => const {
-    'created_at': 'datetime',                       // Carbon
+    'created_at': 'datetime',                       // Carbon, stored without a zone
+    'sent_at': UtcDateTimeCast(),                   // Carbon, stored in UTC with `Z`
     'settings': 'json',                             // Map or List
     'status': EnumCast(UserStatus.values),          // class-based cast
     'tags': ListCast(EnumCast(UserTag.values)),     // element-wise list cast
