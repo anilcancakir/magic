@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-23
+
 ### BREAKING
 
 - **A `Carbon` in a named zone hands out its zone, not a bare clock reading.** This concerns a date from `Carbon.now(zone)` or `setTimezone(zone)`. Write `format('yyyy-MM-ddTHH:mm:ss')` where the bare reading is wanted, and `toDateTime.toUtc()` for an API. (`lib/src/support/carbon.dart`) (#398)
