@@ -9,11 +9,13 @@ import '../http/kernel.dart';
 import '../http/middleware/magic_middleware.dart';
 import '../facades/auth.dart';
 import '../facades/log.dart';
+import 'branched_shell_route.dart';
 import 'browser_history_stub.dart'
     if (dart.library.js_interop) 'browser_history_web.dart'
     as browser_history;
 import 'magic_overlay_page.dart';
 import 'magic_platform_page.dart';
+import 'magic_shell.dart';
 import 'not_found_route.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
@@ -249,6 +251,24 @@ class MagicRouter {
 
   /// How long a step back waits for the browser before giving up on it.
   static const Duration _stepTimeout = Duration(seconds: 1);
+
+  /// Notifies on every change of the auth state, or null without auth.
+  Listenable? _authState;
+
+  /// Whether a layout declares branches; nothing below moves without one.
+  bool _hasBranches = false;
+
+  /// The navigator of the open branch, or null outside a layout with branches.
+  GlobalKey<NavigatorState>? _openBranch;
+
+  /// Every branch visited since its shell mounted, by its navigator: the stack
+  /// it shows or was left with, and the title override it was left with.
+  final Map<GlobalKey<NavigatorState>, ({RouteMatchList stack, String? title})>
+  _branchPlaces = {};
+
+  /// Counts the times another branch opened, for the middleware guard of the
+  /// page that shows again.
+  final ValueNotifier<int> _branchOpenings = ValueNotifier<int>(0);
 
   /// active route collector stack for group layouts.
   final List<List<RouteDefinition>> _collectionStack = [];
@@ -547,7 +567,7 @@ class MagicRouter {
       observers: _observers,
       routes: _buildRoutes(),
       redirect: _handleRedirect,
-      refreshListenable: _resolveAuthRefreshListenable(),
+      refreshListenable: _authState = _resolveAuthRefreshListenable(),
       // GoRouter sends EVERY exception here, not only a missed match: a throw
       // from the `redirect` callback above lands in this callback too. Saying
       // `Route not found` for all of them named the wrong problem, and was
@@ -653,6 +673,11 @@ class MagicRouter {
       }
       if (pages.isEmpty) continue;
 
+      if (layout.branches.isNotEmpty) {
+        goRoutes.add(_buildBranchedShell(slot, layout, pages));
+        continue;
+      }
+
       goRoutes.add(
         ShellRoute(
           clipBehavior: layout.clipBehavior,
@@ -663,16 +688,7 @@ class MagicRouter {
             final shell = layout.builder(shellChild);
             if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
 
-            return MaterialPage<void>(
-              key: state.pageKey,
-              name: state.name ?? state.path,
-              arguments: <String, String>{
-                ...state.pathParameters,
-                ...state.uri.queryParameters,
-              },
-              restorationId: state.pageKey.value,
-              child: shell,
-            );
+            return _buildShellPage(shell, state);
           },
           routes: pages
               .map(
@@ -697,6 +713,66 @@ class MagicRouter {
     }
 
     return goRoutes;
+  }
+
+  /// The page a [shell] sits in on the root navigator.
+  Page<void> _buildShellPage(Widget shell, GoRouterState state) {
+    return MaterialPage<void>(
+      key: state.pageKey,
+      name: state.name ?? state.path,
+      arguments: <String, String>{
+        ...state.pathParameters,
+        ...state.uri.queryParameters,
+      },
+      restorationId: state.pageKey.value,
+      child: shell,
+    );
+  }
+
+  /// The shell of a [layout] that declares branches, around [pages].
+  BranchedShellRoute _buildBranchedShell(
+    int slot,
+    LayoutDefinition layout,
+    List<RouteDefinition> pages,
+  ) {
+    _hasBranches = true;
+
+    return BranchedShellRoute.of(
+      layout,
+      definitions: pages,
+      pages: [
+        for (final page in pages)
+          _buildGoRoute(
+            page,
+            wrapPage: layout.wrapPage,
+            transparentPages: layout.transparentPages,
+          ),
+      ],
+      pageBuilder: (context, state, navigationShell) {
+        final shell = layout.builder(
+          BranchHost(
+            key: (navigationShell.route as BranchedShellRoute).hostKey,
+            shell: navigationShell,
+            authState: () => _authState ??= _resolveAuthRefreshListenable(),
+            isInStack: () => _router != null && _isInStack(state.pageKey),
+            onDropped: _forgetBranches,
+          ),
+        );
+        if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+
+        return _buildShellPage(
+          MagicShell(
+            branch: navigationShell.currentIndex,
+            onOpen: (index) => _chooseBranch(
+              navigationShell.route as BranchedShellRoute,
+              index,
+            ),
+            child: shell,
+          ),
+          state,
+        );
+      },
+    );
   }
 
   /// Debug only: say so when two distinct shells build the same widget type.
@@ -765,6 +841,13 @@ class MagicRouter {
         'MagicRouter: two groups of layoutId "$id" declare different '
         'wrapPage functions; declare it on one group only.',
       );
+      assert(
+        slots[slot].branches.isEmpty ||
+            layout.branches.isEmpty ||
+            listEquals(slots[slot].branches, layout.branches),
+        'MagicRouter: two groups of layoutId "$id" declare different '
+        'branches; declare them on one group only.',
+      );
       slots[slot] = LayoutDefinition(
         id: id,
         builder: slots[slot].builder,
@@ -777,6 +860,9 @@ class MagicRouter {
         // wrapper may come from any of them.
         transparentPages:
             slots[slot].transparentPages || layout.transparentPages,
+        branches: slots[slot].branches.isEmpty
+            ? layout.branches
+            : slots[slot].branches,
         children: [...slots[slot].children, ...layout.children],
       );
     }
@@ -843,6 +929,7 @@ class MagicRouter {
           key: ValueKey<String>(state.matchedLocation),
           route: route,
           pathParameters: state.pathParameters,
+          pageKey: state.pageKey,
         );
         return _buildPage(
           wrapPage == null ? widget : wrapPage(widget, state),
@@ -1096,16 +1183,8 @@ class MagicRouter {
     // Evaluate redirect-style guards synchronously, pre-build.
     final location = state.matchedLocation;
     final route = _resolveRoute(state);
-    final middlewares = <MagicMiddleware>[
-      ...Kernel.globalMiddleware,
-      if (route != null) ...Kernel.resolveAll(route.middlewares),
-    ];
-    for (final middleware in middlewares) {
-      final target = middleware.redirectTargetFor(state.uri, location);
-      if (target != null && target != location) {
-        return target;
-      }
-    }
+    final String? target = _redirectFor(route, state.uri, location);
+    if (target != null) return target;
 
     // Asked again on an auth change, while the page is already showing.
     if (route != null &&
@@ -1122,6 +1201,28 @@ class MagicRouter {
         _fillPattern(base, state.pathParameters),
         state.uri.toString(),
       );
+    }
+
+    return null;
+  }
+
+  /// Where the first middleware that redirects [route] at [uri] sends the
+  /// reader, or null when every one lets it through.
+  ///
+  /// An answer [_branchedMatchOf] or [_firstRefused] already got in the same
+  /// navigation is used once instead of asking again.
+  String? _redirectFor(RouteDefinition? route, Uri uri, String location) {
+    final Map<String, String?>? asked = _askedRedirects;
+    final String key = uri.toString();
+    if (asked != null && asked.containsKey(key)) return asked.remove(key);
+
+    final middlewares = <MagicMiddleware>[
+      ...Kernel.globalMiddleware,
+      if (route != null) ...Kernel.resolveAll(route.middlewares),
+    ];
+    for (final middleware in middlewares) {
+      final target = middleware.redirectTargetFor(uri, location);
+      if (target != null && target != location) return target;
     }
 
     return null;
@@ -1635,9 +1736,11 @@ class MagicRouter {
     }
 
     _whenSettled(
-      () => clearHistory
-          ? _toClearingHistory(path, queryParameters)
-          : _to(path, queryParameters),
+      () => _askingOnce(
+        () => clearHistory
+            ? _toClearingHistory(path, queryParameters)
+            : _to(path, queryParameters),
+      ),
     );
   }
 
@@ -1692,6 +1795,8 @@ class MagicRouter {
     //    pushes instead, and `back()` still prefers the native pop, so the
     //    history fallback keeps covering every route that does not.
     if (_shouldStack(path)) {
+      if (!_enterBranchOf(target)) return;
+
       // Compared with the top of the stack the delegate holds, not with
       // `currentLocation`. That one names the page whose builder ran last,
       // which over a layout is the page BENEATH (the shell builds after the
@@ -1795,6 +1900,374 @@ class MagicRouter {
 
     _navigateOnTrail(() => _router!.go(target), record: record);
   }
+
+  // ---------------------------------------------------------------------------
+  // Branches of a Layout
+  // ---------------------------------------------------------------------------
+
+  /// The redirects asked ahead of the navigation that is running, by location;
+  /// null outside one. go_router asks the same ones when the page opens, and a
+  /// guard may count its calls or have side effects.
+  Map<String, String?>? _askedRedirects;
+
+  /// Run [navigate] so that a redirect asked ahead of it is not asked twice.
+  void _askingOnce(VoidCallback navigate) {
+    if (!_hasBranches) {
+      navigate();
+      return;
+    }
+
+    // An answer given for one person does not hold for the next: the guard of
+    // a page kept in the branch may end an expired session on the way.
+    final Map<String, String?> asked = {};
+    final Map<String, String?>? outer = _askedRedirects;
+    final Listenable? authState = _authState;
+    authState?.addListener(asked.clear);
+    _askedRedirects = asked;
+    try {
+      navigate();
+    } finally {
+      _askedRedirects = outer;
+      authState?.removeListener(asked.clear);
+    }
+  }
+
+  /// [_redirectFor], keeping the answer for go_router.
+  String? _askAhead(GoRoute route, Uri uri, String location) {
+    final String? target = _redirectFor(_definitionOf(route), uri, location);
+    _askedRedirects?[uri.toString()] = target;
+
+    return target;
+  }
+
+  /// The branch [context] sits in, by its navigator, or null outside a layout
+  /// with branches.
+  @internal
+  GlobalKey<NavigatorState>? branchOf(BuildContext context) {
+    if (!_hasBranches) return null;
+
+    final List<GlobalKey<NavigatorState>> branches = [
+      for (final shell
+          in _router!.configuration.routes.whereType<BranchedShellRoute>())
+        for (final branch in shell.branches) branch.navigatorKey,
+    ];
+    NavigatorState? navigator = context
+        .findAncestorStateOfType<NavigatorState>();
+    while (navigator != null) {
+      for (final GlobalKey<NavigatorState> branch in branches) {
+        if (branch.currentState == navigator) return branch;
+      }
+      navigator = navigator.context.findAncestorStateOfType<NavigatorState>();
+    }
+
+    return null;
+  }
+
+  /// Set the title override of a page in [branch], from [branchOf].
+  ///
+  /// The title of a hidden branch waits for the branch to open, and one whose
+  /// shell or person is gone has no title to set or clear any more.
+  @internal
+  void setTitleOverride(
+    String? title, {
+    required GlobalKey<NavigatorState>? branch,
+  }) {
+    if (branch == null || branch == _openBranch) {
+      TitleManager.instance.setOverride(title);
+      return;
+    }
+
+    final place = _branchPlaces[branch];
+    if (place != null) {
+      _branchPlaces[branch] = (stack: place.stack, title: title);
+    }
+  }
+
+  /// Follow the stack the delegate just took, in an app with branches.
+  void _followBranches() {
+    if (!_hasBranches) return;
+
+    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
+    final ShellRouteMatch? shell = _branchedShellIn(stack);
+    final GlobalKey<NavigatorState>? open = shell?.navigatorKey;
+
+    // 1. A page kept in its branch shows again without building, so what the
+    //    page builder records for a built one is recorded here.
+    if (shell != null && identical(shell, stack.matches.last)) {
+      _currentState = _router!.routerDelegate.state;
+      _currentRoute = _definitionOf(stack.last.route);
+    }
+
+    // 2. Outside the shell its branches are gone, and so are their places and
+    //    the title a page in them set.
+    final TitleManager titles = TitleManager.instance;
+    final GlobalKey<NavigatorState>? left = _openBranch;
+    _openBranch = open;
+    if (shell == null || open == null) {
+      _branchPlaces.clear();
+      if (left != null) titles.setOverride(null);
+      return;
+    }
+    if (open == left) {
+      _branchPlaces[open] = (stack: stack, title: null);
+      return;
+    }
+
+    // 3. A title set by a page (`MagicTitle`, `setTitle`) belongs to the
+    //    branch of that page, which stays mounted and does not set it again.
+    if (left != null) {
+      final place = _branchPlaces[left];
+      if (place != null) {
+        _branchPlaces[left] = (stack: place.stack, title: titles.overrideTitle);
+      }
+      titles.setOverride(_branchPlaces[open]?.title);
+    }
+    _branchPlaces[open] = (stack: stack, title: null);
+
+    // 4. The browser's entry before this one holds the branch that was left,
+    //    not the page beneath the one on top, unless the browser came back to
+    //    the entry by itself.
+    if (_router!.routeInformationProvider.value.state
+        is RouteInformationState) {
+      _ownEntries.clear();
+      _lastOwnedPush = null;
+    } else if (left != null) {
+      // go_router restores the browser's entry without asking the guards of
+      // its pushed pages. Asked once the delegate is done notifying, and
+      // still before the frame that would show them.
+      final branched = shell.route as BranchedShellRoute;
+      scheduleMicrotask(
+        () => _askingOnce(() {
+          if (!identical(_router?.routerDelegate.currentConfiguration, stack)) {
+            return;
+          }
+
+          final String? refused = _firstRefused(stack, branched);
+          if (refused == null) {
+            _branchOpenings.value++;
+          } else {
+            _router!.go(refused);
+          }
+        }),
+      );
+      return;
+    }
+
+    _branchOpenings.value++;
+  }
+
+  /// Forget where every branch was left, and the title of the open one: the
+  /// signed-in identity changed and [BranchHost] drops their pages.
+  void _forgetBranches() {
+    final RouteMatchList? stack = _branchPlaces[_openBranch]?.stack;
+    _branchPlaces.clear();
+    if (stack != null) {
+      _branchPlaces[_openBranch!] = (stack: stack, title: null);
+    }
+  }
+
+  /// The match of the topmost shell with branches in [stack].
+  static ShellRouteMatch? _branchedShellIn(
+    RouteMatchList stack, [
+    ShellRouteBase? route,
+  ]) {
+    for (final RouteMatchBase match in stack.matches.reversed) {
+      if (match is ShellRouteMatch &&
+          match.route is BranchedShellRoute &&
+          (route == null || match.route == route)) {
+        return match;
+      }
+    }
+
+    return null;
+  }
+
+  /// The definition [route] was built from.
+  RouteDefinition? _definitionOf(GoRoute route) {
+    if (route is NotFoundGoRoute) return _notFoundRoute;
+
+    return _allRoutes()
+        .where((definition) => definition.fullPath == route.path)
+        .firstOrNull;
+  }
+
+  /// `MagicShell.open`: the branch at [index] of [shell] where it was left, or
+  /// its first page when it is the open one.
+  void _chooseBranch(BranchedShellRoute shell, int index) {
+    RangeError.checkValidIndex(index, shell.branches, 'index');
+
+    _whenSettled(() {
+      if (_openBranch == shell.branches[index].navigatorKey) {
+        backTo(shell.firstPageOf(index));
+      } else {
+        _askingOnce(() => _switchBranch(shell, index));
+      }
+    });
+  }
+
+  /// Open the branch at [index] of [shell] where it was left.
+  ///
+  /// go_router asks the redirects of the page at the base of the stack it
+  /// restores, not of the pages pushed over it, so those are asked here. One
+  /// that redirects is navigated to as any page is, which follows the redirect
+  /// and leaves the kept pages behind: the branch opens on its first page the
+  /// next time, or every later try would meet the same guard.
+  void _switchBranch(BranchedShellRoute shell, int index) {
+    final GlobalKey<NavigatorState> branch = shell.branches[index].navigatorKey;
+    final StatefulNavigationShellState? state = shell.state;
+    final RouteMatchList? kept = _branchPlaces[branch]?.stack;
+
+    if (state == null || kept == null) {
+      _navigateOnTrail(() => _router!.go(shell.firstPageOf(index)));
+      return;
+    }
+
+    final String? refused = _firstRefused(kept, shell);
+    _isNavigationRefused = false;
+    _navigateOnTrail(
+      () => refused == null ? state.goBranch(index) : _router!.go(refused),
+    );
+
+    // A page above the shell that refused to close says nothing about the
+    // pages kept here.
+    if (_openBranch != branch && !_isNavigationRefused) {
+      _branchPlaces.remove(branch);
+    }
+  }
+
+  /// The location of the first page pushed in [shell] that a middleware does
+  /// not let through, or null.
+  String? _firstRefused(RouteMatchList stack, BranchedShellRoute shell) {
+    for (final (RouteMatch page, Uri uri) in _pagesOf(stack, within: shell)) {
+      if (page is ImperativeRouteMatch &&
+          _isRefused(page.route, uri, page.matchedLocation)) {
+        return uri.toString();
+      }
+    }
+
+    return null;
+  }
+
+  /// Make room for pushing [location]: when it is a page of the shell with
+  /// branches in the stack, close what covers the shell and open the page's
+  /// branch.
+  ///
+  /// False when there is nothing left to push: a page above the shell refused
+  /// to close, or the branch could not open where it was left.
+  bool _enterBranchOf(String location) {
+    // The page on top already is not opened again, whichever branch it is in.
+    final String? onTop = _topLocation();
+    if (onTop != null && _bareLocation(onTop) == _bareLocation(location)) {
+      return true;
+    }
+
+    final ShellRouteMatch? wanted = _branchedMatchOf(location);
+    if (wanted == null) return true;
+    if (!_uncover(wanted)) return false;
+    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
+    final ShellRouteMatch? open = _branchedShellIn(stack, wanted.route);
+    if (open == null || open.navigatorKey == wanted.navigatorKey) return true;
+
+    final shell = wanted.route as BranchedShellRoute;
+    _switchBranch(shell, shell.indexOf(wanted.navigatorKey));
+    if (_openBranch == wanted.navigatorKey) return true;
+
+    // A guard refused the pages kept there, not the one asked for.
+    _router!.go(location);
+
+    return false;
+  }
+
+  /// [_uncover] for the shell [location] belongs to; true when there is none.
+  bool _uncoverShellOf(String location, {int keep = 0}) {
+    final ShellRouteMatch? wanted = _branchedMatchOf(location);
+
+    return wanted == null || _uncover(wanted, keep: keep);
+  }
+
+  /// Close every page above the shell of [wanted], but the first [keep] of
+  /// them; false when one refuses to close.
+  ///
+  /// go_router gives a second copy of a shell its own keys only for a plain
+  /// `ShellRoute` (`RouteMatchList._cloneBranchAndInsertImperativeMatch`), so
+  /// a page of this one pushed over something that covers it would put the
+  /// same page and navigator keys in the tree twice.
+  bool _uncover(ShellRouteMatch wanted, {int keep = 0}) {
+    final GoRouterDelegate delegate = _router!.routerDelegate;
+    final RouteMatchList stack = delegate.currentConfiguration;
+    final ShellRouteMatch? shell = _branchedShellIn(stack, wanted.route);
+    if (shell == null) return true;
+
+    final int above = stack.matches.indexOf(shell) + 1 + keep;
+    if (above >= stack.matches.length) return true;
+
+    // Applied before the call returns: an exit guard answers synchronously.
+    unawaited(delegate.setNewRoutePath(stack.remove(stack.matches[above])));
+
+    return !identical(delegate.currentConfiguration, stack);
+  }
+
+  /// Whether a middleware does not let [uri] through.
+  ///
+  /// One that throws counts: the reader is then sent to [uri] itself, where
+  /// go_router asks the middleware again, logs the error and stays.
+  bool _isRefused(GoRoute route, Uri uri, String location) {
+    try {
+      return _askAhead(route, uri, location) != null;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// The shell and branch go_router puts [location] in once its redirects are
+  /// followed, or null for a page outside a layout with branches and when no
+  /// such layout is in the stack.
+  ///
+  /// The not-found page and one no branch claims have no branch of their own:
+  /// pushed, they open in the one that is open, so back returns to it. A
+  /// redirect that fails or never ends is null as well, since go_router finds
+  /// the same and reports it instead of navigating.
+  ShellRouteMatch? _branchedMatchOf(String location) {
+    if (!_hasBranches) return null;
+
+    final RouteMatchList current = _router!.routerDelegate.currentConfiguration;
+    if (_branchedShellIn(current) == null) return null;
+
+    final RouteConfiguration routes = _router!.configuration;
+    String target = location;
+    for (int hop = 0; hop <= _maxRedirects; hop++) {
+      final Uri uri = NotFoundGoRoute.carriable(
+        RouteConfiguration.normalizeUri(Uri.parse(target)),
+      );
+      final RouteMatchList stack = routes.findMatch(uri);
+      if (stack.isError) return null;
+
+      final RouteMatch page = stack.last;
+      final String? redirect;
+      try {
+        redirect = _askAhead(page.route, uri, page.matchedLocation);
+      } catch (_) {
+        return null;
+      }
+      if (redirect != null) {
+        target = redirect;
+        continue;
+      }
+
+      final ShellRouteMatch? shell = _branchedShellIn(stack);
+      if (shell == null) return null;
+      final branched = shell.route as BranchedShellRoute;
+      final bool hasBranch =
+          page.route is! NotFoundGoRoute && branched.claims(page.route);
+
+      return hasBranch ? shell : _branchedShellIn(current, branched);
+    }
+
+    return null;
+  }
+
+  /// How many redirects go_router follows before it reports a loop.
+  static const int _maxRedirects = 5;
 
   /// Whether navigating to [path] should push rather than replace.
   ///
@@ -1941,7 +2414,11 @@ class MagicRouter {
       return;
     }
 
-    _whenSettled(() => _pushRecordingEntry(path));
+    _whenSettled(
+      () => _askingOnce(() {
+        if (_uncoverShellOf(path)) _pushRecordingEntry(path);
+      }),
+    );
   }
 
   /// Go back to the previous route.
@@ -2122,8 +2599,12 @@ class MagicRouter {
   /// Every page in [stack], bottom first, with the location it was opened at.
   ///
   /// A pushed page carries its own location; a page from the stack's base
-  /// takes its matched path and the base's query.
-  static List<(RouteMatch, Uri)> _pagesOf(RouteMatchList stack) {
+  /// takes its matched path and the base's query. [within] leaves only the
+  /// pages of that shell.
+  static List<(RouteMatch, Uri)> _pagesOf(
+    RouteMatchList stack, {
+    ShellRouteBase? within,
+  }) {
     final List<(RouteMatch, Uri)> pages = [];
     void collect(List<RouteMatchBase> matches) {
       for (final RouteMatchBase match in matches) {
@@ -2138,7 +2619,11 @@ class MagicRouter {
       }
     }
 
-    collect(stack.matches);
+    collect(
+      within == null
+          ? stack.matches
+          : _branchedShellIn(stack, within)?.matches ?? const [],
+    );
 
     return pages;
   }
@@ -2189,25 +2674,32 @@ class MagicRouter {
       );
     }
 
-    _whenSettled(() {
-      // The entry overwritten has to be the replaced page's own, or the one
-      // lost would be the page before it.
-      final BuildContext? context = navigatorKey.currentContext;
-      if (browserBack == null || context == null || !_isReportedStack()) {
-        _disownTop();
-        _navigateOnTrail(() => _router!.replace(path));
-        return;
-      }
+    _whenSettled(() => _askingOnce(() => _replace(path)));
+  }
 
-      // The browser keeps its Forward entries, and the one before them is now
-      // the replacement: a page reopened from there no longer has the page
-      // beneath it one step back.
-      _ownEntries.removeWhere((key) => !_isInStack(key));
-      _navigateOnTrail(
-        () => Router.neglect(context, () => _router!.replace(path)),
-        overwrites: true,
-      );
-    });
+  /// [replace], once nothing that closes the top page is still pending.
+  void _replace(String path) {
+    // The top page makes room by itself; one between it and the shell a
+    // page of a branch belongs to does not.
+    if (!_uncoverShellOf(path, keep: 1)) return;
+
+    // The entry overwritten has to be the replaced page's own, or the one
+    // lost would be the page before it.
+    final BuildContext? context = navigatorKey.currentContext;
+    if (browserBack == null || context == null || !_isReportedStack()) {
+      _disownTop();
+      _navigateOnTrail(() => _router!.replace(path));
+      return;
+    }
+
+    // The browser keeps its Forward entries, and the one before them is now
+    // the replacement: a page reopened from there no longer has the page
+    // beneath it one step back.
+    _ownEntries.removeWhere((key) => !_isInStack(key));
+    _navigateOnTrail(
+      () => Router.neglect(context, () => _router!.replace(path)),
+      overwrites: true,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -2395,6 +2887,8 @@ class MagicRouter {
   /// [TitleManager]. Routes without a title clear the route-level title,
   /// allowing [TitleManager] to fall back to the app title.
   void _onRouteChanged() {
+    _followBranches();
+
     // Title is applied in pageBuilder where the RouteDefinition is available.
     // This listener ensures the title updates even when GoRouter re-evaluates
     // routes without a full page rebuild (e.g. redirect resolution).
@@ -2485,10 +2979,14 @@ class _MiddlewareGuard extends StatefulWidget {
   final RouteDefinition route;
   final Map<String, String> pathParameters;
 
+  /// The key of the page in the router's stack.
+  final LocalKey pageKey;
+
   const _MiddlewareGuard({
     super.key,
     required this.route,
     required this.pathParameters,
+    required this.pageKey,
   });
 
   @override
@@ -2499,13 +2997,42 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
   bool _isChecking = true;
   bool _isAllowed = false;
 
+  /// Counts the runs, so a late answer of an earlier one is dropped.
+  int _run = 0;
+
+  final MagicRouter _magic = MagicRouter.instance;
+
   @override
   void initState() {
     super.initState();
+    _magic._branchOpenings.addListener(_runWhenOpenedAgain);
+    _runMiddleware();
+  }
+
+  @override
+  void dispose() {
+    _magic._branchOpenings.removeListener(_runWhenOpenedAgain);
+    super.dispose();
+  }
+
+  /// Runs the middleware again when a branch opened with this page on top.
+  ///
+  /// The page keeps showing until the answer: it was shown to the same person
+  /// before, and hiding it would lose the state its branch is kept for.
+  void _runWhenOpenedAgain() {
+    final RouteMatch? top =
+        _magic._router?.routerDelegate.currentConfiguration.lastOrNull;
+    if (top?.pageKey != widget.pageKey ||
+        ValueKey<String>(top!.matchedLocation) != widget.key) {
+      return;
+    }
+
     _runMiddleware();
   }
 
   Future<void> _runMiddleware() async {
+    final int run = ++_run;
+
     // Yield execution to allow build to finish
     await Future.delayed(Duration.zero);
 
@@ -2532,7 +3059,7 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
 
     // If no middleware, allow immediately
     if (middlewares.isEmpty) {
-      if (mounted) {
+      if (mounted && run == _run) {
         setState(() {
           _isChecking = false;
           _isAllowed = true;
@@ -2544,7 +3071,7 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
     // Execute middleware chain
     final allowed = await Kernel.execute(middlewares);
 
-    if (mounted) {
+    if (mounted && run == _run) {
       setState(() {
         _isChecking = false;
         _isAllowed = allowed;

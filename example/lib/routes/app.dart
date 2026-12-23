@@ -1,5 +1,6 @@
 import 'package:magic/magic.dart';
 
+import '../resources/views/tabs_layout.dart';
 import '../resources/views/welcome_sheet_view.dart';
 import '../resources/views/welcome_view.dart';
 
@@ -35,6 +36,34 @@ void registerAppRoutes() {
     '/welcome/tips',
     () => const WelcomeSheetView(),
   ).title('Tips').overlay(base: '/');
+
+  // A layout with tabs: each branch keeps its pages and scroll offset while
+  // the other is open, and `/lists/:id` belongs to the first by its path.
+  MagicRoute.group(
+    layoutId: 'tabs',
+    layout: (child) => TabsLayout(child: child),
+    branches: ['/lists', '/notes'],
+    routes: () {
+      MagicRoute.page(
+        '/lists',
+        () => const RowsView(label: 'List', detailPath: '/lists'),
+      ).title('Lists');
+      MagicRoute.page(
+        '/lists/:id',
+        (String id) => WDiv(
+          className: 'w-full h-full flex items-center justify-center p-6',
+          child: WText(
+            'This is list $id',
+            className: 'text-sm text-gray-900 dark:text-white',
+          ),
+        ),
+      ).title('List').stacked();
+      MagicRoute.page(
+        '/notes',
+        () => const RowsView(label: 'Note'),
+      ).title('Notes');
+    },
+  );
 
   // Any other path, a mistyped address or a stale link, opens this page under
   // the address that was asked for.

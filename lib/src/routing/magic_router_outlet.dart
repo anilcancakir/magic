@@ -97,8 +97,8 @@ class MagicShellRoute extends StatelessWidget {
   /// Navigate to a branch in a stateful shell route.
   ///
   /// ```dart
-  /// // In a BottomNavigationBar onTap:
-  /// MagicShell.of(context).goBranch(index);
+  /// // In a BottomNavigationBar onTap, in a layout with `branches:`:
+  /// MagicShell.of(context).open(index);
   /// ```
   void goBranch(int index) {
     navigationShell?.goBranch(index);
@@ -109,11 +109,9 @@ class MagicShellRoute extends StatelessWidget {
 extension MagicShellContext on BuildContext {
   /// Get the nearest StatefulNavigationShellState.
   ///
-  /// Useful for tab navigation in shell routes.
-  ///
-  /// ```dart
-  /// onTap: (index) => context.magicShell.goBranch(index),
-  /// ```
+  /// go_router's own object, found from a page in a layout with `branches:`
+  /// and not from the layout itself. A tab bar uses `MagicShell.of(context)`,
+  /// which also asks the middleware of the pages kept in the branch.
   StatefulNavigationShellState get magicShell {
     return StatefulNavigationShell.of(this);
   }

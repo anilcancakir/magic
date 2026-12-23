@@ -412,6 +412,10 @@ class LayoutDefinition {
   /// when it is set.
   final bool transparentPages;
 
+  /// The paths of the first pages of this layout's branches, in tab order;
+  /// empty for a layout without branches. See `MagicRoute.group`.
+  final List<String> branches;
+
   /// Child routes rendered inside this layout.
   final List<RouteDefinition> children;
 
@@ -421,6 +425,7 @@ class LayoutDefinition {
     this.wrapPage,
     this.clipBehavior = Clip.hardEdge,
     this.transparentPages = false,
+    this.branches = const [],
     required this.children,
   });
 }
