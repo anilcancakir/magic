@@ -219,10 +219,12 @@ final MagicShell shell = MagicShell.of(context);
 BottomNavigationBar(currentIndex: shell.branch, onTap: shell.open, items: items);
 ```
 
-- A page, a plugin's under the same `layoutId` included, belongs to the branch with the longest path its own starts with, by whole segments; one no branch claims goes to `'/'`, or to the first branch. A branch that is not a parameterless, non-overlay page of the shell throws a `StateError` at router build.
+- A page, a plugin's under the same `layoutId` included, belongs to the branch with the longest path its own starts with, by whole segments; one no branch claims goes to `'/'`, or to the first branch, but a `.stacked()` one opens with `to()` in the open tab, so `back()` returns there. A branch is the full path of its first page (the group's `prefix` included); one that is not a parameterless, non-overlay page of the shell throws a `StateError` at router build.
 - `shell.open(i)` returns to where the tab was left; on the open tab it closes the pages above the first page. `MagicRoute.to('/orders')` always opens the first page, so a tab bar uses `open`. A `.stacked()` page of another tab opens over the place that tab was left at; `push()` stays in the open tab.
-- Kept pages do not remount: `initState` loads once, so refresh from a listener.
-- All branches are dropped when `SessionScope.identity()` changes (sign-out, another account). On reopening, `redirectTarget` of every kept page is asked before it shows; `handle()` of the top page runs again while it shows, so a guard that must answer first belongs in `redirectTarget`.
+- Kept pages do not remount: `initState` and `RefetchesOnMount` load once, so refresh from a listener. A `NavigatorObserver` hears nothing when a kept tab returns; listen to `MagicRouter.instance.routerConfig.routerDelegate`.
+- `mounted` does not mean visible, and `MagicRoute.back()` closes the page on screen, whoever calls it. After an `await`, go back only when `MagicRouter.instance.currentPath` is still what it was before; never close a hidden page with `Navigator.of(context).pop()`.
+- Push with `MagicRoute`, never go_router's `context.push()`: over a page or sheet that covers the shell the raw push fails with a duplicate page key.
+- All branches are dropped when `SessionScope.identity()` changes (sign-out, another account). On reopening, by the browser's Back too, `redirectTarget` of every kept page is asked before it shows, and after a redirect the tab opens on its first page the next time; `handle()` of the top page runs again while it shows, so a guard that must answer first belongs in `redirectTarget`.
 - Android back closes pages of the open tab and leaves the app on its first page. On the web each opened tab is a browser entry.
 - A page of a branch opened from an overlay closes the overlay first (`canDismiss` is asked).
 

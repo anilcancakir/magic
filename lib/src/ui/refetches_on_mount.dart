@@ -19,6 +19,9 @@ import 'package:magic/magic.dart';
 /// that happens to push an update can mask the gap, but that can be
 /// hours apart in a quiet app, so it does not close the gap.
 ///
+/// A page in a layout with `branches:` stays mounted while another tab is
+/// open, so returning to its tab is no mount and refetches nothing.
+///
 /// ## Usage
 ///
 /// Mix onto a [MagicStatefulViewState] and point [refetch] at a load method
