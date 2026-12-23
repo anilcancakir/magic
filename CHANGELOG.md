@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A model with an `EnumCast` or a list of enums can be encoded and saved.** `toMap()` holds the enum itself, so `toJson()` threw `Converting object to an encodable object failed`, and `save()` handed the request and the local store an object neither could take. Both now give a value JSON cannot hold in its stored form: an enum as its name, a list of enums as a list of names. A name the enum does not know went out as `null`, which erased it, and is now kept. `toMap()` and `toArray()` answer what they did, and everything that could be encoded before goes out unchanged. (`lib/src/database/eloquent/model.dart`, `lib/src/database/eloquent/concerns/interacts_with_persistence.dart`, `doc/eloquent/mutators.md`)
+- **A form whose page closes while it is submitting ends quietly.** `MagicFormData.process()` reset its processing state on a disposed form, so in a debug build the error `was used after being disposed` took the place of the action's result or its own error, `MagicFormObject.submit()` included. The caller now gets the result or the error, and `set()` and `setValue()` on a disposed form do nothing. A read of a disposed form and an unknown field on an open one fail as before. (`lib/src/ui/magic_form_data.dart`, `doc/basics/forms.md`)
 
 ## [1.14.0] - 2026-12-23
 
