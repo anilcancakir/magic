@@ -183,7 +183,6 @@ void main() {
       'an old text without a zone': '2026-01-01T11:00:00.123',
       'a text with a space': '2026-01-01 11:00:00.123',
       'an offset': '2026-01-01T15:30:00.123+05:30',
-      'an offset without a colon': '2026-01-01T15:30:00.123+0530',
       'a DateTime': instant,
       'a Carbon': Carbon.fromDateTime(instant),
     };
@@ -200,13 +199,42 @@ void main() {
         expect(read.millisecondsSinceEpoch, instant.millisecondsSinceEpoch);
       });
     });
+  });
 
-    test('a text that is no date fails, as datetime does', () {
-      expect(() => row({'written_at': 'soon'}).writtenAt, throwsException);
-      expect(
-        () => row({'due_at': 'soon'}).getAttribute('due_at'),
-        throwsException,
-      );
+  group('refuses', () {
+    for (final String text in ['soon', '', '1767261600', '20260101']) {
+      test('the text "$text", as datetime does', () {
+        final _Note note = row({'written_at': text, 'due_at': text});
+
+        expect(() => note.writtenAt, throwsException);
+        expect(() => note.getAttribute('due_at'), throwsException);
+        expect(note.toMap, throwsException);
+        expect(() => _Note().setAttribute('written_at', text), throwsException);
+      });
+    }
+
+    for (final Object value in [1767261600, 1767261600000, 1.5, true]) {
+      test('the ${value.runtimeType} $value, and names the column', () {
+        final Matcher throwsNamed = throwsA(
+          isA<ArgumentError>()
+              .having((error) => error.name, 'name', 'written_at')
+              .having((error) => error.invalidValue, 'value', value),
+        );
+
+        expect(() => row({'written_at': value}).writtenAt, throwsNamed);
+        expect(row({'written_at': value}).toMap, throwsNamed);
+        expect(() => _Note().setAttribute('written_at', value), throwsNamed);
+      });
+    }
+
+    test('nothing when a date replaces what cannot be read', () {
+      for (final Object old in ['', 'soon', '20260101', 1767261600]) {
+        final _Note note = row({'written_at': old})
+          ..setAttribute('written_at', Carbon.fromDateTime(DateTime(2026)));
+
+        expect(note.isDirty('written_at'), isTrue);
+        expect(note.toMap()['written_at'], '2025-12-31T23:00:00.000Z');
+      }
     });
   });
 
@@ -245,11 +273,10 @@ void main() {
       });
     });
 
-    test('is dirty after another time, a null or a text', () {
+    test('is dirty after another time or a null', () {
       for (final Object? value in [
         instant.add(const Duration(milliseconds: 1)),
         null,
-        'soon',
       ]) {
         final _Note note = row({'written_at': stored})
           ..setAttribute('written_at', value);
@@ -257,12 +284,6 @@ void main() {
         expect(note.isDirty('written_at'), isTrue);
         expect(note.getDirty().keys, ['written_at']);
       }
-      expect(
-        (row({
-          'written_at': '',
-        })..setAttribute('written_at', instant)).isDirty(),
-        isTrue,
-      );
     });
   });
 

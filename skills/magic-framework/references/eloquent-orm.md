@@ -172,12 +172,14 @@ enum MonitorStatus { up, down, paused }
 `ListCast.get()` accepts either a `List`, a JSON string, or a single value (coerced into `[value]`). `ListCast.set()` emits JSON when given a `List`; otherwise passes raw storage forms through unchanged.
 
 `UtcDateTimeCast`:
-- Use it for a moment that syncs or is compared with server time. Keep `datetime` for a plain clock reading (an alarm at 08:00).
+- Use it for a moment that syncs or is compared with server time. Keep `datetime` for a plain clock reading (an alarm at 08:00). Never for a birthday or another date-only column: east of UTC it is stored as the day before.
+- A number, or a text `Carbon.parse` cannot read, throws on read and on write.
+- Laravel does not convert the text to `app.timezone` and drops the milliseconds: set `app.timezone` to UTC, and use a column precision of 3 with `$dateFormat = 'Y-m-d H:i:s.v'` where milliseconds decide.
 - A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422 to the new text: first change it to one that takes both forms, `date` or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`, since older clients still send the bare one.
 - Old bare texts are read as local time and rewritten at the next save. Until then the two forms sort wrongly against each other. A bare text copied from a UTC API answer is read wrong: fetch it with `Http`, since `findById` and `refresh` of a `useLocal` model answer from the local row.
 - `where()` knows no casts, and a local `Carbon` is bound without its zone: pass `UtcDateTimeCast.textOf(carbon)`.
 - Writing back what was read leaves the model clean, also when the old text had another form.
-- `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. Not inside `ListCast`.
+- `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. A subclass changes the reading, not what `toMap()` writes. Not inside `ListCast`.
 
 Mix string-token and class-based entries in the same `casts` map - resolution happens per key.
 
