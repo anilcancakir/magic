@@ -553,7 +553,7 @@ MagicRoute.to('/signed-out', clearHistory: true);
 ```
 
 - The history is emptied when the navigation is applied, not when it is asked for, and the page being left is not recorded. A redirect on the way does not bring it back.
-- A navigation that a `canDismiss` exit guard refuses, or that fails (no such route, a middleware that throws), leaves the history as it was.
+- A navigation that a `canDismiss` exit guard refuses, or that fails (no such route, a middleware whose `redirectTarget` throws), leaves the history as it was. A middleware's `handle()` runs after the page has opened, so the history is already empty when it blocks, throws or navigates.
 - An unstacked page replaces the stack, so there is nothing left to pop. A `.stacked()` page or an `.overlay()` is still pushed, and `back()` pops to the page beneath it: open an unstacked page when the old screens have to go.
 - The intended URL is left alone; drop a stale one with `MagicRouter.instance.pullIntendedUrl()`.
 

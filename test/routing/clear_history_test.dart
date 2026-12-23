@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 import 'package:material_ui/material_ui.dart';
@@ -262,6 +264,32 @@ void main() {
       expect(MagicRouter.instance.historyDepth, 2);
     });
 
+    testWidgets('when an exit guard throws', (tester) async {
+      final List<Object> errors = [];
+      var throws = false;
+      register(
+        canDismiss: () => throws ? throw StateError('guard failed') : true,
+      );
+      await pumpAtAccount(tester);
+      await open(tester, '/account/sheet');
+
+      // The Router leaves the guard's error to the zone the navigation runs
+      // in. The open sheet polls its guard while it builds, so the guard
+      // throws only for the navigation.
+      runZonedGuarded(
+        () => MagicRoute.to('/gone', clearHistory: true),
+        (error, _) => errors.add(error),
+      );
+      throws = true;
+      await tester.idle();
+      throws = false;
+      expect(errors, [isStateError]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('sheet'), findsOneWidget);
+      expect(MagicRouter.instance.historyDepth, 2);
+    });
+
     testWidgets('and a later one still empties it', (tester) async {
       register();
       await pumpAtAccount(tester);
@@ -316,6 +344,25 @@ void main() {
       expect(find.text('gone'), findsOneWidget);
       expect(MagicRouter.instance.historyDepth, 0);
     });
+  });
+
+  testWidgets('a second navigation while no Router is mounted does not record '
+      'the page before the clearing one', (tester) async {
+    register();
+    await pumpAtAccount(tester);
+    await tester.pumpWidget(const MaterialApp(home: Text('locked')));
+
+    MagicRoute.to('/gone', clearHistory: true);
+    MagicRoute.to('/next');
+    expect(MagicRouter.instance.historyDepth, 0);
+    await tester.pumpWidget(
+      MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('next'), findsOneWidget);
+    await back(tester, fallback: '/login');
+
+    expect(find.text('login'), findsOneWidget);
   });
 
   group('a stacked target', () {

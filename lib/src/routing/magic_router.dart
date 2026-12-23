@@ -121,8 +121,12 @@ class MagicRouter {
   /// which go_router applies synchronously.
   bool _isNavigationRefused = false;
 
-  /// The page state [_toClearingHistory] left, which [currentLocation] keeps
-  /// answering with until the next page builds.
+  /// What [_currentState] was when [_toClearingHistory] emptied the history.
+  ///
+  /// While the two are the same object no page has built since, so
+  /// [currentLocation] may still name the page left. It guards that window
+  /// only: a page pushed over a layout can leave the page beneath it as the
+  /// one built last, and [currentLocation] then names that page as usual.
   GoRouterState? _stateLeftBehind;
 
   /// The transition a route takes when it does not name one.
@@ -1135,11 +1139,13 @@ class MagicRouter {
   /// A page already granted its exit in this event, or already gone from the
   /// stack, is refused: go_router would otherwise complete it twice.
   bool _allowExit(LocalKey key, bool Function() canDismiss) {
-    if (_grantedExits.contains(key) || !_isInStack(key) || !canDismiss()) {
-      _isNavigationRefused = true;
-      return false;
-    }
+    // Marked before the guard is asked: one that throws keeps its page too.
+    final bool wasRefused = _isNavigationRefused;
+    _isNavigationRefused = true;
+    if (_grantedExits.contains(key) || !_isInStack(key)) return false;
+    if (!canDismiss()) return false;
 
+    _isNavigationRefused = wasRefused;
     _grantedExits.add(key);
     Timer.run(() => _grantedExits.remove(key));
 
@@ -1374,7 +1380,9 @@ class MagicRouter {
   ///
   /// - The history is emptied when the navigation is applied, a redirect on
   ///   the way included. One that a page's `canDismiss` refuses, or that fails
-  ///   (no such route, a middleware that throws), leaves it as it was.
+  ///   (no such route, a middleware whose `redirectTarget` throws), leaves it
+  ///   as it was. A middleware's `handle()` runs after the page has opened, so
+  ///   the history is already empty when it blocks, throws or navigates.
   /// - An unstacked page replaces the stack, so nothing is left to pop. A
   ///   stacked one is still pushed and [back] pops to the page beneath it, so
   ///   open an unstacked page when the old screens have to go.
@@ -1412,14 +1420,16 @@ class MagicRouter {
   }
 
   /// Whether [currentLocation] still names the page a cleared history left,
-  /// because the page opened over it has not built yet.
+  /// because no page has built since.
   ///
   /// The state alone does not say so: asking for the page already showing
-  /// builds nothing, and that page is worth recording.
+  /// builds nothing, and that page is worth recording. With no Router mounted
+  /// the stack does not move either, so there the state is all there is.
   bool get _isCurrentLeftBehind =>
       _stateLeftBehind != null &&
       identical(_currentState, _stateLeftBehind) &&
-      currentLocation != _topLocation();
+      (navigatorKey.currentContext == null ||
+          currentLocation != _topLocation());
 
   /// [to], once nothing that closes the top page is still pending.
   void _to(

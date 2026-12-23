@@ -349,8 +349,11 @@ MagicRoute.toNamed('users.show', params: {'id': '42'});
 // Open a page back() cannot leave for the screens before it (after a sign-out
 // or an account deletion); toNamed() takes it too. The router history is
 // emptied when the navigation is applied, a redirect on the way included; one
-// refused by a canDismiss guard, or that fails, keeps it. Use an unstacked
-// page: a stacked one is still pushed and back() pops to the page beneath it.
+// refused by a canDismiss guard, or that fails (no such route, a middleware
+// whose redirectTarget throws), keeps it. A middleware's handle() runs after
+// the page has opened, so the history is already empty when it blocks, throws
+// or navigates. Use an unstacked page: a stacked one is still pushed and
+// back() pops to the page beneath it.
 // Untouched: the intended URL, and the browser's own history on the web, so
 // guard the old pages with a middleware.
 MagicRoute.to('/signed-out', clearHistory: true);
