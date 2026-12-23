@@ -184,13 +184,32 @@ void main() {
 
     test('error response: sets isError with server message', () async {
       Http.fake({
-        'items': Http.response({'message': 'Server error'}, 500),
+        'items': Http.response({'message': 'Ask an owner.'}, 403),
       });
 
       await controller.fetchList<Map<String, dynamic>>('items', (m) => m);
 
       expect(controller.isError, isTrue);
-      expect(controller.rxStatus.message, contains('Server error'));
+      expect(controller.rxStatus.message, equals('Ask an owner.'));
+    });
+
+    test('a 500 and a driver diagnosis read as a failed load', () async {
+      final List<MagicResponse> answers = <MagicResponse>[
+        Http.response({'message': 'Server Error'}, 500),
+        MagicResponse(
+          data: null,
+          statusCode: 0,
+          message: 'The connection errored: Failed host lookup',
+        ),
+      ];
+
+      for (final MagicResponse answer in answers) {
+        Http.fake({'items': answer});
+
+        await controller.fetchList<Map<String, dynamic>>('items', (m) => m);
+
+        expect(controller.rxStatus.message, equals('Failed to load'));
+      }
     });
 
     test('transport failure (status 0): sets isError, not isEmpty', () async {
@@ -327,13 +346,23 @@ void main() {
 
     test('error response: sets isError with server message', () async {
       Http.fake({
-        'user': Http.response({'message': 'Not found'}, 404),
+        'user': Http.response({'message': 'This user left the team.'}, 404),
       });
 
       await controller.fetchOne('user', (m) => m);
 
       expect(controller.isError, isTrue);
-      expect(controller.rxStatus.message, contains('Not found'));
+      expect(controller.rxStatus.message, equals('This user left the team.'));
+    });
+
+    test('a 500 reads as a failed load, not as the framework text', () async {
+      Http.fake({
+        'user': Http.response({'message': 'Server Error'}, 500),
+      });
+
+      await controller.fetchOne('user', (m) => m);
+
+      expect(controller.rxStatus.message, equals('Failed to load'));
     });
 
     test('transport failure (status 0): reports the failed load, not a '

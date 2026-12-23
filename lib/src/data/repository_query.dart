@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../actions/action_request_failed.dart';
 import '../database/eloquent/model.dart';
 import '../facades/http.dart';
 import '../http/magic_paginator.dart';
@@ -198,9 +199,7 @@ class RepositoryQuery<T extends Model> extends ChangeNotifier {
     }
 
     if (!response.successful) {
-      throw Exception(
-        response.errorMessage ?? 'Failed to load ${repository.resource}',
-      );
+      throw ActionRequestFailed('load ${repository.resource}', response);
     }
 
     final Object? payload = response.data;

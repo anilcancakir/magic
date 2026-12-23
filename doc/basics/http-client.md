@@ -23,6 +23,7 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
     - [Response Properties](#response-properties)
     - [When Nobody Answered](#when-nobody-answered)
     - [Validation Errors](#validation-errors)
+    - [Showing a Refusal to a Person](#showing-a-refusal)
 - [File Uploads](#file-uploads)
 - [Interceptors](#interceptors)
     - [Configuring the Underlying Driver](#configuring-the-underlying-driver)
@@ -307,7 +308,8 @@ checks.loadedPages;   // how many pages are held
 checks.isLoading;     // a request is in flight
 checks.isRefreshing;  // ...rebuilding page one under rows already on screen
 checks.isLoadingMore; // ...fetching the page after the last one
-checks.error;         // the last failure, cleared by the next success; magic.load_failed when the answer has no message
+checks.error;         // the last failure, cleared by the next request; magic.load_failed when the server wrote no userMessage
+checks.exception;     // what a fetcher threw for it, for a log
 checks.isEmpty;       // a first page arrived and held nothing
 checks.mode;          // cursor, offset or single, read from the response
 checks.generation;    // bumps on every landed reset
@@ -387,7 +389,7 @@ fetch: (MagicPageRequest request) async {
 > A source that keeps its own position MUST branch on `isFirst`. The cursor is null for every page of such a source, so without it a `refresh()` is indistinguishable from a `loadMore()` and renders whatever page it was up to as the whole list.
 
 > [!NOTE]
-> A fetcher reports failure by **throwing**, where an endpoint reports it with a status code. Either way the rows already in hand stay, `error` is set, and `hasMore` is untouched so a retry has a target. Only an `Exception` becomes state: an `Error` (a bad cast, a failed assertion) is the fetcher itself being wrong and propagates instead of landing in `error`.
+> A fetcher reports failure by **throwing**, where an endpoint reports it with a status code. Either way the rows already in hand stay, `error` is set, and `hasMore` is untouched so a retry has a target. Only an `Exception` becomes state: an `Error` (a bad cast, a failed assertion) is the fetcher itself being wrong and propagates instead of landing in `error`. Throw `ActionRequestFailed(action, response)` for a refused request, or `ActionRequestFailed.withMessage(action, sentence)` for a sentence of your own: `error` shows those, and `magic.load_failed` for any other exception, whose text is on `exception` for a log.
 
 `mode` reports `PaginationMode.fetcher` on this path, because how the pages are addressed is the fetcher's business and the paginator does not know.
 
@@ -512,7 +514,7 @@ if (response.isValidationError) {
   final allMessages = response.errorsList;
   // ['Email already taken', 'Too short']
   
-  // Get just the first error (useful for snackbars)
+  // Get just the first error
   final firstError = response.firstError;
   // 'Email already taken'
   
@@ -521,6 +523,28 @@ if (response.isValidationError) {
   // 'The given data was invalid.'
 }
 ```
+
+<a name="showing-a-refusal"></a>
+### Showing a Refusal to a Person
+
+`errorMessage` and `firstError` are raw text. Offline they hold the HTTP client's diagnosis ("The connection errored: ..."), on a 500 Laravel's "Server Error", so keep them for a log or a test. On a screen, read `userMessage` with your own copy behind it:
+
+```dart
+if (!response.successful) {
+  Log.error('Order refused: ${response.errorMessage}');
+  Magic.error(trans('common.error'), response.userMessage ?? trans('orders.failed'));
+}
+```
+
+| Response | `userMessage` |
+|:---|:---|
+| A 4xx whose JSON body has a `message` of the app | That message |
+| A 4xx with a sentence Laravel or HTTP wrote itself: "Unauthenticated.", "Unauthorized", "Forbidden", "Not Found", "Bad Request", "This action is unauthorized.", "CSRF token mismatch.", "Invalid signature.", "The POST data is too large.", "Too Many Attempts.", "Too Many Requests", "No query results for model [...]", "The route ... could not be found.", "The ... method is not supported for route ..." | `null`. It is matched whole: "This action is unauthorized for guests." is returned |
+| Any 5xx, a debug body and a 503 in maintenance included | `null` |
+| No connection, a timeout, any other `failure` | `null` |
+| A body that is not JSON, or a blank `message` | `null` |
+
+`handleApiError`, `fetchList`, `fetchOne`, `MagicPaginator.error`, `ActionRequestFailed.message` and `AuthResult.fromResponse` all read it.
 
 ### Controller Integration
 
@@ -702,6 +726,7 @@ The fake ignores `Http.timeout()`: stub a `timeout` failure rather than a slow a
 |:---|:---|
 | Wrapping `Http` calls in `try`/`catch` for a failed request | A failed request does not throw: read `response.successful`. A timeout or dead link is a `MagicResponse` with status code `0` and a `failure`, not an exception |
 | Matching on `response.message` to tell a timeout from a dead link | Read `response.failure`: the message is English text from the HTTP client |
+| Showing `response.errorMessage` or `response.firstError` on a screen | Show `response.userMessage ?? yourCopy`: the first two carry the HTTP client's and the framework's own English text |
 | `Http.retry(3).post(...)` | Throws a `StateError`: a repeated write may act twice. Retry a `get`, or let the user send the write again |
 | Expecting `retry(3)` to mean three more attempts | It is the total: one request and at most two repeats |
 | Passing a file path to `Http.upload()` without a `try`/`catch` | The files are read before the request, outside the driver's `DioException` handling, so an unreadable path throws a `FileSystemException`. Catch it around `upload()` |

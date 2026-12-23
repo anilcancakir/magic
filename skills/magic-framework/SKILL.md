@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.13
+version: 0.4.16
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.11.1 | Skill v0.4.13 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.11.1 | Skill v0.4.16 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -177,7 +177,7 @@ class UserController extends MagicController
 }
 ```
 
-`fetchList<E>(url, fromMap, {dataKey: 'data', query, headers})` and `fetchOne(...)` drive the `RxStatus` transitions. In the view, `controller.renderState((data) => ..., onLoading: ..., onError: (msg) => ..., onEmpty: ...)` renders per state. `MagicResponse` exposes `.data` (the payload, never `.body`), `.successful`, `.failed`, `.errors` (parses Laravel `{"errors": {field: [..]}}`), `.firstError` and `.dataAs<T>()`.
+`fetchList<E>(url, fromMap, {dataKey: 'data', query, headers})` and `fetchOne(...)` drive the `RxStatus` transitions. In the view, `controller.renderState((data) => ..., onLoading: ..., onError: (msg) => ..., onEmpty: ...)` renders per state. `MagicResponse` exposes `.data` (the payload, never `.body`), `.successful`, `.failed`, `.errors` (parses Laravel `{"errors": {field: [..]}}`), `.firstError` and `.dataAs<T>()`. On a screen show `.userMessage ?? yourCopy`: `.errorMessage` and `.firstError` are raw transport and framework text for a log.
 
 ### Views
 

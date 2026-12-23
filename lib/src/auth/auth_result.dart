@@ -18,7 +18,7 @@ import 'authenticatable.dart';
 ///     await Auth.login({'token': response['data']['token']}, user);
 ///     return AuthResult.success(user: user, token: response['data']['token']);
 ///   }
-///   return AuthResult.failure(message: response.errorMessage);
+///   return AuthResult.failure(message: response.userMessage);
 /// }
 /// ```
 class AuthResult {
@@ -90,7 +90,9 @@ class AuthResult {
 
   /// Create a result from an HTTP response.
   ///
-  /// Useful helper to construct based on response status.
+  /// Useful helper to construct based on response status. A failure's [message]
+  /// is [MagicResponse.userMessage], null when the server wrote nothing for a
+  /// person; [response] keeps the raw text.
   factory AuthResult.fromResponse(
     MagicResponse response, {
     Authenticatable? user,
@@ -107,7 +109,7 @@ class AuthResult {
     return AuthResult._(
       response: response,
       success: false,
-      message: response.errorMessage,
+      message: response.userMessage,
       errors: response.errors,
     );
   }
