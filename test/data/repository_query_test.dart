@@ -258,6 +258,108 @@ void main() {
     });
   });
 
+  group('RepositoryQuery.loadError', () {
+    late RepositoryQuery<_TestRow> query;
+
+    setUp(
+      () => query = RepositoryQuery<_TestRow>(repository: _TestRepository()),
+    );
+
+    Matcher refusal({required int status}) => isA<ActionRequestFailed>().having(
+      (ActionRequestFailed error) => error.statusCode,
+      'statusCode',
+      status,
+    );
+
+    test('tells a refusal from a lost connection', () async {
+      expect(query.loadError, isNull);
+
+      Http.fake((_) => Http.response(<String, dynamic>{}, 403));
+      await query.reload();
+      expect(query.loadError, refusal(status: 403));
+
+      Http.fake((_) => Http.failure(MagicNetworkFailure.timeout));
+      await query.reload();
+      expect(
+        (query.loadError! as ActionRequestFailed).isTransportFailure,
+        isTrue,
+      );
+    });
+
+    test('holds the reason a 2xx could not be read', () async {
+      Http.fake((_) => Http.response(<String, dynamic>{}, 200));
+      await query.reload();
+
+      expect(query.loadError, isA<FormatException>());
+    });
+
+    test('is null while a failed reload leaves rows on screen', () async {
+      Http.fake().stubSequence('rows', <MagicResponse>[
+        _page(<Map<String, dynamic>>[
+          <String, dynamic>{'id': '1', 'name': 'a'},
+        ]),
+        Http.response(<String, dynamic>{}, 500),
+      ]);
+      await query.reload();
+      await query.reload();
+
+      expect(query.loadFailed, isFalse);
+      expect(query.loadError, isNull);
+    });
+
+    test('is cleared as soon as the next load starts', () async {
+      Http.fake((_) => Http.response(<String, dynamic>{}, 500));
+      await query.reload();
+      expect(query.loadError, refusal(status: 500));
+
+      Http.fake((_) => _page(<Map<String, dynamic>>[]));
+      final Future<void> next = query.reload();
+      expect(query.loadError, isNull);
+
+      await next;
+      expect(query.loadError, isNull);
+    });
+
+    test('a load that a filter change replaced leaves none', () async {
+      final Completer<MagicResponse> first = Completer<MagicResponse>();
+      Http.fake(
+        (MagicRequest request) async =>
+            request.queryParameters?['status'] == 'down'
+            ? _page(<Map<String, dynamic>>[])
+            : await first.future,
+      );
+
+      final Future<void> replaced = query.reload();
+      final Future<void> latest = query.setFilters(<String, dynamic>{
+        'status': 'down',
+      });
+      first.complete(Http.response(<String, dynamic>{}, 500));
+      await Future.wait(<Future<void>>[replaced, latest]);
+
+      expect(query.loadError, isNull);
+    });
+
+    test(
+      'a load that a session reset or a dispose cut off leaves none',
+      () async {
+        for (final void Function() end in <void Function()>[
+          () => query.repository.resetForSession(),
+          () => query.dispose(),
+        ]) {
+          final Completer<MagicResponse> answer = Completer<MagicResponse>();
+          Http.fake((_) => answer.future);
+
+          final Future<void> pending = query.reload();
+          end();
+          answer.complete(Http.response(<String, dynamic>{}, 500));
+          await pending;
+
+          expect(query.loadError, isNull);
+        }
+      },
+    );
+  });
+
   group('RepositoryQuery notification timing', () {
     test('reload() delivers no notification synchronously, so a view initState may call it', () async {
       final _TestRepository repo = _TestRepository();

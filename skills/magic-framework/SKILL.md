@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.28
+version: 0.4.29
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.14.0 | Skill v0.4.28 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.14.0 | Skill v0.4.29 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -305,6 +305,8 @@ class MonitorController extends MagicController with RunsActions, OwnsTimers {
   }
 
   // Repository<T>: one row per id, shared by every RepositoryQuery built over it.
+  // query.loadFailed: a read failed and nothing is on screen. query.loadError says why (null otherwise): an
+  // ActionRequestFailed (isTransportFailure, statusCode, message) or another exception.
   late final query = RepositoryQuery<Monitor>(repository: MonitorRepository.instance);
 
   @override void onClose() { query.dispose(); super.onClose(); }
