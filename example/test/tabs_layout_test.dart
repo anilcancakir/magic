@@ -30,14 +30,9 @@ void main() {
     await tester.drag(find.byType(RowsView), const Offset(0, -900));
     await tester.pumpAndSettle();
     expect(find.text('List 0'), findsNothing);
-    final String row =
-        tester
-            .widgetList<WText>(
-              find.textContaining('List ', findRichText: false),
-            )
-            .isEmpty
-        ? (tester.widget<Text>(find.textContaining('List ').first).data!)
-        : tester.widget<Text>(find.textContaining('List ').first).data!;
+    final String row = tester
+        .widget<Text>(find.textContaining('List ').first)
+        .data!;
 
     await tester.tap(find.text('Notes'));
     await tester.pumpAndSettle();
