@@ -1383,6 +1383,11 @@ class MagicRouter {
   ///   (no such route, a middleware whose `redirectTarget` throws), leaves it
   ///   as it was. A middleware's `handle()` runs after the page has opened, so
   ///   the history is already empty when it blocks, throws or navigates.
+  /// - With no `Router` mounted, only a missing route is known in advance: a
+  ///   guard or middleware that refuses once it mounts finds the history
+  ///   already empty.
+  /// - Asking for the page already showing counts as applied: the history is
+  ///   emptied, even where a stacked page does not navigate.
   /// - An unstacked page replaces the stack, so nothing is left to pop. A
   ///   stacked one is still pushed and [back] pops to the page beneath it, so
   ///   open an unstacked page when the old screens have to go.
@@ -1413,11 +1418,17 @@ class MagicRouter {
   void _toClearingHistory(String path, Map<String, String>? queryParameters) {
     _isNavigationRefused = false;
     _to(path, queryParameters, recordsHistory: false);
-    if (_isNavigationRefused) return;
+    if (_isNavigationRefused || _isUnparsedMiss(path)) return;
 
     _history.clear();
     _stateLeftBehind = _currentState;
   }
+
+  /// Whether [path] matches no route while nothing is mounted to say so: the
+  /// `Router` parses a location, and refuses it, only once it is.
+  bool _isUnparsedMiss(String path) =>
+      navigatorKey.currentContext == null &&
+      _router!.configuration.findMatch(Uri.parse(_bareLocation(path))).isError;
 
   /// Whether [currentLocation] still names the page a cleared history left,
   /// because no page has built since.

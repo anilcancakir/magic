@@ -365,6 +365,26 @@ void main() {
     expect(find.text('login'), findsOneWidget);
   });
 
+  testWidgets(
+    'no matching route keeps the history while no Router is mounted',
+    (tester) async {
+      register();
+      await pumpAtAccount(tester);
+      await tester.pumpWidget(const MaterialApp(home: Text('locked')));
+
+      MagicRoute.to('/nowhere', clearHistory: true);
+      expect(MagicRouter.instance.historyDepth, 2);
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('account'), findsOneWidget);
+      await back(tester);
+
+      expect(find.text('next'), findsOneWidget);
+    },
+  );
+
   group('a stacked target', () {
     testWidgets('is pushed, and back() pops to the page beneath it only', (
       tester,

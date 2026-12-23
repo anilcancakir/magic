@@ -352,8 +352,10 @@ MagicRoute.toNamed('users.show', params: {'id': '42'});
 // refused by a canDismiss guard, or that fails (no such route, a middleware
 // whose redirectTarget throws), keeps it. A middleware's handle() runs after
 // the page has opened, so the history is already empty when it blocks, throws
-// or navigates. Use an unstacked page: a stacked one is still pushed and
-// back() pops to the page beneath it.
+// or navigates. With no Router mounted, only a missing route is known in
+// advance. Asking for the page already showing empties the history too.
+// Use an unstacked page: a stacked one is still pushed and back() pops to the
+// page beneath it.
 // Untouched: the intended URL, and the browser's own history on the web, so
 // guard the old pages with a middleware.
 MagicRoute.to('/signed-out', clearHistory: true);
