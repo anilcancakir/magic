@@ -105,6 +105,16 @@ class RepositoryQuery<T extends Model> extends ChangeNotifier {
   /// read failed.
   bool get loadFailed => _paginator.error != null && items.isEmpty;
 
+  /// Why [loadFailed] is true, or null when it is false; the next load clears
+  /// it as it starts.
+  ///
+  /// An [ActionRequestFailed] when the server refused or nobody answered
+  /// ([ActionRequestFailed.isTransportFailure]), whose
+  /// [ActionRequestFailed.message] is the sentence for a person. Any other
+  /// exception, such as the [FormatException] of a page that could not be
+  /// read, has no text to show.
+  Exception? get loadError => loadFailed ? _paginator.exception : null;
+
   /// Rereads the collection from its first page, replacing what is held.
   Future<void> reload() {
     final int? startUs = MagicPerfHooks.sink == null
