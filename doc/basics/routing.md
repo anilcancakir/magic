@@ -509,7 +509,7 @@ The handler gets the path that was asked for, decoded and without its query; `Ma
 - A missed path is an applied navigation, so `to(path, clearHistory: true)` empties the history for it too.
 - A miss is still logged as a warning, by its path alone. A middleware that throws while redirecting is a developer error: it is logged, and the page is not shown.
 - With the page registered, a missed path is tidied before it is given up: repeated and trailing slashes go, so `/settings//profile` opens `/settings/profile`. An address that starts with two slashes keeps one.
-- A path that fits the pattern of a route with a parameter but carries an escape that is not UTF-8 (`/items/%FF` for `/items/:id`) is no miss: go_router throws while matching it, and the page is not shown.
+- A path with an escape that is not UTF-8, such as a link that was cut, matches no route: `/items/%FF` opens the page even with `/items/:id` registered, under the address that was asked for, and the handler gets the path as it was written. In a query such an escape is read as text instead (`?q=%FF` is `%FF`), and the page of the path opens.
 
 > [!NOTE]
 > A catch-all of your own such as `/:path(.*)` matches first, and the not-found page never shows.

@@ -222,6 +222,36 @@ void main() {
       expect(location(), '/session-ended');
     });
 
+    for (final (String link, String shown, String? query) in [
+      ('https://example.com/items/%FF', 'missing /items/%FF', null),
+      ('https://example.com/invite?q=%FF', 'invite', '%FF'),
+    ]) {
+      testWidgets('keeps $link, sent to the loading screen', (tester) async {
+        final _HeldVault vault = _HeldVault();
+        Magic.app.setInstance('vault', vault);
+        registerPages();
+        MagicRoute.page('/items/:id', (String id) => Text('item $id'));
+        MagicRoute.notFound((path) => Text('missing $path'));
+        buildRouter();
+        await tester.pumpWidget(const MagicApplication(title: 'test'));
+
+        await pushLink(tester, link);
+        // The View's own observer, asked before the application's, throws on
+        // the link; the binding reports that and asks the next one.
+        tester.takeException();
+        vault.answer.complete();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text(shown), findsOneWidget);
+        expect(MagicRouter.instance.queryParameter('q'), query);
+
+        await pushLink(tester, 'https://example.com/session-ended');
+        await tester.pumpAndSettle();
+        expect(location(), '/session-ended');
+      });
+    }
+
     testWidgets('is not opened again when the widget rebuilds or remounts', (
       tester,
     ) async {
