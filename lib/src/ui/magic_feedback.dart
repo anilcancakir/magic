@@ -514,19 +514,17 @@ class MagicFeedback {
   /// Removes and disposes the active toast overlay entry and cancels its timer,
   /// if any.
   ///
-  /// Guards the removal on [OverlayEntry.mounted]: a late-firing dismiss timer
-  /// (the overlay was torn down, e.g. a route pop, before the duration elapsed)
-  /// would otherwise call `remove()` on an already-detached entry and throw.
-  /// [OverlayEntry.dispose] is called only after our own `remove()` (which
-  /// clears the entry's overlay link, the precondition `dispose` asserts on);
-  /// when the entry is already detached the overlay teardown that detached it
-  /// owns its disposal, so disposing here would re-trip that same assert.
+  /// Never asks [OverlayEntry.mounted]: that is false until the entry is first
+  /// built, and skipping such a one left it on the screen for good (two toasts
+  /// in one frame, or a window that draws no frames until the time is up).
+  /// `remove()` itself does nothing once the overlay is gone, and runs once
+  /// per entry because [_activeToast] is cleared first.
   static void _dismissToast() {
     _toastTimer?.cancel();
     _toastTimer = null;
     final OverlayEntry? entry = _activeToast;
     _activeToast = null;
-    if (entry != null && entry.mounted) {
+    if (entry != null) {
       entry.remove();
       entry.dispose();
     }

@@ -44,6 +44,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a toast replaced or timed out before it was drawn goes too', (
+    tester,
+  ) async {
+    await tester.pumpWidget(harness());
+
+    // 1. Two in one frame: the first was never built when the second came.
+    MagicFeedback.toast('First');
+    MagicFeedback.toast('Second');
+    await tester.pump();
+    expect(find.text('First'), findsNothing);
+    expect(find.text('Second'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('Second'), findsNothing);
+
+    // 2. A window that draws no frame until the time is up.
+    MagicFeedback.toast('Unseen');
+    await tester.binding.delayed(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('Unseen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a toast outlived by its overlay is dropped without a throw', (
+    tester,
+  ) async {
+    await tester.pumpWidget(harness());
+
+    MagicFeedback.toast('Orphan');
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a second toast replaces the first', (tester) async {
     await tester.pumpWidget(harness());
 
