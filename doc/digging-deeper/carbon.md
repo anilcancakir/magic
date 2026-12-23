@@ -68,7 +68,11 @@ date.format('EEEE');                 // "Monday"
 date.format('h:mm a');               // "2:30 PM"
 
 // ISO 8601
-date.toIso8601String();              // "2024-01-15T14:30:00.000Z"
+date.toIso8601String();                          // "2024-01-15T14:30:00.000", local: no offset
+Carbon.fromDateTime(date.toDateTime.toUtc())
+    .toIso8601String();                          // "2024-01-15T11:30:00.000Z", UTC (from Istanbul)
+date.setTimezone('Asia/Tokyo')
+    .toIso8601String();                          // "2024-01-15T20:30:00.000+09:00", named zone
 
 // Convenience methods
 date.toDateString();                 // "2024-01-15"
@@ -124,6 +128,20 @@ date.subMonths(3);
 date.subYears(1);
 ```
 
+### Calendar Days And Exact Time
+
+`addDays`, `subDays`, `addWeeks` and `subWeeks` move by the calendar: the same time of day on another date, in the zone of the instance (local, UTC, or the zone passed to `Carbon.now` or `setTimezone`). `add(Duration)` and `subtract(Duration)` move by an exact amount of time. The two differ where the clocks change:
+
+```dart
+// New York, where the clocks go back on 1 November 2026
+final day = Carbon.create(year: 2026, month: 10, day: 31);
+
+day.addDays(2);                     // 2026-11-02 00:00:00
+day.add(const Duration(days: 2));   // 2026-11-01 23:00:00
+```
+
+A time the clocks skip on the new date moves forward by the skipped amount, so 02:30 reads 03:30 on that date only. A time that happens twice is the first of the two. `addMonths`, `addYears` and the `startOf` and `endOf` methods follow the same rule; `addHours`, `addMinutes` and `addSeconds` move by an exact amount of time.
+
 ### Start/End of Period
 
 ```dart
@@ -174,6 +192,10 @@ start.diffInMinutes(end);   // -7200
 
 `diffInSeconds`, `diffInMonths` and `diffInYears` follow the same shape. Each answers `this` minus `other`, truncated to whole units, so the result is negative when `this` is the earlier date.
 
+`diffInDays` counts calendar days by date and time of day, in the zone of `this`: midnight to midnight is one day also when the clocks change in between and 23 or 25 hours pass. `diffInHours`, `diffInMinutes` and `diffInSeconds` count the time that passed.
+
+`isSame(other)`, `isToday()` and the others that compare by a unit read both dates in the zone of `this` as well. `==` is stricter: the same instant in the same zone.
+
 <a name="human-readable"></a>
 ## Human Readable
 
@@ -190,7 +212,7 @@ Carbon.now().addDays(3).diffForHumans();      // "in 3 days"
 Carbon.now().addHours(1).diffForHumans();     // "in an hour"
 ```
 
-The wording and the singular forms ("a day", "an hour") come from the `jiffy` package's English locale.
+The wording and the singular forms ("a day", "an hour") come from the `jiffy` package's English locale. From one `diffInDays` on, `diffForHumans()` and `shortDiffForHumans()` measure by date and time of day, so yesterday at the same time is "a day ago" also after a 23-hour day. They round differently: two and a half days is "3 days ago" in the long form and "2d ago" in the short one.
 
 ### Relative To Another Date
 
@@ -252,6 +274,7 @@ instance. To work in a specific zone, pass it explicitly:
 ```dart
 Carbon.now('Europe/Istanbul');           // build in a zone
 Carbon.now().setTimezone('America/New_York'); // convert an existing instance
+Carbon.now('Asia/Tokyo').startOfDay();   // midnight in Tokyo, still in its zone
 ```
 
 <a name="testing"></a>
