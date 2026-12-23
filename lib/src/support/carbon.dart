@@ -38,8 +38,21 @@ class Carbon implements Comparable<Carbon> {
   /// The hidden Jiffy engine.
   final Jiffy _engine;
 
-  /// Private constructor.
-  Carbon._(this._engine);
+  /// The instant as it was given, in its own zone.
+  ///
+  /// [_engine] hands out a copy rebuilt from the clock reading, which loses a
+  /// named zone and turns the second of two equal readings into the first.
+  final DateTime _moment;
+
+  /// Wraps an engine Jiffy built itself, which is always local or UTC.
+  Carbon._(this._engine)
+    : _moment = DateTime.fromMicrosecondsSinceEpoch(
+        _engine.microsecondsSinceEpoch,
+        isUtc: _engine.isUtc,
+      );
+
+  /// Wraps a [DateTime] in any zone.
+  Carbon._at(this._moment) : _engine = Jiffy.parseFromDateTime(_moment);
 
   // ---------------------------------------------------------------------------
   // Constructors
@@ -52,12 +65,11 @@ class Carbon implements Comparable<Carbon> {
   /// final inNY = Carbon.now('America/New_York');
   /// ```
   factory Carbon.now([String? timezone]) {
-    var jiffy = _clock();
+    final jiffy = _clock();
     if (timezone != null) {
       try {
         final location = tz.getLocation(timezone);
-        final tzDateTime = tz.TZDateTime.from(jiffy.dateTime, location);
-        jiffy = Jiffy.parseFromDateTime(tzDateTime);
+        return Carbon._at(tz.TZDateTime.from(jiffy.dateTime, location));
       } catch (_) {
         // Use default if timezone is invalid
       }
@@ -82,7 +94,7 @@ class Carbon implements Comparable<Carbon> {
   /// Carbon.fromDateTime(DateTime.now());
   /// ```
   factory Carbon.fromDateTime(DateTime dateTime) {
-    return Carbon._(Jiffy.parseFromDateTime(dateTime));
+    return Carbon._at(dateTime);
   }
 
   /// Create a Carbon instance from specific date/time parts.
@@ -210,31 +222,61 @@ class Carbon implements Comparable<Carbon> {
   // Manipulation - Days
   // ---------------------------------------------------------------------------
 
-  /// Add a duration.
+  /// Add an exact amount of time.
+  ///
+  /// `Duration(days: 1)` is 24 hours, so the time of day moves across a clock
+  /// change; [addDays] keeps it.
   Carbon add(Duration duration) {
-    return Carbon.fromDateTime(_engine.dateTime.add(duration));
+    return Carbon._at(_moment.add(duration));
   }
 
-  /// Subtract a duration.
+  /// Subtract an exact amount of time, as [add] adds it.
   Carbon subtract(Duration duration) {
-    return Carbon.fromDateTime(_engine.dateTime.subtract(duration));
+    return Carbon._at(_moment.subtract(duration));
   }
 
   /// Add one day.
   Carbon addDay() => addDays(1);
 
-  /// Add days.
+  /// Add calendar days: the same time of day, [value] dates later, in the zone
+  /// of this instance.
+  ///
+  /// A time the clocks skip on that date moves forward by the skipped amount
+  /// (02:30 reads 03:30), and one that happens twice is the first of the two.
+  /// Use [add] for an exact amount of time.
   Carbon addDays(int value) {
-    return Carbon._(_engine.add(days: value));
+    // Rebuilding the same date could swap the second of two equal readings for
+    // the first.
+    if (value == 0) return this;
+
+    final DateTime from = _moment;
+    final int day = from.day + value;
+
+    // `copyWith` answers a plain local DateTime for a named zone.
+    if (from is tz.TZDateTime) {
+      return Carbon._at(
+        tz.TZDateTime(
+          from.location,
+          from.year,
+          from.month,
+          day,
+          from.hour,
+          from.minute,
+          from.second,
+          from.millisecond,
+          from.microsecond,
+        ),
+      );
+    }
+
+    return Carbon._at(from.copyWith(day: day));
   }
 
   /// Subtract one day.
   Carbon subDay() => subDays(1);
 
-  /// Subtract days.
-  Carbon subDays(int value) {
-    return Carbon._(_engine.subtract(days: value));
-  }
+  /// Subtract calendar days, keeping the time of day as [addDays] does.
+  Carbon subDays(int value) => addDays(-value);
 
   // ---------------------------------------------------------------------------
   // Manipulation - Weeks
@@ -243,18 +285,14 @@ class Carbon implements Comparable<Carbon> {
   /// Add one week.
   Carbon addWeek() => addWeeks(1);
 
-  /// Add weeks.
-  Carbon addWeeks(int value) {
-    return Carbon._(_engine.add(weeks: value));
-  }
+  /// Add calendar weeks, keeping the time of day as [addDays] does.
+  Carbon addWeeks(int value) => addDays(value * DateTime.daysPerWeek);
 
   /// Subtract one week.
   Carbon subWeek() => subWeeks(1);
 
-  /// Subtract weeks.
-  Carbon subWeeks(int value) {
-    return Carbon._(_engine.subtract(weeks: value));
-  }
+  /// Subtract calendar weeks, keeping the time of day as [addDays] does.
+  Carbon subWeeks(int value) => addWeeks(-value);
 
   // ---------------------------------------------------------------------------
   // Manipulation - Months
@@ -346,12 +384,23 @@ class Carbon implements Comparable<Carbon> {
 
   /// Get start of week.
   Carbon startOfWeek() {
-    return Carbon._(_engine.startOf(Unit.week));
+    return Carbon._(_engineFor(Unit.week).startOf(Unit.week));
   }
 
   /// Get end of week.
   Carbon endOfWeek() {
-    return Carbon._(_engine.endOf(Unit.week));
+    return Carbon._(_engineFor(Unit.week).endOf(Unit.week));
+  }
+
+  /// The engine to ask about [unit] around this date.
+  ///
+  /// Jiffy finds the edges of a week by adding or subtracting 24 hours per day,
+  /// which near midnight lands on the wrong date across a clock change. At noon
+  /// an hour more or less stays on the date.
+  Jiffy _engineFor(Unit unit) {
+    if (unit != Unit.week) return _engine;
+
+    return Jiffy.parseFromDateTime(_engine.dateTime.copyWith(hour: 12));
   }
 
   /// Get start of month.
@@ -440,14 +489,56 @@ class Carbon implements Comparable<Carbon> {
 
   /// Get human-readable difference (e.g., "2 hours ago").
   ///
+  /// From a day on, days are counted as [diffInDays] counts them.
+  ///
   /// ```dart
   /// created.diffForHumans();  // "3 days ago"
   /// ```
   String diffForHumans([Carbon? other]) {
-    if (other != null) {
-      return _engine.from(other._engine);
+    final (DateTime own, DateTime reference) = _comparable(
+      other ?? Carbon._(_clock()),
+    );
+
+    return Jiffy.parseFromDateTime(own)
+        .from(Jiffy.parseFromDateTime(reference));
+  }
+
+  /// This instant and [other] as two times whose distance reads right in days.
+  ///
+  /// A day is 23 or 25 hours long when the clocks change. So from a day apart
+  /// on, both are what the clock of this instance's zone shows; closer than
+  /// that, the real instants, since the clock can jump an hour between them.
+  (DateTime, DateTime) _comparable(Carbon other) {
+    if (diffInDays(other) == 0) {
+      return (_moment.toUtc(), other._moment.toUtc());
     }
-    return _engine.from(_clock());
+
+    return (_clockFace(_moment), _clockFace(_inOwnZone(other._moment)));
+  }
+
+  /// [moment] in the zone of this instance.
+  DateTime _inOwnZone(DateTime moment) {
+    final DateTime own = _moment;
+    if (own is tz.TZDateTime) return tz.TZDateTime.from(moment, own.location);
+
+    return DateTime.fromMicrosecondsSinceEpoch(
+      moment.microsecondsSinceEpoch,
+      isUtc: own.isUtc,
+    );
+  }
+
+  /// The date and time [moment] shows, on a clock that never changes.
+  static DateTime _clockFace(DateTime moment) {
+    return DateTime.utc(
+      moment.year,
+      moment.month,
+      moment.day,
+      moment.hour,
+      moment.minute,
+      moment.second,
+      moment.millisecond,
+      moment.microsecond,
+    );
   }
 
   /// Get a compact, localized human-readable difference (e.g. `"14m ago"`,
@@ -460,6 +551,8 @@ class Carbon implements Comparable<Carbon> {
   /// and the English literal shipped in `lang_en.stub` is the fallback when
   /// it is not (`Translator.has`, `localization/translator.dart:298`).
   ///
+  /// From a day on, days are counted as [diffInDays] counts them.
+  ///
   /// The magnitude ladder truncates, never rounds: a 45-day gap reads
   /// `"1mo ago"` because 45 days is one whole 30-day month, not two.
   ///
@@ -468,8 +561,10 @@ class Carbon implements Comparable<Carbon> {
   /// dueAt.shortDiffForHumans();      // "5m from now"
   /// ```
   String shortDiffForHumans([Carbon? other]) {
-    final DateTime reference = other?.toDateTime ?? _clock().dateTime;
-    final Duration elapsed = reference.difference(toDateTime);
+    final (DateTime own, DateTime reference) = _comparable(
+      other ?? Carbon._(_clock()),
+    );
+    final Duration elapsed = reference.difference(own);
     final int totalSeconds = elapsed.inSeconds.abs();
 
     if (totalSeconds < 1) {
@@ -558,9 +653,15 @@ class Carbon implements Comparable<Carbon> {
     return result;
   }
 
-  /// Get difference in days.
+  /// Get difference in whole calendar days, by date and time of day in the
+  /// zone of this instance.
+  ///
+  /// Midnight to midnight is one day also when the clocks change in between
+  /// and 23 or 25 hours pass; [diffInHours] counts those.
   int diffInDays(Carbon other) {
-    return _engine.diff(other._engine, unit: Unit.day).toInt();
+    final DateTime reference = _inOwnZone(other._moment);
+
+    return _clockFace(_moment).difference(_clockFace(reference)).inDays;
   }
 
   /// Get difference in hours.
@@ -604,22 +705,22 @@ class Carbon implements Comparable<Carbon> {
 
   /// Check if this date is the same as another.
   bool isSame(Carbon other, [Unit unit = Unit.day]) {
-    return _engine.isSame(other._engine, unit: unit);
+    return _engineFor(unit).isSame(other._engine, unit: unit);
   }
 
   /// Check if this date is the same or after another.
   bool isSameOrAfter(Carbon other, [Unit unit = Unit.day]) {
-    return _engine.isSameOrAfter(other._engine, unit: unit);
+    return _engineFor(unit).isSameOrAfter(other._engine, unit: unit);
   }
 
   /// Check if this date is the same or before another.
   bool isSameOrBefore(Carbon other, [Unit unit = Unit.day]) {
-    return _engine.isSameOrBefore(other._engine, unit: unit);
+    return _engineFor(unit).isSameOrBefore(other._engine, unit: unit);
   }
 
   /// Check if this date is between two others.
   bool isBetween(Carbon start, Carbon end, [Unit unit = Unit.day]) {
-    return _engine.isBetween(start._engine, end._engine, unit: unit);
+    return _engineFor(unit).isBetween(start._engine, end._engine, unit: unit);
   }
 
   /// Check if this is today.
@@ -629,16 +730,10 @@ class Carbon implements Comparable<Carbon> {
   }
 
   /// Check if this is yesterday.
-  bool isYesterday() {
-    final yesterday = _clock().subtract(days: 1);
-    return _engine.isSame(yesterday, unit: Unit.day);
-  }
+  bool isYesterday() => addDay().isToday();
 
   /// Check if this is tomorrow.
-  bool isTomorrow() {
-    final tomorrow = _clock().add(days: 1);
-    return _engine.isSame(tomorrow, unit: Unit.day);
-  }
+  bool isTomorrow() => subDay().isToday();
 
   /// Check if this date is in the future.
   bool isFuture() {

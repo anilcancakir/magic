@@ -705,17 +705,17 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 
 | Method | Parameters | Return Type | Description |
 |:-------|:-----------|:------------|:------------|
-| `add(duration)` | `Duration duration` | `Carbon` | Add a duration. |
-| `subtract(duration)` | `Duration duration` | `Carbon` | Subtract a duration. |
-| `addDays(count)` | `int count` | `Carbon` | Add N days. |
-| `addWeeks(count)` | `int count` | `Carbon` | Add N weeks. |
+| `add(duration)` | `Duration duration` | `Carbon` | Add an exact amount of time (`Duration(days: 1)` is 24 hours). |
+| `subtract(duration)` | `Duration duration` | `Carbon` | Subtract an exact amount of time. |
+| `addDays(count)` | `int count` | `Carbon` | Same time of day N dates later, also across a clock change. Build a list of days with this, never with `add(Duration(days: n))`. |
+| `addWeeks(count)` | `int count` | `Carbon` | Same time of day N weeks later. |
 | `addMonths(count)` | `int count` | `Carbon` | Add N months. |
 | `addYears(count)` | `int count` | `Carbon` | Add N years. |
 | `addHours(count)` | `int count` | `Carbon` | Add N hours. |
 | `addMinutes(count)` | `int count` | `Carbon` | Add N minutes. |
 | `addSeconds(count)` | `int count` | `Carbon` | Add N seconds. |
-| `subDays(count)` | `int count` | `Carbon` | Subtract N days. |
-| `subWeeks(count)` | `int count` | `Carbon` | Subtract N weeks. |
+| `subDays(count)` | `int count` | `Carbon` | Same time of day N dates earlier. |
+| `subWeeks(count)` | `int count` | `Carbon` | Same time of day N weeks earlier. |
 | `subMonths(count)` | `int count` | `Carbon` | Subtract N months. |
 | `subYears(count)` | `int count` | `Carbon` | Subtract N years. |
 | `subHours(count)` | `int count` | `Carbon` | Subtract N hours. |
@@ -769,7 +769,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 
 | Method | Parameters | Return Type | Description |
 |:-------|:-----------|:------------|:------------|
-| `diffInDays(other)` | `Carbon other` | `int` | Days between dates. |
+| `diffInDays(other)` | `Carbon other` | `int` | Whole calendar days by date and time of day, in the zone of `this`; 23 or 25 hours from midnight to midnight is 1. |
 | `diffInHours(other)` | `Carbon other` | `int` | Hours between dates. |
 | `diffInMinutes(other)` | `Carbon other` | `int` | Minutes between dates. |
 | `diffInSeconds(other)` | `Carbon other` | `int` | Seconds between dates. |

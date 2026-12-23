@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`Carbon.addDays`, `subDays`, `addWeeks` and `subWeeks` step by the calendar.** They added 24 hours per day, so a list of days repeated or skipped a date where the clocks change: 31 October, 1 November and 1 November again at 23:00 in New York. They now keep the time of day on the new date, in the zone of the instance (local, UTC or a named zone); a time the clocks skip there moves forward by the skipped amount, and one that happens twice is the first of the two. `add(Duration)` stays exact, now also from the second of two equal clock readings and in a named zone, where it used the clock reading as if it were local. The same count was behind five more answers, wrong only around a clock change: `startOfWeek()` and `endOfWeek()` (and comparisons by `Unit.week`) could land a day outside the week, `diffInDays()` was one short after a 23-hour day, `isYesterday()` and `isTomorrow()` failed within an hour of midnight, and `diffForHumans()` and `shortDiffForHumans()` read "23 hours ago" for yesterday at midnight. Without a clock change no answer moves, except that a day or week step and `add(Duration)` on a named zone now lead to the right instant (`millisecondsSinceEpoch`) instead of one read off the device's own zone. An app that wants 24 hours writes `add(const Duration(days: 1))`. (`lib/src/support/carbon.dart`) (#398)
+
 ## [1.13.0] - 2026-12-23
 
 ### Added
