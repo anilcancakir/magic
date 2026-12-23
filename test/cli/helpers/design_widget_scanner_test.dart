@@ -51,9 +51,48 @@ void main() {
       'Text',
       'Icon',
       'Opacity',
+      'Flex',
+      'Wrap',
+      'FractionallySizedBox',
     ]) {
       test('flags $widget( as a native layout widget', () {
         expect(scanUi('final w = $widget(child: x);\n'), <String>['1:$widget']);
+      });
+    }
+
+    test('flags Flex, Wrap and FractionallySizedBox through const, a tear-off '
+        'and an import prefix', () {
+      expect(
+        scanUi(
+          "import 'package:flutter/widgets.dart' as w;\n"
+          'final a = const Wrap(children: x);\n'
+          'final b = items.map(Flex.new);\n'
+          'final c = w.FractionallySizedBox(widthFactor: 0.5);\n',
+        ),
+        <String>['2:Wrap', '3:Flex.new', '4:FractionallySizedBox'],
+      );
+    });
+
+    test('exempts Flex, Wrap and FractionallySizedBox marked // wind:', () {
+      expect(
+        scanUi(
+          '// wind: a run alignment Wind has no class for\n'
+          'final a = Wrap(children: x);\n'
+          'final b = Flex(direction: axis); // wind: axis from a stream\n'
+          'final c = FractionallySizedBox(widthFactor: v); // wind: animated\n',
+        ),
+        isEmpty,
+      );
+    });
+
+    for (final identifier in <String>[
+      'Flexbox(child: x)',
+      'WrapAlignment.start',
+      'WWrap(x)',
+      'AnimatedFractionallySizedBox(widthFactor: v)',
+    ]) {
+      test('does not flag $identifier', () {
+        expect(scanUi('final w = $identifier;\n'), isEmpty);
       });
     }
 

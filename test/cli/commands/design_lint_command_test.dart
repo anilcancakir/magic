@@ -411,6 +411,46 @@ components:
       },
     );
 
+    test('names what Wind offers for Wrap, Flex and FractionallySizedBox', () async {
+      write(
+        'lib/ui/a.dart',
+        'final a = Wrap(children: x);\n'
+            'final b = Flex(direction: axis);\n'
+            'final c = FractionallySizedBox(widthFactor: 0.5);\n'
+            'final d = items.map(Wrap.new);\n',
+      );
+
+      final code = await lintWidgets();
+
+      expect(code, 1);
+      expect(
+        output.content,
+        contains(
+          'lib/ui/a.dart:1: native Wrap(...); use the Wind `wrap` class, or '
+          'mark it // wind: <reason>.',
+        ),
+      );
+      expect(
+        output.content,
+        contains(
+          'lib/ui/a.dart:2: native Flex(...); use the Wind `flex flex-row` or '
+          '`flex flex-col` classes, or mark it // wind: <reason>.',
+        ),
+      );
+      expect(
+        output.content,
+        contains(
+          'lib/ui/a.dart:3: native FractionallySizedBox(...); use a Wind '
+          'fraction size such as `w-1/2` or `h-1/3`, or mark it '
+          '// wind: <reason>.',
+        ),
+      );
+      expect(
+        output.content,
+        contains('lib/ui/a.dart:4: native Wrap.new(...); use the Wind `wrap`'),
+      );
+    });
+
     test('scans lib/resources/views by default', () async {
       write('lib/resources/views/home.dart', 'final w = Column(x);\n');
 
