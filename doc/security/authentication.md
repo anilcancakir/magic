@@ -455,7 +455,7 @@ void main() async {
 }
 ```
 
-A restore loads the cached user for a fast startup, then syncs with the API in the background. The cache holds the user's `toMap()` with an enum as its name, so `userFactory` reads the name back.
+A restore loads the cached user for a fast startup, then syncs with the API in the background. The cache holds the user's `toMap()` with an enum as its name, so `userFactory` reads the name back. An enum with a `toJson()` of its own is stored in that form instead, which `EnumCast` cannot read back unless it is the name. A user that cannot be cached leaves no older one behind: the next start waits for the API.
 
 A sign-in or a sign-out that completes while the sync is in the air wins: a late 401 about the restored token does not log out the new session, and a late 200 does not put the previous account back. A token refresh is not a new session, so a 200 that arrives under a refreshed token is still applied, and a 401 or 403 about a token that has since been refreshed is re-checked once under the current token, whose answer decides.
 

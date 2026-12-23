@@ -133,6 +133,13 @@ class _RoleUser extends _User {
   };
 }
 
+class _StrictUser extends _User {
+  @override
+  Map<String, dynamic> get casts => const {
+    'role': EnumCast(_Role.values, strict: true),
+  };
+}
+
 void main() {
   group('BaseGuard.cacheUser', () {
     setUp(() {
@@ -168,6 +175,36 @@ void main() {
       });
       final cached = await guard.loadCachedUser();
       expect(cached?.getAttribute('role'), _Role.owner);
+    });
+
+    test('a user that cannot be cached leaves no older one behind', () async {
+      Log.fake();
+      Http.fake((_) => Http.failure(MagicNetworkFailure.connection));
+      await _guard().login({'token': 'token-1'}, _user(1, 'Before'));
+      expect(await Vault.get('auth_user'), isNotNull);
+
+      final unencodable = _StrictUser()
+        ..setRawAttributes({'id': 2, 'role': 'unheard-of'});
+      await _guard().login({'token': 'token-2'}, unencodable);
+
+      // A cold start with nobody answering.
+      final restarted = _guard();
+      await restarted.restore();
+
+      expect(restarted.cachedToken, 'token-2');
+      expect(restarted.user<_User>()?.id, isNull);
+      expect(await Vault.get('auth_user'), isNull);
+    });
+
+    test('a vault that refuses the write and the removal is logged', () async {
+      final log = Log.fake();
+      Vault.fake()
+        ..throwOnPut(StateError('locked'))
+        ..throwOnRemove(StateError('locked'));
+
+      await _guard().cacheUser(_user(1, 'Ada'));
+
+      log.assertLoggedCount(2);
     });
   });
 

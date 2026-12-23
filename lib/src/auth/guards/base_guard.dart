@@ -455,12 +455,27 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   // ---------------------------------------------------------------------------
 
   /// Cache user data to Vault.
+  ///
+  /// A failure is logged, not thrown, and removes the user cached before: that
+  /// one may be another account's, and a restore would pair it with the token
+  /// now stored.
   Future<void> cacheUser(Authenticatable user) async {
     try {
       final data = Model.encodable(user, user.toMap());
       await Vault.put(userCacheKey, jsonEncode(data));
     } catch (e) {
       Log.warning('Auth: Failed to cache user: $e');
+      await _dropStaleUserCache();
+    }
+  }
+
+  /// Remove the user a failed [cacheUser] left in the cache. A failure here is
+  /// logged as well: the session itself is stored and stays.
+  Future<void> _dropStaleUserCache() async {
+    try {
+      await clearUserCache();
+    } catch (e) {
+      Log.warning('Auth: Failed to remove the older cached user: $e');
     }
   }
 
