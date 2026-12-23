@@ -355,6 +355,25 @@ class MagicRouter {
   // Router Configuration
   // ---------------------------------------------------------------------------
 
+  /// Whether [routerConfig] has been read, so the router exists and can
+  /// navigate. False again after [reset].
+  ///
+  /// `Magic.init` reads it after every provider has booted, so code that can
+  /// run during boot (a listener for a logout `Auth.restore()` causes) asks
+  /// this to choose between [to] and [setInitialLocation]; before the build
+  /// every navigation method throws.
+  ///
+  /// A deep link the platform opens at a cold start competes with both. On
+  /// Android and the web (where it is the address the browser is on) it is
+  /// there when the router builds: it wins over [setInitialLocation] unless
+  /// the platform reports exactly `/`, with no host, query or fragment
+  /// (Android passes the full URL), while a [to] issued after the build wins
+  /// over it, mounted or not. On iOS with Flutter's own deep linking the
+  /// engine sends the link after the first frame, so it replaces either
+  /// choice once the router is mounted; `MagicApplication` holds one that
+  /// arrives while it is still loading.
+  bool get isBuilt => _isBuilt;
+
   /// Get the GoRouter configuration for MaterialApp.router.
   ///
   /// ```dart
@@ -366,6 +385,7 @@ class MagicRouter {
     if (_router == null) {
       _router = _buildRouter();
       _isBuilt = true;
+      _launchInformation = _router!.routeInformationProvider.value;
       _router!.routerDelegate.addListener(_onRouteChanged);
       if (_notFoundRoute != null) {
         // Added before go_router's provider has a listener, and so before the
@@ -382,8 +402,32 @@ class MagicRouter {
     return _router!;
   }
 
-  /// The initial route location (default: '/').
-  String _initialLocation = '/';
+  /// The initial route location, or null while nothing has chosen one.
+  String? _initialLocation;
+
+  /// What the provider of a freshly built router holds. Every navigation, and
+  /// a route the platform pushes, replaces it.
+  RouteInformation? _launchInformation;
+
+  /// Open [location] first, unless something else already chose where the app
+  /// starts: [setInitialLocation], a navigation since the build, or a link the
+  /// platform reports. `MagicApplication.initialRoute` asks through this.
+  @internal
+  void applyInitialRoute(String location) {
+    if (_initialLocation != null) return;
+    if (!_isBuilt) {
+      _initialLocation = location;
+      return;
+    }
+
+    // `Magic.init` builds the router before the app can ask, so go there
+    // instead. Unmounted, this is what the `Router` parses first.
+    final RouteInformation current = _router!.routeInformationProvider.value;
+    if (!identical(current, _launchInformation)) return;
+    if (current.uri.toString() != '/') return;
+
+    _router!.go(location);
+  }
 
   /// Set the initial route location.
   ///
@@ -392,8 +436,9 @@ class MagicRouter {
     if (_isBuilt) {
       debugPrint(
         'Warning: setInitialLocation called after router was built. '
-        'This will have no effect until the app is restarted.',
+        'It has no effect.',
       );
+      return;
     }
     _initialLocation = location;
   }
@@ -518,7 +563,7 @@ class MagicRouter {
 
     return GoRouter(
       navigatorKey: navigatorKey,
-      initialLocation: _initialLocation,
+      initialLocation: _initialLocation ?? '/',
       observers: _observers,
       routes: _buildRoutes(),
       redirect: _handleRedirect,

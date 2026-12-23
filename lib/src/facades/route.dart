@@ -604,4 +604,8 @@ class MagicRoute {
   /// )
   /// ```
   static GoRouter get config => MagicRouter.instance.routerConfig;
+
+  /// Whether the router has been built, without building it as reading
+  /// [config] would. See [MagicRouter.isBuilt].
+  static bool get isBuilt => MagicRouter.instance.isBuilt;
 }

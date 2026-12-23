@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:wind_kit/wind_kit.dart';
 
@@ -201,7 +202,10 @@ class MagicApplication extends StatefulWidget {
   /// Optional callback to register routes and configs.
   final void Function()? onInit;
 
-  /// Optional initial route (default: '/').
+  /// Where the app opens (default: '/') when nothing else has chosen. These
+  /// win over it: a [MagicRouter.setInitialLocation] made before the router is
+  /// built, a navigation issued since the build (a boot-time listener's `to()`)
+  /// and a deep link from the platform. The route's middleware applies.
   final String initialRoute;
 
   /// Create a Magic application.
@@ -226,7 +230,8 @@ class MagicApplication extends StatefulWidget {
   State<MagicApplication> createState() => _MagicApplicationState();
 }
 
-class _MagicApplicationState extends State<MagicApplication> {
+class _MagicApplicationState extends State<MagicApplication>
+    with WidgetsBindingObserver {
   /// Vault storage key for theme preference.
   static const _themeKey = 'theme_mode';
 
@@ -249,14 +254,47 @@ class _MagicApplicationState extends State<MagicApplication> {
   /// - Non-null means user has a manual preference.
   Brightness? _savedBrightness;
 
+  /// The last link the platform sent before the router mounted.
+  RouteInformation? _heldLink;
+
   @override
   void initState() {
     super.initState();
+    // Ahead of the loading screen's own observer, which would take a link,
+    // find no route for it and drop it.
+    WidgetsBinding.instance.addObserver(this);
     _initialize();
   }
 
   @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) {
+    _heldLink = routeInformation;
+
+    return SynchronousFuture<bool>(true);
+  }
+
+  /// Stop holding links once the router is mounted and hears them itself, and
+  /// hand it the one held.
+  void _releaseHeldLink() {
+    if (!mounted) return;
+
+    // A localization delegate still loading, or a `builder` holding `child`
+    // back, leaves the router out of the frame: look again after the next one.
+    if (MagicRouter.instance.navigatorKey.currentContext == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _releaseHeldLink());
+      return;
+    }
+
+    WidgetsBinding.instance.removeObserver(this);
+    final RouteInformation? link = _heldLink;
+    if (link != null) {
+      MagicRouter.instance.routerConfig.go(link.uri.toString());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_titleListenerAttached) {
       Lang.removeListener(_reapplyTitle);
     }
@@ -283,7 +321,7 @@ class _MagicApplicationState extends State<MagicApplication> {
 
       // 2. Configure initial route if different from default.
       if (widget.initialRoute != '/') {
-        MagicRouter.instance.setInitialLocation(widget.initialRoute);
+        MagicRouter.instance.applyInitialRoute(widget.initialRoute);
       }
 
       // 3. Call the app's onInit callback.
@@ -319,6 +357,7 @@ class _MagicApplicationState extends State<MagicApplication> {
       }
 
       setState(() => _initialized = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _releaseHeldLink());
     } catch (e) {
       Log.error('MagicApplication: Init error', e);
       setState(() => _hasError = true);

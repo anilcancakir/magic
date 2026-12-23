@@ -439,6 +439,18 @@ MagicRoute.backTo('/files/movies', fallback: '/files');
 MagicRoute.replace('/home');
 ```
 
+Before `Magic.init()` has built the router, every navigation method throws a `StateError`. Code that can run during boot (an `AuthLogout` listener: `Auth.restore()` may end the session there) chooses:
+
+```dart
+if (MagicRoute.isBuilt) {
+  MagicRoute.to('/session-ended', clearHistory: true);
+} else {
+  MagicRouter.instance.setInitialLocation('/session-ended');
+}
+```
+
+The location set before the build goes through the same middleware. On Android and the web a cold-start deep link (on the web, the browser's address) wins over it unless the platform reports exactly `/`, with no host, query or fragment (Android passes the full URL), while a `to()` issued after the build wins over the link. On iOS with Flutter's own deep linking the link arrives after the first frame and replaces either choice once the router is mounted (`MagicApplication` holds one that arrives during its loading screen). Where one page must be shown, enforce it with a middleware. `isBuilt` is false again after `MagicRouter.reset()`.
+
 ## Path & Query Parameters
 
 Access parameters from the current route:

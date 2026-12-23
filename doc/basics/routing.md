@@ -4,6 +4,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
 
 - [Introduction](#introduction)
 - [Basic Routing](#basic-routing)
+    - [The Initial Route](#the-initial-route)
 - [Route Parameters](#route-parameters)
 - [Query Parameters](#query-parameters)
 - [Named Routes](#named-routes)
@@ -20,6 +21,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
 - [Not-Found Page](#not-found-page)
 - [A Layer Above Every Page](#a-layer-above-every-page)
 - [Context-Free Navigation](#context-free-navigation)
+    - [Navigating During Boot](#navigating-during-boot)
 - [Back Gestures and the Stack](#back-gestures-and-the-stack)
     - [Transitions](#transitions)
     - [Turning the Gesture Off](#turning-the-gesture-off)
@@ -65,6 +67,7 @@ MagicRoute.page('/dashboard', () => DashboardController.instance.index());
 MagicRoute.page('/about', () => AboutPage());
 ```
 
+<a name="the-initial-route"></a>
 ### The Initial Route
 
 Configure your application's initial route via `MagicApplication`:
@@ -77,6 +80,8 @@ runApp(
   ),
 );
 ```
+
+`initialRoute` is where the app opens when nothing else has chosen. A `MagicRouter.instance.setInitialLocation()` made before the router is built, a navigation issued after `Magic.init()` built the router (a boot-time listener's `to()`, see [Navigating During Boot](#navigating-during-boot)) and a deep link the platform opens the app on all win over it. The route's middleware applies as it does anywhere else, and a rebuild of `MagicApplication` does not navigate again. An app that already passes `initialRoute` now opens there, on the web also when the address is exactly `/`; remove it if that is not wanted.
 
 <a name="route-parameters"></a>
 ## Route Parameters
@@ -684,6 +689,31 @@ MagicRoute.to('/signed-out', clearHistory: true);
 > [!WARNING]
 > On the web the browser keeps its own history, which this cannot reach: the browser's Back button still returns to the earlier addresses. Guard those pages with a middleware.
 
+<a name="navigating-during-boot"></a>
+### Navigating During Boot
+
+Some code can run before the router exists. `Magic.init()` builds it after every provider has booted, and `Auth.restore()` runs during that boot: a stored token the server refuses logs out there, so an `AuthLogout` listener may be heard before the build. Every navigation method (`to`, `toNamed`, `push`, `back`, `backTo`, `replace`) throws a `StateError` then. Ask `MagicRoute.isBuilt` (or `MagicRouter.instance.isBuilt`) and set the first location instead:
+
+```dart
+class OpenSessionEnded extends MagicListener<AuthLogout> {
+  @override
+  Future<void> handle(AuthLogout event) async {
+    if (MagicRoute.isBuilt) {
+      MagicRoute.to('/session-ended', clearHistory: true);
+    } else {
+      MagicRouter.instance.setInitialLocation('/session-ended');
+    }
+  }
+}
+```
+
+- A location set this way goes through the same global and route middleware as any other, so the page must be open to a signed-out reader.
+- On Android and the web, a deep link the platform opens at the same cold start wins over `setInitialLocation()`, unless the platform reports exactly `/`, with no host, query or fragment. Android passes the full URL, so a link to the root of a host wins too. On the web the address the browser is on counts as that link, a reload included.
+- On Android and the web, a `to()` issued after the build wins over that link, even before the app has mounted. The same listener can therefore end on either page, depending on when the server answered.
+- On iOS with Flutter's own deep linking, the engine sends the link after the first frame, so it replaces either choice once the router is mounted. One that arrives while `MagicApplication` still shows its loading screen is held and handed to the router when it mounts.
+- Where one page must be shown whatever the platform and the timing, enforce it with a middleware.
+- `isBuilt` is false again after `MagicRouter.reset()`, and after a hot restart until `Magic.init()` has run again. A hot reload keeps it.
+
 ### Back to an Earlier Page
 
 `MagicRoute.backTo(path)` goes back to a page already in the stack, closing every page above it in one move. It is what a breadcrumb wants: the reader drilled into `/files/movies`, then `/files/movies%2F2024`, then a third folder, and the crumb for `/files/movies` returns there with that page, and every page under it, keeping its state and the data it loaded.
@@ -1106,6 +1136,7 @@ Widget build(BuildContext context) {
 | Mistake | Fix |
 |:---|:---|
 | `back()` on the page opened after a sign-out returns to a screen of the ended session | `to()` recorded that screen; open the page with `clearHistory: true` |
+| A listener that navigates logs `Router not initialized` on a cold start | It ran before `Magic.init()` built the router; check `MagicRoute.isBuilt` and use `setInitialLocation()` until then (see [Navigating During Boot](#navigating-during-boot)) |
 | Reading `Request.query()` once in `initState()` | A query change does not remount the screen; read it in `build()` (or through `queryParameterOf(context, key)`) |
 | Loading a screen's data by hand when only a path parameter changes | Not needed: a new path parameter mounts the page again, runs its middleware and fires `initState` and `RefetchesOnMount`; only a query-only change keeps the instance |
 | A `const` page widget in `MagicRoute.page('/search', () => const SearchPage())` | It hands back one identical instance, so nothing rebuilds on a query change; take a path parameter or read the query in `build()` |
