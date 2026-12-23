@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-23
+
 ### Fixed
 
 - **A toast or snackbar replaced before it was drawn no longer stays on the screen for good.** The one before was only removed once it had been built, so two in the same frame, or one shown while the window drew no frames, left the first there until the app was restarted. Seen in Watchools when two sources failed to sync at once.
