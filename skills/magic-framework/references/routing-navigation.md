@@ -346,6 +346,20 @@ MagicRoute.to('/search', query: {'q': 'flutter'});
 // Navigate to a named route
 MagicRoute.toNamed('users.show', params: {'id': '42'});
 
+// Open a page back() cannot leave for the screens before it (after a sign-out
+// or an account deletion); toNamed() takes it too. The router history is
+// emptied when the navigation is applied, a redirect on the way included; one
+// refused by a canDismiss guard, or that fails (no such route, a middleware
+// whose redirectTarget throws), keeps it. A middleware's handle() runs after
+// the page has opened, so the history is already empty when it blocks, throws
+// or navigates. With no Router mounted, only a missing route is known in
+// advance. Asking for the page already showing empties the history too.
+// Use an unstacked page: a stacked one is still pushed and back() pops to the
+// page beneath it.
+// Untouched: the intended URL, and the browser's own history on the web, so
+// guard the old pages with a middleware.
+MagicRoute.to('/signed-out', clearHistory: true);
+
 // Push onto stack (preserves history). Before the router has mounted, this
 // replaces instead: a cold-start deeplink has no stack to push onto, and
 // pushing there leaves an empty location every later read answers from.

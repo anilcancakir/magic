@@ -388,11 +388,30 @@ class MagicRoute {
   /// MagicRoute.to('/users/42');
   /// MagicRoute.to('/search', query: {'q': 'flutter'});
   /// ```
-  static void to(String path, {Map<String, String>? query}) {
-    MagicRouter.instance.to(path, queryParameters: query);
+  ///
+  /// [clearHistory] empties the router's history once the navigation is
+  /// applied, so [back] on the new page takes its `fallback` or does nothing.
+  /// A stacked page is still pushed over the page beneath it, and the
+  /// browser's own history on the web is not touched. See [MagicRouter.to].
+  ///
+  /// ```dart
+  /// MagicRoute.to('/signed-out', clearHistory: true);
+  /// ```
+  static void to(
+    String path, {
+    Map<String, String>? query,
+    bool clearHistory = false,
+  }) {
+    MagicRouter.instance.to(
+      path,
+      queryParameters: query,
+      clearHistory: clearHistory,
+    );
   }
 
   /// Navigate to a named route.
+  ///
+  /// [clearHistory] works as it does for [to].
   ///
   /// ```dart
   /// MagicRoute.toNamed('users.show', params: {'id': '42'});
@@ -401,11 +420,13 @@ class MagicRoute {
     String name, {
     Map<String, String> params = const {},
     Map<String, String> query = const {},
+    bool clearHistory = false,
   }) {
     MagicRouter.instance.toNamed(
       name,
       pathParameters: params,
       queryParameters: query,
+      clearHistory: clearHistory,
     );
   }
 
