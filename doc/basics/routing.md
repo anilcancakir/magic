@@ -658,11 +658,12 @@ Work that ends in a navigation may finish after the person has moved on. `MagicR
 final String? from = MagicRoute.topLocation;
 final bool isOutdated = await check();
 
-if (isOutdated && MagicRoute.topLocation == from) {
+if (isOutdated && mounted && MagicRoute.topLocation == from) {
   MagicRoute.push('/update');
 }
 ```
 
+- A location does not identify one page instance: somebody who leaves `/a` and opens `/a` again before the check answers passes the comparison, although the screen that started the work is gone. So check `mounted` as well where a screen starts the work.
 - It holds the path and the query, encoded as in the address (`/items/a%20b?q=1`), so the same page with another query is another location.
 - `MagicRouter.instance.currentLocation` names the page built last instead. Over a layout that can be the page beneath a pushed one, and it changes only when a page builds.
 - It changes as soon as a navigation is applied, before the next frame. Two moves take longer: a page with a `canDismiss` guard is on top until it has closed, and on the web `back()` waits for the browser.
