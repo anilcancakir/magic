@@ -6,6 +6,43 @@ import 'package:magic/src/support/arr.dart';
 /// get backwards: an exact key wins over a walked path, and a numeric segment
 /// indexes into a [List].
 void main() {
+  group('Arr.join', () {
+    test('an empty list answers an empty string', () {
+      expect(Arr.join(<String>[]), '');
+      expect(Arr.join(<String>[], ', ', ' and '), '');
+    });
+
+    test('one item answers the item, with no glue', () {
+      expect(Arr.join(<String>['salt']), 'salt');
+      expect(Arr.join(<String>['salt'], ', ', ' and '), 'salt');
+    });
+
+    test('two items take the final glue only', () {
+      expect(Arr.join(<String>['a', 'b']), 'a, b');
+      expect(Arr.join(<String>['a', 'b'], ', ', ' and '), 'a and b');
+    });
+
+    test('three items take the glue, then the final glue', () {
+      expect(Arr.join(<String>['a', 'b', 'c']), 'a, b, c');
+      expect(Arr.join(<String>['a', 'b', 'c'], ', ', ' and '), 'a, b and c');
+    });
+
+    test('the final glue defaults to the glue', () {
+      expect(Arr.join(<String>['a', 'b', 'c'], ' / '), 'a / b / c');
+    });
+
+    test('walks a lazy iterable once', () {
+      int reads = 0;
+      final Iterable<String> lazy = <String>['a', 'b', 'c'].map((String item) {
+        reads++;
+        return item;
+      });
+
+      expect(Arr.join(lazy, ', ', ' and '), 'a, b and c');
+      expect(reads, 3);
+    });
+  });
+
   group('Arr.get', () {
     test('walks a dotted path through nested maps and lists', () {
       expect(

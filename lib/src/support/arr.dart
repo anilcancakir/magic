@@ -1,13 +1,13 @@
 import 'cast.dart';
 
-/// Static namespace for dot-path access into a nested `Map<String, dynamic>`,
-/// mirroring Laravel's `Arr::get` / `has` / `set` / `dot`.
+/// Static namespace for dot-path access into a nested `Map<String, dynamic>`
+/// and for joining a list into a sentence, mirroring Laravel's `Arr::get` /
+/// `has` / `set` / `dot` / `join`.
 ///
-/// This carries only path operations, deliberately: there is no typed reader
-/// here (an `intOr`, a `stringOrNull`). Typing a value read off a path is
-/// [Cast]'s job, composed at the call site: `Cast.intOr(Arr.get(m, 'a.b'), 0)`.
-/// `Arr.get` performs no type check of its own; it returns exactly what the
-/// wire held at that path.
+/// There is deliberately no typed reader here (an `intOr`, a `stringOrNull`).
+/// Typing a value read off a path is [Cast]'s job, composed at the call site:
+/// `Cast.intOr(Arr.get(m, 'a.b'), 0)`. `Arr.get` performs no type check of its
+/// own; it returns exactly what the wire held at that path.
 abstract final class Arr {
   const Arr._();
 
@@ -100,6 +100,25 @@ abstract final class Arr {
     }
 
     return result;
+  }
+
+  /// [items] joined with [glue], with [finalGlue] (default [glue]) before the
+  /// last one: `salt, pepper and thyme`. No items answer `''`.
+  ///
+  /// Both glues are used as given, so pass the spaces and the translated word.
+  /// Unlike Laravel's `Arr::join`, an empty [finalGlue] is not read as "none":
+  /// it joins the last two items with nothing. [items] is iterated once.
+  static String join(
+    Iterable<String> items, [
+    String glue = ', ',
+    String? finalGlue,
+  ]) {
+    final List<String> list = items.toList();
+    if (finalGlue == null || list.length < 2) return list.join(glue);
+
+    final String last = list.removeLast();
+
+    return '${list.join(glue)}$finalGlue$last';
   }
 
   /// Sentinel distinguishing "the segment was not reachable" from a

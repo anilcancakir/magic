@@ -1,8 +1,19 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magic/src/facades/lang.dart';
+import 'package:magic/src/localization/contracts/translation_loader.dart';
+import 'package:magic/src/localization/translator.dart';
 import 'package:magic/src/support/str.dart';
 import 'package:magic/src/validation/rules/uuid.dart';
 
+class _EmptyLoader implements TranslationLoader {
+  @override
+  Future<Map<String, dynamic>> load(Locale locale) async => <String, dynamic>{};
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('Str.upper', () {
     test('tr maps the dotted and dotless i before uppercasing', () {
       expect(
@@ -29,6 +40,59 @@ void main() {
       final String result = Str.lower('İ', locale: 'en');
       expect(result, 'i');
       expect(result.length, 1);
+    });
+  });
+
+  group('Str.ucfirst', () {
+    tearDown(Translator.reset);
+
+    test('tr and az raise i to İ', () {
+      expect(Str.ucfirst('istanbul', locale: 'tr'), 'İstanbul');
+      expect(Str.ucfirst('istanbul', locale: 'az'), 'İstanbul');
+      expect(Str.ucfirst('istanbul', locale: 'tr_TR'), 'İstanbul');
+    });
+
+    test('every other locale raises i to I', () {
+      expect(Str.ucfirst('istanbul', locale: 'en'), 'Istanbul');
+    });
+
+    test('reads Lang.current when no locale is passed', () async {
+      expect(Str.ucfirst('istanbul'), 'Istanbul');
+
+      // No asset read, which never completes under `--platform chrome`.
+      Translator.instance.setLoader(_EmptyLoader());
+      await Lang.setLocale(const Locale('tr'), reload: false);
+
+      expect(Str.ucfirst('istanbul'), 'İstanbul');
+    });
+
+    test('leaves every letter after the first untouched', () {
+      expect(Str.ucfirst('iPHONE iOS', locale: 'en'), 'IPHONE iOS');
+      expect(Str.ucfirst(' salt', locale: 'en'), ' salt');
+    });
+
+    test('an empty string answers an empty string', () {
+      expect(Str.ucfirst(''), '');
+    });
+
+    test('a first character with no case leaves the text as it is', () {
+      expect(Str.ucfirst('3 eggs'), '3 eggs');
+      expect(Str.ucfirst('😀 salt'), '😀 salt');
+      expect(Str.ucfirst('👩‍🍳 salt'), '👩‍🍳 salt');
+    });
+
+    test('raises a letter outside the BMP without cutting its pair', () {
+      // U+10428 DESERET SMALL LETTER LONG I raises to U+10400.
+      expect(Str.ucfirst('\u{10428}x'), '${Str.upper('\u{10428}')}x');
+    });
+
+    test('a decomposed i + U+0307 keeps its mark, cased as Str.upper', () {
+      expect(Str.ucfirst('i\u0307z', locale: 'tr'), 'İ\u0307z');
+      expect(Str.ucfirst('i\u0307z', locale: 'en'), 'I\u0307z');
+    });
+
+    test('ß is cased as Str.upper cases it', () {
+      expect(Str.ucfirst('ßa'), '${Str.upper('ß')}a');
     });
   });
 
