@@ -1111,7 +1111,9 @@ class MagicRouter {
   /// one the browser restored, as its value; a navigation not reported yet
   /// carries a [RouteInformationState] instead. The entry's state is the
   /// encoded stack, page keys included, so two entries for the same address
-  /// (a push of the location already shown) are told apart.
+  /// (a push of the location already shown) are told apart. The address is not
+  /// compared: a browser may hand it back written differently, with a quote
+  /// encoded, and the state names every location anyway.
   bool _isReportedStack() {
     final RouteInformation value = _router!.routeInformationProvider.value;
     if (value.state is RouteInformationState) return false;
@@ -1119,9 +1121,7 @@ class MagicRouter {
     final RouteInformation? stack = _router!.routeInformationParser
         .restoreRouteInformation(_router!.routerDelegate.currentConfiguration);
 
-    return stack != null &&
-        stack.uri.toString() == value.uri.toString() &&
-        jsonEncode(stack.state) == jsonEncode(value.state);
+    return stack != null && jsonEncode(stack.state) == jsonEncode(value.state);
   }
 
   /// Run [navigate] and note in [_trail] the browser entry it is reported as.

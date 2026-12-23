@@ -1089,6 +1089,44 @@ void main() {
         expect(find.text('home'), findsOneWidget);
       });
 
+      testWidgets('replace() overwrites a page whose query the browser '
+          'encoded', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        browser.readBack = (uri) =>
+            Uri.parse(uri.toString().replaceAll("'", '%27'));
+        await open(tester, ["/stock?q=it's", '/plain']);
+        await back(tester);
+
+        MagicRoute.replace('/plain');
+        await tester.pumpAndSettle();
+        expect(browser.paths, ['/', '/plain', '/plain']);
+        expect(browser.index, 1);
+
+        await back(tester);
+        expect(browser.backs, 2);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('replace() leaves no page behind whose fragment the browser '
+          'dropped', (tester) async {
+        register();
+        await pumpBrowser(tester);
+        browser.readBack = (uri) => uri.removeFragment();
+        await open(tester, ['/stock#faq', '/plain']);
+        await back(tester);
+
+        MagicRoute.replace('/plain');
+        await tester.pumpAndSettle();
+        expect(browser.paths[browser.index], '/plain');
+        expect(find.text('plain'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 1);
+
+        await back(tester);
+        expect(find.text('home'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 0);
+      });
+
       testWidgets('a replace() after an unanswered step and an in-app pop '
           'does not throw', (tester) async {
         register();
