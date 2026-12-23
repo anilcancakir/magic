@@ -215,7 +215,148 @@ void main() {
     });
   });
 
+  group('Carbon in a named zone', () {
+    // 31 October 2026, 21:30 in Tokyo and 08:30 on this device.
+    late Carbon tokyo;
+
+    setUp(() {
+      tokyo = Carbon.fromDateTime(DateTime.utc(2026, 10, 31, 12, 30))
+          .setTimezone('Asia/Tokyo');
+    });
+
+    /// Reads [reading] in Tokyo, and is the instant [utc].
+    void expectTokyo(Carbon actual, String reading, DateTime utc) {
+      expect(actual.toDateTimeString(), reading);
+      expect(actual.millisecondsSinceEpoch, utc.millisecondsSinceEpoch);
+      expect(
+        actual.toDateTime.millisecondsSinceEpoch,
+        utc.millisecondsSinceEpoch,
+      );
+      expect(actual.timeZoneName, 'JST');
+    }
+
+    test('keeps the zone through every step and edge', () {
+      final steps = <String, (Carbon, String, DateTime)>{
+        'copy': (
+          tokyo.copy(),
+          '2026-10-31 21:30:00',
+          DateTime.utc(2026, 10, 31, 12, 30),
+        ),
+        'addHours': (
+          tokyo.addHours(3),
+          '2026-11-01 00:30:00',
+          DateTime.utc(2026, 10, 31, 15, 30),
+        ),
+        'subMinutes': (
+          tokyo.subMinutes(30),
+          '2026-10-31 21:00:00',
+          DateTime.utc(2026, 10, 31, 12),
+        ),
+        'addSeconds': (
+          tokyo.addSeconds(1),
+          '2026-10-31 21:30:01',
+          DateTime.utc(2026, 10, 31, 12, 30, 1),
+        ),
+        'addMonths': (
+          tokyo.addMonths(1),
+          '2026-11-30 21:30:00',
+          DateTime.utc(2026, 11, 30, 12, 30),
+        ),
+        'subYears': (
+          tokyo.subYears(1),
+          '2025-10-31 21:30:00',
+          DateTime.utc(2025, 10, 31, 12, 30),
+        ),
+        'startOfDay': (
+          tokyo.startOfDay(),
+          '2026-10-31 00:00:00',
+          DateTime.utc(2026, 10, 30, 15),
+        ),
+        'startOfMonth': (
+          tokyo.startOfMonth(),
+          '2026-10-01 00:00:00',
+          DateTime.utc(2026, 9, 30, 15),
+        ),
+        'endOfYear': (
+          tokyo.endOfYear(),
+          '2026-12-31 23:59:59',
+          DateTime.utc(2026, 12, 31, 14, 59, 59, 999),
+        ),
+      };
+
+      steps.forEach((String name, (Carbon, String, DateTime) step) {
+        expectTokyo(step.$1, step.$2, step.$3);
+      });
+    });
+
+    test('toIso8601String() carries the offset, and parses back', () {
+      final String iso = tokyo.toIso8601String();
+
+      expect(iso, '2026-10-31T21:30:00.000+09:00');
+      expect(
+        Carbon.parse(iso).millisecondsSinceEpoch,
+        tokyo.millisecondsSinceEpoch,
+      );
+      expect(
+        Carbon.fromDateTime(DateTime(2026, 10, 31, 21, 30)).toIso8601String(),
+        '2026-10-31T21:30:00.000',
+      );
+    });
+
+    test('a second setTimezone() converts the same instant', () {
+      final Carbon berlin = tokyo.setTimezone('Europe/Berlin');
+
+      expect(berlin.toDateTimeString(), '2026-10-31 13:30:00');
+      expect(berlin.millisecondsSinceEpoch, tokyo.millisecondsSinceEpoch);
+    });
+
+    test('compares by the instant and by its own date', () {
+      final Carbon local = Carbon.fromDateTime(DateTime(2026, 10, 31, 21, 30));
+
+      expect(tokyo.toDateTimeString(), local.toDateTimeString());
+      expect(tokyo == local, isFalse);
+      expect(tokyo.compareTo(local), isNegative);
+      expect(tokyo.copy(), tokyo);
+      expect(tokyo.copy().hashCode, tokyo.hashCode);
+
+      // 00:30 on 1 November in Tokyo, still 31 October in UTC.
+      final Carbon later = tokyo.addHours(3);
+      expect(later.isSame(tokyo), isFalse);
+      expect(later.isSame(tokyo, Unit.month), isFalse);
+      expect(later.isSame(later.addMinutes(29), Unit.hour), isTrue);
+      expect(later.isSame(later.addMinutes(30), Unit.hour), isFalse);
+      expect(later.diffInMonths(later.subMonths(2)), 2);
+    });
+
+    test('isToday() asks for the date in that zone', () {
+      Carbon.setTestNow(tokyo.addHours(3));
+
+      expect(tokyo.isToday(), isFalse);
+      expect(tokyo.isYesterday(), isTrue);
+      expect(Carbon.now().timeZoneName, 'JST');
+    });
+  });
+
   group('Carbon in a local zone with clock changes', () {
+    test('the second of two equal readings stays the second', () {
+      final Carbon first = Carbon.fromDateTime(DateTime(2026, 11, 1, 1, 30));
+      final Carbon second = first.addHours(1);
+      final DateTime instant = DateTime.utc(2026, 11, 1, 6, 30);
+
+      expect(second.toDateTimeString(), first.toDateTimeString());
+      expect(
+        second.toDateTime.millisecondsSinceEpoch,
+        instant.millisecondsSinceEpoch,
+      );
+      expect(second.copy(), second);
+      expect(second == first, isFalse);
+      expect(second.compareTo(first), isPositive);
+      expect(second.isSame(first, Unit.minute), isFalse);
+      expect(second.isSame(first), isTrue);
+      expect(second.addMonths(0), second);
+      expect(second.addHours(1).toDateTimeString(), '2026-11-01 02:30:00');
+    });
+
     test('startOfWeek() and endOfWeek() stay in the week', () async {
       await Jiffy.setLocale('en_us');
 
@@ -281,6 +422,64 @@ void main() {
         DateTime.utc(2026, 10, 25, 8).millisecondsSinceEpoch,
       );
       expect(later.diffInDays(berlin), 1);
+    });
+
+    test('a time that happens twice is the first east of UTC as well', () {
+      Carbon at(String zone, int y, int m, int d, int h, int min) =>
+          Carbon.fromDateTime(
+            tz.TZDateTime(tz.getLocation(zone), y, m, d, h, min),
+          );
+
+      final Carbon berlin = at('Europe/Berlin', 2026, 10, 24, 2, 30).addDay();
+      expect(berlin.toDateTimeString(), '2026-10-25 02:30:00');
+      expect(
+        berlin.millisecondsSinceEpoch,
+        DateTime.utc(2026, 10, 25, 0, 30).millisecondsSinceEpoch,
+      );
+      expect(
+        at('Europe/Berlin', 2026, 11, 1, 2, 30).subWeek(),
+        berlin,
+        reason: 'the way back lands on the same reading',
+      );
+
+      // Half an hour repeats, from 02:00 to 01:30.
+      expect(
+        at(
+          'Australia/Lord_Howe',
+          2027,
+          4,
+          3,
+          1,
+          45,
+        ).addDay().millisecondsSinceEpoch,
+        DateTime.utc(2027, 4, 3, 14, 45).millisecondsSinceEpoch,
+      );
+
+      // A skipped time moves forward there too.
+      expect(
+        at('Europe/Berlin', 2027, 3, 27, 2, 30).addDay().toDateTimeString(),
+        '2027-03-28 03:30:00',
+      );
+    });
+
+    test('a local zone east of UTC picks the first as well', () {
+      _useLocalZone('Europe/Berlin');
+      addTearDown(() => _useLocalZone('America/New_York'));
+
+      expect(
+        Carbon.fromDateTime(DateTime(2026, 10, 24, 2, 30))
+            .addDay()
+            .millisecondsSinceEpoch,
+        DateTime.utc(2026, 10, 25, 0, 30).millisecondsSinceEpoch,
+      );
+    });
+
+    test('diffInDays() is whole however far apart the clock change lies', () {
+      final Carbon july = Carbon.fromDateTime(DateTime(2027, 7, 1));
+      final Carbon january = Carbon.fromDateTime(DateTime(2027, 1, 1));
+
+      expect(july.diffInDays(january), 181);
+      expect(january.diffInDays(july), -181);
     });
 
     test('a UTC instance has no clock changes', () {

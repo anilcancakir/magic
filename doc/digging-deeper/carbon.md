@@ -136,7 +136,7 @@ day.addDays(2);                     // 2026-11-02 00:00:00
 day.add(const Duration(days: 2));   // 2026-11-01 23:00:00
 ```
 
-A time the clocks skip on the new date moves forward by the skipped amount, so 02:30 reads 03:30 on that date only. A time that happens twice is the first of the two.
+A time the clocks skip on the new date moves forward by the skipped amount, so 02:30 reads 03:30 on that date only. A time that happens twice is the first of the two. `addMonths`, `addYears` and the `startOf` and `endOf` methods follow the same rule; `addHours`, `addMinutes` and `addSeconds` move by an exact amount of time.
 
 ### Start/End of Period
 
@@ -190,6 +190,8 @@ start.diffInMinutes(end);   // -7200
 
 `diffInDays` counts calendar days by date and time of day, in the zone of `this`: midnight to midnight is one day also when the clocks change in between and 23 or 25 hours pass. `diffInHours`, `diffInMinutes` and `diffInSeconds` count the time that passed.
 
+`isSame(other)`, `isToday()` and the others that compare by a unit read both dates in the zone of `this` as well. `==` is stricter: the same instant in the same zone.
+
 <a name="human-readable"></a>
 ## Human Readable
 
@@ -206,7 +208,7 @@ Carbon.now().addDays(3).diffForHumans();      // "in 3 days"
 Carbon.now().addHours(1).diffForHumans();     // "in an hour"
 ```
 
-The wording and the singular forms ("a day", "an hour") come from the `jiffy` package's English locale. From a day on, `diffForHumans()` and `shortDiffForHumans()` count days as `diffInDays` does, so yesterday at the same time is "a day ago" also after a 23-hour day.
+The wording and the singular forms ("a day", "an hour") come from the `jiffy` package's English locale. From one `diffInDays` on, `diffForHumans()` and `shortDiffForHumans()` measure by date and time of day, so yesterday at the same time is "a day ago" also after a 23-hour day. They round differently: two and a half days is "3 days ago" in the long form and "2d ago" in the short one.
 
 ### Relative To Another Date
 
@@ -268,6 +270,7 @@ instance. To work in a specific zone, pass it explicitly:
 ```dart
 Carbon.now('Europe/Istanbul');           // build in a zone
 Carbon.now().setTimezone('America/New_York'); // convert an existing instance
+Carbon.now('Asia/Tokyo').startOfDay();   // midnight in Tokyo, still in its zone
 ```
 
 <a name="testing"></a>

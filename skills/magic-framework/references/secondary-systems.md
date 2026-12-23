@@ -699,7 +699,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 | `weekOfYear` | `int` | Week number in year. |
 | `daysInMonth` | `int` | Days in current month. |
 | `quarter` | `int` | Quarter (1-4). |
-| `toDateTime` | `DateTime` | Underlying DateTime. |
+| `toDateTime` | `DateTime` | Underlying DateTime, a `TZDateTime` in a named zone. |
 
 #### Manipulation (All return new Carbon instance)
 
@@ -734,7 +734,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 | `endOfMonth()` | `Carbon` | Last day of month at 23:59:59. |
 | `startOfYear()` | `Carbon` | January 1 at 00:00:00. |
 | `endOfYear()` | `Carbon` | December 31 at 23:59:59. |
-| `setTimezone(timezone)` | `Carbon` | Convert to different timezone. |
+| `setTimezone(timezone)` | `Carbon` | The same instant in another zone; every later step stays in it. |
 
 #### Formatting
 
@@ -754,7 +754,7 @@ Laravel-style fluent date wrapper around Jiffy for parsing, formatting, and mani
 |:-------|:-----------|:------------|:------------|
 | `isAfter(other)` | `Carbon other` | `bool` | Check if after another date. |
 | `isBefore(other)` | `Carbon other` | `bool` | Check if before another date. |
-| `isSame(other, [unit])` | `Carbon other`, `Unit unit` | `bool` | Check if same day/month/year. |
+| `isSame(other, [unit])` | `Carbon other`, `Unit unit` | `bool` | Check if same day/month/year, in the zone of `this`. |
 | `isBetween(start, end, [unit])` | `Carbon start`, `Carbon end`, `Unit unit` | `bool` | Check if between two dates. |
 | `isToday()` | - | `bool` | Check if this is today. |
 | `isYesterday()` | - | `bool` | Check if this is yesterday. |
