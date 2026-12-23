@@ -130,7 +130,7 @@ MagicForm(
 )
 ```
 
-**Smart Autovalidation:** `MagicForm` automatically switches its `AutovalidateMode` to `always` when the associated controller contains server-side errors relevant to this form (checked via `form.hasRelevantErrors`). When using the legacy path without `formData`, it falls back to `controller.hasErrors`.
+**Smart Autovalidation:** `MagicForm` validates every field on every change while the associated controller contains server-side errors relevant to this form (checked via `form.hasRelevantErrors`), whatever `autovalidateMode` says. When using the legacy path without `formData`, it falls back to `controller.hasErrors`. The `Form` inside stays on `AutovalidateMode.disabled` meanwhile: `MagicForm` validates the fields itself and announces a refusal's errors to a screen reader once, so do not announce them again.
 
 
 ## rules() Helper (MagicStatefulViewState)
@@ -350,7 +350,7 @@ Magic handles Laravel-style 422 error responses end-to-end:
 1. **API call** returns 422 with `{"errors": {"email": ["Already taken."]}}`.
 2. **Controller** calls `handleApiError(response)` (or `setErrorsFromResponse(response)` directly).
 3. **`validationErrors`** is populated and `refreshUI()` repaints the view.
-4. **`MagicForm`** detects `form.hasRelevantErrors` and switches to `AutovalidateMode.always`.
+4. **`MagicForm`** detects `form.hasRelevantErrors`, validates its fields and announces the errors once.
 5. **`rules()` / `FormValidator.rules()`** checks `controller.hasError(field)` first; if found, returns the server message directly.
 6. Error appears automatically under the form field with no extra widget code.
 

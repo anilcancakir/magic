@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,8 +13,12 @@ import 'magic_form_data.dart';
 
 /// A Form widget that integrates with Magic's validation system.
 ///
-/// `MagicForm` wraps Flutter's [Form] widget and automatically manages
-/// `autovalidateMode` based on the controller's server-side validation errors.
+/// `MagicForm` wraps Flutter's [Form] widget and shows the controller's
+/// server-side validation errors on their fields.
+///
+/// While such an error stands, every field validates live. A screen reader
+/// hears an error once, when it arrives (all that arrive together in one
+/// announcement), and again when its text changes or a new submit is refused.
 ///
 /// ## Usage with MagicFormData (Recommended)
 ///
@@ -75,11 +81,10 @@ class MagicForm extends StatefulWidget {
   /// The form content.
   final Widget child;
 
-  /// Optional explicit autovalidate mode.
+  /// When the form validates by itself, [AutovalidateMode.disabled] if null.
   ///
-  /// If not provided, the form will automatically use:
-  /// - `AutovalidateMode.always` when controller has errors
-  /// - `AutovalidateMode.disabled` otherwise
+  /// While the controller has a server error for this form, every field
+  /// validates on every change instead, whatever the mode.
   final AutovalidateMode? autovalidateMode;
 
   /// Called when one of the form fields changes.
@@ -142,8 +147,36 @@ class MagicForm extends StatefulWidget {
 }
 
 class _MagicFormState extends State<MagicForm> {
+  /// How long Flutter's own form waits on iOS, where VoiceOver drops an
+  /// announcement made while it still reads what the tap did.
+  static const Duration _iosAnnouncementDelay = Duration(seconds: 1);
+
   /// The guard of the route this form vetoes on, while it has a callback.
   _RouteGuard? _guard;
+
+  /// The key of the [Form] when the widget brings none.
+  final GlobalKey<FormState> _ownFormKey = GlobalKey<FormState>();
+
+  /// The error map of the refusal on show, null while there is none.
+  ///
+  /// Every refusal brings a map of its own, so another instance is a new
+  /// refusal even with the same texts. Editing a field only removes its key.
+  Map<String, String>? _refusal;
+
+  /// The error texts a screen reader already heard for [_refusal].
+  final Set<String> _announced = <String>{};
+
+  /// The fields that validated since [_refusal] arrived.
+  final Set<FormFieldState<dynamic>> _validated = <FormFieldState<dynamic>>{};
+
+  /// Whether [_validateLateFields] is waiting for the end of a frame.
+  bool _watching = false;
+
+  GlobalKey<FormState> get _formKey =>
+      widget.formData?.formKey ?? widget.formKey ?? _ownFormKey;
+
+  Iterable<FormFieldState<dynamic>> get _fields =>
+      _formKey.currentState?.fields ?? const <FormFieldState<dynamic>>[];
 
   @override
   void didChangeDependencies() {
@@ -174,37 +207,148 @@ class _MagicFormState extends State<MagicForm> {
     _guard = route == null ? null : (_RouteGuard.of(route)..add(this));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// The controller's server errors when this form has to show them.
+  ///
+  /// With form data only an error of one of its fields counts, so the errors
+  /// of another form on the same controller leave this one alone.
+  Map<String, String>? get _serverErrors {
     final MagicFormData? formData = widget.formData;
+    final MagicController? controller =
+        formData?.controller ?? widget.controller;
+    if (controller is! ValidatesRequests) return null;
 
-    // Extract formKey and controller from formData if provided
-    final effectiveFormKey = formData?.formKey ?? widget.formKey;
-    final effectiveController = formData?.controller ?? widget.controller;
+    final bool relevant = formData?.hasRelevantErrors ?? controller.hasErrors;
 
-    // Determine autovalidate mode
-    AutovalidateMode effectiveMode =
-        widget.autovalidateMode ?? AutovalidateMode.disabled;
+    return relevant ? controller.validationErrors : null;
+  }
 
-    // If controller has server-side errors relevant to THIS form,
-    // force validation to show them. When formData is provided, only
-    // errors matching this form's fields trigger autovalidation —
-    // preventing cross-form error leakage in shared-controller setups.
-    if (formData != null) {
-      if (formData.hasRelevantErrors) {
-        effectiveMode = AutovalidateMode.always;
+  /// Validates the fields as [AutovalidateMode.always] would, without its
+  /// announcement: that one repeats the first error on every rebuild.
+  void _showServerErrors(Map<String, String>? errors) {
+    // 1. The last error is gone: take it off its field, and leave the fields
+    //    that show nothing to the form's own mode.
+    if (errors == null) {
+      if (_refusal == null) return;
+      _refusal = null;
+      _announced.clear();
+      _validated.clear();
+      for (final FormFieldState<dynamic> field in _fields) {
+        if (field.hasError) field.validate();
       }
-    } else if (effectiveController is ValidatesRequests) {
-      // Legacy path: no formData, fall back to global hasErrors check
-      if (effectiveController.hasErrors) {
-        effectiveMode = AutovalidateMode.always;
-      }
+
+      return;
     }
 
+    // 2. A new refusal is news, also when it says the same.
+    if (!identical(errors, _refusal)) {
+      _refusal = errors;
+      _announced.clear();
+    }
+
+    // 3. Show what stands now, and say what is new in it.
+    for (final FormFieldState<dynamic> field in _fields) {
+      field.validate();
+    }
+    _validated
+      ..clear()
+      ..addAll(_fields);
+    _announceNewErrors(errors);
+    _watchForLateFields();
+  }
+
+  /// Asks for one look at the end of the next frame, whenever that comes.
+  void _watchForLateFields() {
+    if (_watching) return;
+    _watching = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _watching = false;
+      _validateLateFields();
+    });
+  }
+
+  /// Validates a field that mounted after the errors arrived (the first build,
+  /// a lazy list, a section that opens), which needs no rebuild of this form.
+  void _validateLateFields() {
+    final Map<String, String>? errors = _refusal;
+    if (!mounted || errors == null) return;
+
+    for (final FormFieldState<dynamic> field in _fields) {
+      if (!_validated.add(field)) continue;
+      if (field.widget.enabled && !field.isValid) field.validate();
+    }
+    _announceNewErrors(errors);
+    _watchForLateFields();
+  }
+
+  /// Announces the error texts on show that were not announced yet.
+  void _announceNewErrors(Map<String, String> errors) {
+    final Set<String> shown = <String>{
+      for (final FormFieldState<dynamic> field in _fields)
+        if (field.errorText case final String text when text.isNotEmpty) text,
+    };
+    final Set<String> fresh = shown.difference(_announced);
+
+    // A server error stays heard while its field is scrolled away; a client
+    // error that went and came back is new.
+    _announced
+      ..retainWhere((String text) {
+        return shown.contains(text) || errors.containsValue(text);
+      })
+      ..addAll(fresh);
+
+    // Where a platform takes no announcements (Android), the error text has to
+    // be a live region, which is up to the field.
+    if (fresh.isEmpty || !MediaQuery.supportsAnnounceOf(context)) return;
+    unawaited(_announce(fresh.join('\n')));
+  }
+
+  Future<void> _announce(String message) async {
+    final FlutterView view = View.of(context);
+    final TextDirection direction = Directionality.of(context);
+
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await Future<void>.delayed(_iosAnnouncementDelay);
+      if (!mounted) return;
+    }
+
+    // As Flutter's own form does: a failing platform call is reported, not
+    // left as an unhandled zone error.
+    try {
+      await SemanticsService.sendAnnouncement(
+        view,
+        message,
+        direction,
+        assertiveness: Assertiveness.assertive,
+      );
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'magic',
+          context: ErrorDescription('while announcing a form error'),
+        ),
+      );
+    }
+  }
+
+  /// Flutter's form rebuilds itself on a change, but this widget validates.
+  void _handleChanged() {
+    widget.onChanged?.call();
+    if (_refusal != null) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, String>? errors = _serverErrors;
+    _showServerErrors(errors);
+
     return Form(
-      key: effectiveFormKey,
-      autovalidateMode: effectiveMode,
-      onChanged: widget.onChanged,
+      key: _formKey,
+      autovalidateMode: errors == null
+          ? widget.autovalidateMode ?? AutovalidateMode.disabled
+          : AutovalidateMode.disabled,
+      onChanged: _handleChanged,
       child: widget.child,
     );
   }
