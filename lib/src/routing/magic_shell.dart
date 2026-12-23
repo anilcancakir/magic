@@ -40,8 +40,9 @@ class MagicShell extends InheritedWidget {
   /// the first page from anywhere.
   ///
   /// Every redirecting middleware of the kept pages is asked before they show,
-  /// and the `handle()` of the page on top runs again while it shows: one that
-  /// refuses takes the page down.
+  /// and after one redirects, the branch opens on its first page the next
+  /// time. The `handle()` of the page on top runs again while it shows: one
+  /// that refuses takes the page down.
   void open(int index) => onOpen(index);
 
   /// The shell above [context], or null in a layout that declares no branches.

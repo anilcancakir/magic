@@ -200,10 +200,15 @@ class MagicRoute {
   /// );
   /// ```
   ///
+  /// A branch is named by the full path of its first page: [prefix], and the
+  /// prefix of a group around this one, are not added.
+  ///
   /// Every page of the shell, one another group registers under [layoutId]
   /// included, belongs to the branch with the longest path its own starts
   /// with, compared by whole segments. A page no branch claims belongs to
-  /// `'/'`, or to the first branch without one. Declare the list on one group:
+  /// `'/'`, or to the first branch without one; a stacked one opens in the
+  /// open branch with [to], so [back] returns there. Declare the list on one
+  /// group:
   /// two different lists for one [layoutId], or a list with no [layout], fail
   /// an assertion, and a branch that names no page of the shell stops the
   /// router build with a [StateError].

@@ -11,6 +11,7 @@ class BranchedShellRoute extends StatefulShellRoute {
     required super.branches,
     required super.pageBuilder,
     required this._inOrder,
+    required this._unclaimed,
     required GlobalKey<StatefulNavigationShellState> super.key,
   }) : _state = key,
        super.indexedStack();
@@ -39,8 +40,10 @@ class BranchedShellRoute extends StatefulShellRoute {
       if (!paths.contains(path)) {
         throw StateError(
           'Branch ${layout.branches[index]} of a layout is not the path of a '
-          'page registered in it. A branch is named by its first page, which '
-          'takes no path parameter and is not an overlay.',
+          'page registered in it. A branch is named by the full path of its '
+          'first page, the prefix of its group included, which takes no path '
+          'parameter and is not an overlay. The layout has: '
+          '${paths.join(', ')}.',
         );
       }
       if (firstPages.indexOf(path) != index) {
@@ -48,15 +51,20 @@ class BranchedShellRoute extends StatefulShellRoute {
       }
     }
 
+    final int root = firstPages.indexOf('/');
     final List<List<GoRoute>> sorted = [for (final _ in firstPages) []];
+    final Set<GoRoute> unclaimed = {};
     for (final (int index, RouteDefinition definition) in definitions.indexed) {
-      sorted[_branchOf(definition.fullPath, firstPages)].add(pages[index]);
+      final int? branch = _claimantOf(definition.fullPath, firstPages);
+      if (branch == null) unclaimed.add(pages[index]);
+      sorted[branch ?? (root < 0 ? 0 : root)].add(pages[index]);
     }
 
     return BranchedShellRoute._(
       key: GlobalKey<StatefulNavigationShellState>(),
       pageBuilder: pageBuilder,
       inOrder: pages,
+      unclaimed: unclaimed,
       branches: [
         for (final (int index, String path) in firstPages.indexed)
           StatefulShellBranch(
@@ -70,6 +78,13 @@ class BranchedShellRoute extends StatefulShellRoute {
 
   final List<GoRoute> _inOrder;
 
+  final Set<GoRoute> _unclaimed;
+
+  /// The key of the shell's [BranchHost]. A layout that moves its child in the
+  /// frame the identity changes would otherwise mount a second host, which
+  /// takes the branches of the person before over from the first.
+  final GlobalKey hostKey = GlobalKey();
+
   final GlobalKey<StatefulNavigationShellState> _state;
 
   /// The pages as they were registered, which is the order go_router matches
@@ -81,6 +96,9 @@ class BranchedShellRoute extends StatefulShellRoute {
   /// The state that holds the branches, or null while the shell is not mounted.
   StatefulNavigationShellState? get state => _state.currentState;
 
+  /// Whether the path of [page] starts with the path of a branch.
+  bool claims(GoRoute page) => !_unclaimed.contains(page);
+
   /// The index of the branch whose navigator is [key].
   int indexOf(GlobalKey<NavigatorState> key) =>
       branches.indexWhere((branch) => branch.navigatorKey == key);
@@ -89,8 +107,11 @@ class BranchedShellRoute extends StatefulShellRoute {
   String firstPageOf(int index) => branches[index].initialLocation!;
 
   /// The branch with the longest path that [path] starts with, by whole
-  /// segments; `/` claims nothing but itself and what no other branch does.
-  static int _branchOf(String path, List<String> firstPages) {
+  /// segments, or null when there is none; `/` claims nothing but itself.
+  static int? _claimantOf(String path, List<String> firstPages) {
+    final int same = firstPages.indexOf(path);
+    if (same >= 0) return same;
+
     final List<String> segments = _segments(path);
     int? longest;
     int length = 0;
@@ -104,10 +125,8 @@ class BranchedShellRoute extends StatefulShellRoute {
         length = claimed.length;
       }
     }
-    if (longest != null) return longest;
 
-    final int root = firstPages.indexOf('/');
-    return root < 0 ? 0 : root;
+    return longest;
   }
 
   static List<String> _segments(String path) => [
@@ -132,13 +151,16 @@ class BranchHost extends StatefulWidget {
 
   final StatefulNavigationShell shell;
 
-  /// Notifies on every sign-in and sign-out; null in an app without auth.
-  final Listenable? authState;
+  /// Answers what notifies on every sign-in and sign-out, or null in an app
+  /// without auth. Asked when the host mounts, since the router may be built
+  /// before auth is bound.
+  final Listenable? Function() authState;
 
   /// Whether the router still holds the shell.
   final bool Function() isInStack;
 
-  /// Called when the branches are dropped.
+  /// Called when the branches are dropped, and when the host mounts, which
+  /// starts with none.
   final VoidCallback onDropped;
 
   @override
@@ -146,7 +168,7 @@ class BranchHost extends StatefulWidget {
 }
 
 class _BranchHostState extends State<BranchHost> {
-  late final Listenable? _authState = widget.authState;
+  late final Listenable? _authState = widget.authState();
 
   String? _identity;
 
@@ -155,6 +177,7 @@ class _BranchHostState extends State<BranchHost> {
   @override
   void initState() {
     super.initState();
+    widget.onDropped();
     if (_authState == null) return;
 
     _identity = SessionScope.identity();
