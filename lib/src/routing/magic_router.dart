@@ -86,7 +86,9 @@ class MagicRouter {
   /// Hears a link before go_router does; set with a [_notFoundRoute] only.
   PlatformLinkObserver? _linkObserver;
 
-  /// The location a platform link was opened from, until the router moves.
+  /// The location a platform link was opened from, until the router moves, a
+  /// page refuses to be left for it, or magic starts a navigation of its own.
+  /// A link to the page already showing moves nothing.
   String? _linkedFrom;
 
   /// Registered navigator observers.
@@ -554,9 +556,8 @@ class MagicRouter {
       if (!route.isNotFound) goRoutes.add(_buildGoRoute(route));
     }
 
-    // It takes every path, so it goes after every route of every shell.
     final RouteDefinition? notFound = _notFoundRoute;
-    RouteBase? notFoundRoute;
+    int? notFoundShell;
 
     // Add layouts (ShellRoutes) - each layout wraps its children
     final mergedLayouts = _mergeLayouts();
@@ -578,64 +579,61 @@ class MagicRouter {
         }
       }
 
-      // go_router tells shells apart by this key, so the not-found page can
-      // sit last in the table and still share the shell of its layout.
-      final shellKey = GlobalKey<NavigatorState>();
+      // It takes every path, so it is the last page of its shell, and yields
+      // to the routes after the shell below. A shell of its own would not do:
+      // go_router merges a push into a shell only when it is the same route.
       if (notFound != null &&
           !notFound.isOverlay &&
           layout.children.contains(notFound)) {
-        notFoundRoute = _buildShellRoute(slot, layout, [notFound], shellKey);
+        pages.add(notFound);
+        notFoundShell = goRoutes.length;
       }
       if (pages.isEmpty) continue;
 
-      goRoutes.add(_buildShellRoute(slot, layout, pages, shellKey));
+      goRoutes.add(
+        ShellRoute(
+          clipBehavior: layout.clipBehavior,
+          // The page is named here: with only a `builder` go_router picks a
+          // `MaterialPage` or a `NoTransitionPage` by looking for a
+          // `MaterialApp`, and go_router 18 recognises material_ui's alone.
+          pageBuilder: (context, state, shellChild) {
+            final shell = layout.builder(shellChild);
+            if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+
+            return MaterialPage<void>(
+              key: state.pageKey,
+              name: state.name ?? state.path,
+              arguments: <String, String>{
+                ...state.pathParameters,
+                ...state.uri.queryParameters,
+              },
+              restorationId: state.pageKey.value,
+              child: shell,
+            );
+          },
+          routes: pages
+              .map(
+                (child) => _buildGoRoute(
+                  child,
+                  wrapPage: layout.wrapPage,
+                  transparentPages: layout.transparentPages,
+                ),
+              )
+              .toList(),
+        ),
+      );
     }
 
-    if (notFound != null) {
-      goRoutes.add(notFoundRoute ?? _buildGoRoute(notFound));
+    if (notFoundShell != null) {
+      (goRoutes[notFoundShell].routes.last as NotFoundGoRoute).yieldTo(
+        goRoutes.sublist(notFoundShell + 1),
+        navigatorKey,
+      );
+    } else if (notFound != null) {
+      goRoutes.add(_buildGoRoute(notFound));
     }
 
     return goRoutes;
-  }
-
-  /// Build the ShellRoute that wraps [pages] in the [layout] of [slot].
-  ShellRoute _buildShellRoute(
-    int slot,
-    LayoutDefinition layout,
-    List<RouteDefinition> pages,
-    GlobalKey<NavigatorState> shellKey,
-  ) {
-    return ShellRoute(
-      navigatorKey: shellKey,
-      clipBehavior: layout.clipBehavior,
-      // The page is named here: with only a `builder` go_router picks a
-      // `MaterialPage` or a `NoTransitionPage` by looking for a
-      // `MaterialApp`, and go_router 18 recognises material_ui's alone.
-      pageBuilder: (context, state, shellChild) {
-        final shell = layout.builder(shellChild);
-        if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
-
-        return MaterialPage<void>(
-          key: state.pageKey,
-          name: state.name ?? state.path,
-          arguments: <String, String>{
-            ...state.pathParameters,
-            ...state.uri.queryParameters,
-          },
-          restorationId: state.pageKey.value,
-          child: shell,
-        );
-      },
-      routes: pages
-          .map(
-            (child) => _buildGoRoute(
-              child,
-              wrapPage: layout.wrapPage,
-              transparentPages: layout.transparentPages,
-            ),
-          )
-          .toList(),
-    );
   }
 
   /// Debug only: say so when two distinct shells build the same widget type.
@@ -1025,8 +1023,10 @@ class MagicRouter {
   /// Resolving redirects here (pre-build) instead of imperatively from a
   /// guard widget keeps the destination view mounting exactly once.
   String? _handleRedirect(BuildContext context, GoRouterState state) {
-    // The not-found page takes every path but the ones go_router cannot carry.
-    if (state.error != null && _notFoundRoute != null) {
+    // The not-found page takes every path but the ones go_router cannot carry,
+    // and an address that starts with `//` would name a host in the browser.
+    if (_notFoundRoute != null &&
+        (state.error != null || NotFoundGoRoute.namesHost(state.uri))) {
       return NotFoundGoRoute.carriable(state.uri).toString();
     }
 
@@ -1202,7 +1202,10 @@ class MagicRouter {
     final bool wasRefused = _isNavigationRefused;
     _isNavigationRefused = true;
     if (_grantedExits.contains(key) || !_isInStack(key)) return false;
-    if (!canDismiss()) return false;
+    if (!canDismiss()) {
+      _linkedFrom = null;
+      return false;
+    }
 
     _isNavigationRefused = wasRefused;
     _grantedExits.add(key);
@@ -1333,6 +1336,8 @@ class MagicRouter {
   /// A navigation that runs late does nothing once [reset] has dropped the
   /// router it was asked of.
   void _whenSettled(VoidCallback navigate) {
+    _linkedFrom = null;
+
     void run() {
       if (_router == null) return;
       navigate();
@@ -1798,6 +1803,8 @@ class MagicRouter {
       );
     }
 
+    _linkedFrom = null;
+
     // 1. On the web, close through the browser when the top page owns its
     //    entry, and not twice while it has not answered. The guard is asked
     //    first, so a refusal never moves the browser.
@@ -1868,6 +1875,8 @@ class MagicRouter {
       );
     }
     if (_isStepInFlight) return;
+
+    _linkedFrom = null;
 
     // 1. Find the page, nearest to the top first, so a location opened twice
     //    goes back to the copy closest to the reader.

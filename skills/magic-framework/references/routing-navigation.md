@@ -253,7 +253,8 @@ MagicRoute.group(
 - Tried after every other route wherever it is registered, sharing the shell of its `layoutId`. The group's `prefix` does not apply; the last registration wins. A catch-all of the app's own (`/:path(.*)`) matches first.
 - `.title()`, `.middleware()`, `.transition()` and `.stacked()` apply. A redirect to another unmatched path opens the page there.
 - A miss is logged as a warning by path only. A middleware that throws in `redirectTarget` is logged and does not show the page. With no registration a miss is only logged and the page showing stays.
-- With one registered, a missed path has its repeated slashes joined and is matched again (`/a//b` opens `/a/b`).
+- With one registered, a missed path loses its repeated and trailing slashes and is matched again (`/a//b` opens `/a/b`); `//gone/x` opens `/gone/x`.
+- `/items/%FF` (an escape that is not UTF-8) against `/items/:id` throws inside go_router's matching, with or without this page.
 
 ## Route Transitions
 

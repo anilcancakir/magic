@@ -494,7 +494,7 @@ MagicRoute.group(
 );
 ```
 
-The handler gets the path that was asked for, decoded and without its query; `MagicRouter.instance.currentLocation` holds the whole address. Without a registration a missed path is only logged: the page showing stays, and a cold start renders nothing.
+The handler gets the path that was asked for, decoded and without its query; `MagicRouter.instance.currentLocation` holds the whole address. Without a registration a missed path is only logged: the page showing stays, and a cold start shows no page of the app's own.
 
 - The page opens under the address that was asked for, from `to()`, from a link opened while the app runs and on a cold start. It has no address of its own, so on the web a reload or a shared link shows it again, and the browser's Back and Forward treat it as any page.
 - `back()` returns to the page the person was on, a link the platform opened included. After a cold start there is none, so pass a `fallback`.
@@ -503,7 +503,8 @@ The handler gets the path that was asked for, decoded and without its query; `Ma
 - Its middleware runs as on any page and may redirect. A redirect to another path no route matches opens the page there.
 - A missed path is an applied navigation, so `to(path, clearHistory: true)` empties the history for it too.
 - A miss is still logged as a warning, by its path alone. A middleware that throws while redirecting is a developer error: it is logged, and the page is not shown.
-- With the page registered, a missed path is tidied before it is given up: repeated slashes are joined, so `/settings//profile` opens `/settings/profile`.
+- With the page registered, a missed path is tidied before it is given up: repeated and trailing slashes go, so `/settings//profile` opens `/settings/profile`. An address that starts with two slashes keeps one.
+- A path that fits the pattern of a route with a parameter but carries an escape that is not UTF-8 (`/items/%FF` for `/items/:id`) is no miss: go_router throws while matching it, and the page is not shown.
 
 > [!NOTE]
 > A catch-all of your own such as `/:path(.*)` matches first, and the not-found page never shows.

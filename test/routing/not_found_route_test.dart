@@ -129,6 +129,33 @@ void main() {
       expect(find.text('missing /a/%FF/b'), findsOneWidget);
     });
 
+    testWidgets('for a path that ends in slashes', (tester) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester, initial: '/a//');
+      expect(find.text('missing /a'), findsOneWidget);
+
+      MagicRoute.to('/plain//?a=b');
+      await tester.pumpAndSettle();
+      expect(find.text('plain'), findsOneWidget);
+      expect(MagicRouter.instance.currentLocation, '/plain?a=b');
+
+      MagicRoute.to('/b//');
+      await tester.pumpAndSettle();
+      expect(find.text('missing /b'), findsOneWidget);
+    });
+
+    testWidgets('and opens a page behind slashes on a cold start', (
+      tester,
+    ) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester, initial: '/plain//?a=b');
+
+      expect(find.text('plain'), findsOneWidget);
+      expect(MagicRouter.instance.currentLocation, '/plain?a=b');
+    });
+
     testWidgets('and the last registration wins', (tester) async {
       registerPages();
       MagicRoute.notFound((_) => const Text('from a plugin'));
@@ -220,6 +247,48 @@ void main() {
       await openLink(tester, '/gone');
 
       expect(find.text('sheet'), findsOneWidget);
+      expect(MagicRouter.instance.historyDepth, 0);
+    });
+
+    testWidgets('not to a page left since a link that opened nothing', (
+      tester,
+    ) async {
+      registerPages();
+      registerNotFound();
+      await pumpRouter(tester);
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/plain');
+
+      MagicRoute.replace('/gone');
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('not to a sheet that refused a link and was closed since', (
+      tester,
+    ) async {
+      var canDismiss = false;
+      registerPages();
+      registerNotFound();
+      MagicRoute.page(
+        '/sheet',
+        () => const Text('sheet'),
+      ).overlay(base: '/', canDismiss: () => canDismiss);
+      await pumpRouter(tester, initial: '/gone');
+      MagicRoute.to('/sheet');
+      await tester.pumpAndSettle();
+      await openLink(tester, '/plain');
+      expect(find.text('sheet'), findsOneWidget);
+
+      canDismiss = true;
+      MagicRouter.instance.navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      expect(find.text('missing /gone'), findsOneWidget);
       expect(MagicRouter.instance.historyDepth, 0);
     });
 
@@ -315,26 +384,46 @@ void main() {
       expect(find.text('login'), findsOneWidget);
     });
 
-    testWidgets('it can be pushed over a page of the same shell', (
+    testWidgets('a push to it and from it stays in the one shell', (
       tester,
     ) async {
+      // The key makes a second mount of the shell throw.
+      final key = GlobalKey();
       MagicRoute.group(
         layoutId: 'app',
-        layout: (child) => _Shell(child: child),
+        layout: (child) => _Shell(key: key, child: child),
         routes: () {
           MagicRoute.page('/', () => const Text('home'));
           registerNotFound();
+          MagicRoute.page('/detail', () => const Text('detail')).stacked();
         },
+      );
+      MagicRoute.group(
+        layoutId: 'guest',
+        layout: (child) => KeyedSubtree(child: child),
+        routes: () => MagicRoute.page('/login', () => const Text('login')),
       );
       await pumpRouter(tester);
 
       MagicRoute.push('/gone');
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.text('missing /gone'), findsOneWidget);
+      expect(_shellMounts, 1);
+
+      MagicRoute.to('/detail');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('detail'), findsOneWidget);
+      expect(_shellMounts, 1);
 
       MagicRoute.back();
       await tester.pumpAndSettle();
+      expect(find.text('missing /gone'), findsOneWidget);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
       expect(find.text('home'), findsOneWidget);
+      expect(_shellMounts, 1);
     });
 
     testWidgets('a layout may hold nothing else', (tester) async {
@@ -459,6 +548,27 @@ void main() {
       expect(reports, hasLength(2));
     });
 
+    testWidgets('no address starts with two slashes', (tester) async {
+      // `//gone/x` parses as the path `/x` on a host named `gone`.
+      registerPages();
+      registerNotFound();
+      await pumpWeb(tester, initial: '//gone/x?a=b');
+      expect(find.text('missing /gone/x'), findsOneWidget);
+
+      MagicRoute.to('//gone/plain');
+      await tester.pumpAndSettle();
+      expect(find.text('missing /gone/plain'), findsOneWidget);
+
+      MagicRoute.to('///plain');
+      await tester.pumpAndSettle();
+      expect(find.text('plain'), findsOneWidget);
+
+      expect(
+        [for (final report in reports) report.uri],
+        ['/gone/x?a=b', '/gone/plain', '/plain'],
+      );
+    });
+
     testWidgets('a cold load keeps one entry', (tester) async {
       registerPages();
       registerNotFound();
@@ -513,7 +623,7 @@ void main() {
 int _shellMounts = 0;
 
 class _Shell extends StatefulWidget {
-  const _Shell({required this.child});
+  const _Shell({super.key, required this.child});
 
   final Widget child;
 
