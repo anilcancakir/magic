@@ -114,6 +114,7 @@ MagicRoute.group(
 | `as` | `String?` | Named prefix (e.g., 'admin.') for route names |
 | `layout` | `Widget Function(Widget)` | Persistent shell layout for grouped routes |
 | `layoutId` | `String?` | Groups sharing a `layoutId` share one `ShellRoute`; without one, or with a different one, the group is a separate shell |
+| `branches` | `List<String>` | The tabs of the layout, each the path of its first page, in tab order; every tab keeps its pages and scroll offset; needs `layout:`; declare it on one group of a `layoutId` |
 | `wrapPage` | `Widget Function(Widget page, GoRouterState state)?` | Wraps each page of the layout inside its own route with that page's state; merged groups share the first one declared; overlays are not wrapped |
 | `clipBehavior` | `Clip` | How the shell's navigator clips its pages, default `Clip.hardEdge` (go_router's); `Clip.none` lets a page paint past a layout sized to its content, such as a focus ring on a card's edge; merged groups take the first group's clip |
 | `transparentPages` | `bool` | Draw the layout's pages over it with a transparent `Material` instead of the opaque page ground, for a layout that paints a backdrop; default `false`; merged groups are see-through when any group asks; an animated push inside shows the outgoing page through until it ends; needs `layout:` |
@@ -202,6 +203,28 @@ The layout builder receives the child widget and returns the wrapped layout.
 Every group with a `layout:` compiles to its own go_router `ShellRoute`. Groups sharing a `layoutId` share one persistent shell; a group without one, or with a different one, is a separate shell even when it builds the same layout widget. Moving between shells rebuilds and re-animates the whole layout, so give every route that shows the same layout one `layoutId`. In debug builds MagicRouter prints once per layout widget type when a group without a `layoutId` builds the same layout widget as another group; two different explicit ids are taken as deliberate.
 
 The layout builder knows only the top page, and during an animated push or pop two pages are on screen. Chrome that differs per page (an offset under a bar only some pages run under) goes in `wrapPage: (page, state) => ...`, which wraps each page inside its own route with its own `GoRouterState`; deciding it in the layout moves the page underneath mid-transition.
+
+### Tabs That Keep Their Place
+
+```dart
+MagicRoute.group(
+  layoutId: 'app',
+  layout: (child) => AppLayout(child: child),
+  branches: ['/', '/orders', '/settings'], // first page of each tab, in tab order
+  routes: () { /* pages */ },
+);
+
+// In AppLayout.build:
+final MagicShell shell = MagicShell.of(context);
+BottomNavigationBar(currentIndex: shell.branch, onTap: shell.open, items: items);
+```
+
+- A page, a plugin's under the same `layoutId` included, belongs to the branch with the longest path its own starts with, by whole segments; one no branch claims goes to `'/'`, or to the first branch. A branch that is not a parameterless, non-overlay page of the shell throws a `StateError` at router build.
+- `shell.open(i)` returns to where the tab was left; on the open tab it closes the pages above the first page. `MagicRoute.to('/orders')` always opens the first page, so a tab bar uses `open`. A `.stacked()` page of another tab opens over the place that tab was left at; `push()` stays in the open tab.
+- Kept pages do not remount: `initState` loads once, so refresh from a listener.
+- All branches are dropped when `SessionScope.identity()` changes (sign-out, another account). On reopening, `redirectTarget` of every kept page is asked before it shows; `handle()` of the top page runs again while it shows, so a guard that must answer first belongs in `redirectTarget`.
+- Android back closes pages of the open tab and leaves the app on its first page. On the web each opened tab is a browser entry.
+- A page of a branch opened from an overlay closes the overlay first (`canDismiss` is asked).
 
 ### Via Direct Layout Registration
 

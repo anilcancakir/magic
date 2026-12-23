@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.18
+version: 0.4.20
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.12.0 | Skill v0.4.18 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.12.0 | Skill v0.4.20 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -338,6 +338,8 @@ MagicRoute.resource('posts', PostRoutes(), only: ['index', 'show']);
 MagicRoute.page('/stock/add', () => AddItemSheet()).overlay(base: '/stock'); // URL-backed bottom sheet
 MagicRoute.notFound((path) => NotFoundView(path: path));    // a path no route matches
 ```
+
+A layout group with `branches: ['/', '/orders']` keeps each tab's pages and scroll offset; its tab bar calls `MagicShell.of(context).open(index)` (`${CLAUDE_SKILL_DIR}/references/routing-navigation.md`).
 
 `ResourceController` supplies `index()`, `create()`, `show(id)` and `edit(id)`; `resource()` wires `GET /name`, `/name/create`, `/name/:id` and `/name/:id/edit` with the names `{name}.{method}`. Middleware extends `MagicMiddleware` (`handle(next)`, call `next()` to allow) and is registered with `Kernel.register('name', () => Mw())` from a provider's `register()` or `boot()`, both of which run before the router pre-builds; an alias nothing registered throws a `StateError` out of `Magic.init` naming every offending route. Read path and query params with `Request.route('id')` and `Request.query('q')`. `Session.tick()` is not automatic: wire it once in `main()` after `Magic.init()` on a router-delegate listener gated to changes of the delegate's `currentConfiguration`, not `currentLocation`, which changes one notification late (`${CLAUDE_SKILL_DIR}/references/facades-api.md`).
 

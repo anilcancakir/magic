@@ -201,6 +201,8 @@ MagicRoute.layout(builder: (child) => AppLayout(child: child), routes: []);
 
 `MagicRoute.group()` and `MagicRoute.layout()` take `wrapPage:` and `clipBehavior:` (default `Clip.hardEdge`) for the shell; see [Routing](../basics/routing.md#shell-clipping). They also take `transparentPages:` (default `false`) to draw the shell's pages over the layout with no opaque ground; see [Routing](../basics/routing.md#see-through-pages).
 
+With `branches:`, a list of paths in tab order, each tab keeps its pages and scroll offset, and the layout switches with `MagicShell.of(context).open(index)`; see [Routing](../basics/routing.md#tabs-that-keep-their-place).
+
 ### Http
 
 ```dart

@@ -15,6 +15,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
         - [Wrapping Each Page](#wrapping-each-page)
         - [Shell Clipping](#shell-clipping)
         - [See-Through Pages](#see-through-pages)
+        - [Tabs That Keep Their Place](#tabs-that-keep-their-place)
 - [Standalone Layouts](#standalone-layouts)
 - [Not-Found Page](#not-found-page)
 - [A Layer Above Every Page](#a-layer-above-every-page)
@@ -441,6 +442,73 @@ The page keeps a transparent `Material`, so ink, `ListTile` and the default text
 During an animated push inside the shell (a `.stacked()` route) nothing paints under the incoming page, so the outgoing page shows through it for the length of the push. When the push ends the Navigator offstages the page below, because the pushed route is still opaque to it. `to()` replaces the page list, so a plain navigation has no second page and shows nothing through. A stacked route that takes `RouteTransition.none` has no animated frames, so nothing shows through.
 
 Groups merged by one `layoutId` make the shell see-through when any of them passes the flag, since a group that registers its pages into another's shell has no say over its backdrop. The flag on a group with no `layout:` fails an assertion. An overlay route opens above the shell and keeps its own presentation. `MagicRoute.layout()` takes the same `transparentPages:`.
+
+<a name="tabs-that-keep-their-place"></a>
+#### Tabs That Keep Their Place
+
+A layout shows one page at a time, so leaving a tab disposes its page: the scroll offset and the page open inside it are gone on return. Name the tabs with `branches:`, each by the path of its first page and in tab order, and every tab stays mounted while another one is open:
+
+```dart
+MagicRoute.group(
+  layoutId: 'app',
+  layout: (child) => AppLayout(child: child),
+  branches: ['/', '/orders', '/settings'],
+  routes: () {
+    MagicRoute.page('/', HomePage.new);
+    MagicRoute.page('/orders', OrdersPage.new);
+    MagicRoute.page('/orders/:id', (id) => OrderPage(id: id)).stacked();
+    MagicRoute.page('/settings', SettingsPage.new);
+  },
+);
+```
+
+The layout asks `MagicShell` which branch is open and switches with it:
+
+```dart
+class AppLayout extends StatelessWidget {
+  const AppLayout({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final MagicShell shell = MagicShell.of(context);
+
+    return Scaffold(
+      body: child,
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: shell.branch,
+        onTap: shell.open,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(icon: Icon(Icons.list), label: 'Orders'),
+          BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Settings'),
+        ],
+      ),
+    );
+  }
+}
+```
+
+| Call | Result |
+|------|--------|
+| `shell.open(1)` from another branch | the branch where it was left, or its first page when it was not opened yet |
+| `shell.open(1)` when it is open | the pages above its first page close |
+| `MagicRoute.to('/orders')` | the first page of the branch, whatever was open in it |
+| `MagicRoute.to('/orders/7')`, a `.stacked()` page | opened over the place the branch was left at, so `back()` returns there |
+| `MagicRoute.push('/orders/7')` | pushed in the branch that is open, whichever that is |
+
+**Which branch a page belongs to.** Every page of the shell takes part, one another group registers under the same `layoutId` included. It belongs to the branch with the longest path its own starts with, compared by whole segments: `/orders/7` is in `/orders`, `/ordersheet` is not. A page no branch claims belongs to `'/'`, or to the first branch when there is no `'/'`. A deep link opens the page in its branch and builds no other branch until it is opened. A branch has to be the path of a page of the shell with no path parameter; anything else throws a `StateError` when the router is built. Declare the list on one group; two different lists for one `layoutId` fail an assertion.
+
+**When the signed-in person changes.** Every branch is dropped, the open one included, as soon as `SessionScope.identity()` answers something else: a sign-out, or another account. An app that includes the team in the identity gets fresh branches on a team switch as well. A new token or a refreshed user of the same person keeps them.
+
+**Middleware.** Opening a branch again asks the `redirectTarget` of every page kept in it before one shows, and a redirect is followed. The `handle()` of the page on top runs again while that page shows, and one that does not call `next()` takes the page down. A guard that must answer before a kept page is seen therefore belongs in `redirectTarget`.
+
+**Titles.** `currentPath`, `currentRoute` and the page title follow the open branch. A title set with `MagicTitle` or `MagicRoute.setTitle()` comes back with the branch it was set in.
+
+**Back.** Android's back button and the iOS edge swipe close pages of the open branch. On its first page the Android button leaves the app; it does not go to the tab opened before. On the web, opening a branch adds a browser entry, so the browser's Back and Forward go through the tabs in the order they were visited, each with its state.
+
+**Pages above the shell.** An overlay, or a page outside the layout, can cover the shell. Opening a page of a branch from there with `to()` or `push()` closes what covers the shell first, and asks its `canDismiss`; `replace()` closes only what lies between the page it replaces and the shell. A page of a branch cannot sit above something that covers its own shell.
 
 > [!TIP]
 > Use layouts for any UI that should persist across page navigation, such as sidebars, bottom navigation bars, or headers.
@@ -1029,6 +1097,8 @@ Widget build(BuildContext context) {
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |
 | Giving two groups the same layout widget but no shared `layoutId` | Each group compiles to its own shell, so moving between them rebuilds the layout; give the groups one `layoutId` |
+| A tab bar that calls `MagicRoute.to()` in a layout with `branches:` | It opens the tab's first page every time; call `MagicShell.of(context).open(index)` to return to where the tab was left |
+| Loading a tab's data once in `initState()` in a layout with `branches:` | The page stays mounted, so returning to the tab does not load again; refresh it from a listener or a pull to refresh |
 | A focus ring or shadow cut off at the edge of a layout sized to its content | The shell's navigator clips to its own box by default; pass `clipBehavior: Clip.none` to the layout group |
 | Wrapping a dialog overlay panel in a full-frame `Material` to fix its text style | The dialog already puts a transparent `Material` above the panel; add a `Material` only where the panel needs its own surface, and keep it off the scrim around the panel |
 
