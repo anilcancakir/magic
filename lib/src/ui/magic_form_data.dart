@@ -69,6 +69,9 @@ class MagicFormData {
   /// Whether this form is currently being processed (submitted).
   final ValueNotifier<bool> _processing = ValueNotifier<bool>(false);
 
+  /// Whether [dispose] has run, so what comes back later writes nothing.
+  bool _isClosed = false;
+
   /// The controller that manages validation errors.
   final MagicController? controller;
 
@@ -174,7 +177,11 @@ class MagicFormData {
   /// ```dart
   /// form.setValue('accept_terms', true);
   /// ```
+  ///
+  /// Does nothing once the form is disposed.
   void setValue<T>(String field, T newValue) {
+    if (_isClosed) return;
+
     assert(
       _valueNotifiers.containsKey(field),
       'Value field "$field" not found.',
@@ -213,8 +220,10 @@ class MagicFormData {
     return _textControllers[field]!.text.trim();
   }
 
-  /// Set a specific text field value.
+  /// Set a specific text field value. Does nothing once the form is disposed.
   void set(String field, String textValue) {
+    if (_isClosed) return;
+
     assert(
       _textControllers.containsKey(field),
       'Text field "$field" not found.',
@@ -273,7 +282,8 @@ class MagicFormData {
   /// by throwing [StateError] if already processing.
   ///
   /// Returns the action's result on success. Rethrows any exception
-  /// from [action] after resetting the processing state.
+  /// from [action] after resetting the processing state. A form disposed
+  /// meanwhile, because its page closed, ends the same way.
   ///
   /// ```dart
   /// await form.process(() => controller.doUpdateProfile(
@@ -289,12 +299,13 @@ class MagicFormData {
     try {
       return await action();
     } finally {
-      _processing.value = false;
+      if (!_isClosed) _processing.value = false;
     }
   }
 
   /// Dispose all controllers and notifiers.
   void dispose() {
+    _isClosed = true;
     _processing.dispose();
 
     for (final controller in _textControllers.values) {
