@@ -67,6 +67,9 @@ class RouteDefinition {
   /// HTTP method (GET, POST, etc.) - primarily for documentation.
   final String method;
 
+  /// Whether this is a page `MagicRoute.notFound` registered.
+  final bool isNotFound;
+
   /// Optional route name for named navigation.
   String? _name;
 
@@ -112,7 +115,16 @@ class RouteDefinition {
     required this.path,
     required this.handler,
     this.method = 'GET',
-  });
+  }) : isNotFound = false;
+
+  /// The page for a path no other route matches.
+  ///
+  /// Its pattern takes every path; the router matches it after every other
+  /// route and hands [handler] the path that was asked for.
+  RouteDefinition.notFound(Widget Function(String path) this.handler)
+    : path = '/:notFound(.*)',
+      method = 'PAGE',
+      isNotFound = true;
 
   // ---------------------------------------------------------------------------
   // Fluent API Methods

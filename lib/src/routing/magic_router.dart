@@ -14,6 +14,7 @@ import 'browser_history_stub.dart'
     as browser_history;
 import 'magic_overlay_page.dart';
 import 'magic_platform_page.dart';
+import 'not_found_route.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
 
@@ -78,6 +79,15 @@ class MagicRouter {
 
   /// Registered layout definitions.
   final List<LayoutDefinition> _layouts = [];
+
+  /// The page for a path no route matches, the last one registered.
+  RouteDefinition? _notFoundRoute;
+
+  /// Hears a link before go_router does; set with a [_notFoundRoute] only.
+  PlatformLinkObserver? _linkObserver;
+
+  /// The location a platform link was opened from, until the router moves.
+  String? _linkedFrom;
 
   /// Registered navigator observers.
   final List<NavigatorObserver> _observers = [];
@@ -249,6 +259,8 @@ class MagicRouter {
       );
     }
 
+    if (route.isNotFound) _notFoundRoute = route;
+
     if (_collectionStack.isNotEmpty) {
       _collectionStack.last.add(route);
     } else {
@@ -315,6 +327,14 @@ class MagicRouter {
       _router = _buildRouter();
       _isBuilt = true;
       _router!.routerDelegate.addListener(_onRouteChanged);
+      if (_notFoundRoute != null) {
+        // Added before go_router's provider has a listener, and so before the
+        // provider observes the binding: the first observer is asked first.
+        _linkObserver = PlatformLinkObserver(
+          () => _linkedFrom = _topLocation(),
+        );
+        WidgetsBinding.instance.addObserver(_linkObserver!);
+      }
       if (browserBack != null) {
         _router!.routeInformationProvider.addListener(_onRouteInformation);
       }
@@ -531,8 +551,12 @@ class MagicRouter {
 
     // Add standard routes
     for (final route in _routes) {
-      goRoutes.add(_buildGoRoute(route));
+      if (!route.isNotFound) goRoutes.add(_buildGoRoute(route));
     }
+
+    // It takes every path, so it goes after every route of every shell.
+    final RouteDefinition? notFound = _notFoundRoute;
+    RouteBase? notFoundRoute;
 
     // Add layouts (ShellRoutes) - each layout wraps its children
     final mergedLayouts = _mergeLayouts();
@@ -546,49 +570,72 @@ class MagicRouter {
       // twice.
       final pages = <RouteDefinition>[];
       for (final child in layout.children) {
+        if (child.isNotFound) continue;
         if (!child.isOverlay) {
           pages.add(child);
         } else if (!_routes.contains(child)) {
           goRoutes.add(_buildGoRoute(child));
         }
       }
+
+      // go_router tells shells apart by this key, so the not-found page can
+      // sit last in the table and still share the shell of its layout.
+      final shellKey = GlobalKey<NavigatorState>();
+      if (notFound != null &&
+          !notFound.isOverlay &&
+          layout.children.contains(notFound)) {
+        notFoundRoute = _buildShellRoute(slot, layout, [notFound], shellKey);
+      }
       if (pages.isEmpty) continue;
 
-      goRoutes.add(
-        ShellRoute(
-          clipBehavior: layout.clipBehavior,
-          // The page is named here: with only a `builder` go_router picks a
-          // `MaterialPage` or a `NoTransitionPage` by looking for a
-          // `MaterialApp`, and go_router 18 recognises material_ui's alone.
-          pageBuilder: (context, state, shellChild) {
-            final shell = layout.builder(shellChild);
-            if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+      goRoutes.add(_buildShellRoute(slot, layout, pages, shellKey));
+    }
 
-            return MaterialPage<void>(
-              key: state.pageKey,
-              name: state.name ?? state.path,
-              arguments: <String, String>{
-                ...state.pathParameters,
-                ...state.uri.queryParameters,
-              },
-              restorationId: state.pageKey.value,
-              child: shell,
-            );
-          },
-          routes: pages
-              .map(
-                (child) => _buildGoRoute(
-                  child,
-                  wrapPage: layout.wrapPage,
-                  transparentPages: layout.transparentPages,
-                ),
-              )
-              .toList(),
-        ),
-      );
+    if (notFound != null) {
+      goRoutes.add(notFoundRoute ?? _buildGoRoute(notFound));
     }
 
     return goRoutes;
+  }
+
+  /// Build the ShellRoute that wraps [pages] in the [layout] of [slot].
+  ShellRoute _buildShellRoute(
+    int slot,
+    LayoutDefinition layout,
+    List<RouteDefinition> pages,
+    GlobalKey<NavigatorState> shellKey,
+  ) {
+    return ShellRoute(
+      navigatorKey: shellKey,
+      clipBehavior: layout.clipBehavior,
+      // The page is named here: with only a `builder` go_router picks a
+      // `MaterialPage` or a `NoTransitionPage` by looking for a
+      // `MaterialApp`, and go_router 18 recognises material_ui's alone.
+      pageBuilder: (context, state, shellChild) {
+        final shell = layout.builder(shellChild);
+        if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+
+        return MaterialPage<void>(
+          key: state.pageKey,
+          name: state.name ?? state.path,
+          arguments: <String, String>{
+            ...state.pathParameters,
+            ...state.uri.queryParameters,
+          },
+          restorationId: state.pageKey.value,
+          child: shell,
+        );
+      },
+      routes: pages
+          .map(
+            (child) => _buildGoRoute(
+              child,
+              wrapPage: layout.wrapPage,
+              transparentPages: layout.transparentPages,
+            ),
+          )
+          .toList(),
+    );
   }
 
   /// Debug only: say so when two distinct shells build the same widget type.
@@ -693,7 +740,7 @@ class MagicRouter {
     final bool Function()? canDismiss = route.overlayCanDismiss;
 
     late final GoRoute goRoute;
-    goRoute = GoRoute(
+    goRoute = (route.isNotFound ? NotFoundGoRoute.new : GoRoute.new)(
       path: route.fullPath,
       name: route.routeName,
       // An overlay belongs above every shell: inside a layout's navigator the
@@ -978,6 +1025,11 @@ class MagicRouter {
   /// Resolving redirects here (pre-build) instead of imperatively from a
   /// guard widget keeps the destination view mounting exactly once.
   String? _handleRedirect(BuildContext context, GoRouterState state) {
+    // The not-found page takes every path but the ones go_router cannot carry.
+    if (state.error != null && _notFoundRoute != null) {
+      return NotFoundGoRoute.carriable(state.uri).toString();
+    }
+
     // Evaluate redirect-style guards synchronously, pre-build.
     final location = state.matchedLocation;
     final route = _resolveRoute(state);
@@ -990,6 +1042,13 @@ class MagicRouter {
       if (target != null && target != location) {
         return target;
       }
+    }
+
+    // Asked again on an auth change, while the page is already showing.
+    if (route != null &&
+        route.isNotFound &&
+        state.uri.toString() != _topLocation()) {
+      Log.warning('Route not found: $location');
     }
 
     // After the guards, so a guard that sends the reader elsewhere wins
@@ -1335,6 +1394,7 @@ class MagicRouter {
   RouteDefinition? _resolveRoute(GoRouterState state) {
     final fullPath = state.fullPath;
     if (fullPath == null) return null;
+    if (fullPath == _notFoundRoute?.fullPath) return _notFoundRoute;
     for (final route in _routes) {
       if (route.fullPath == fullPath) return route;
     }
@@ -1570,22 +1630,38 @@ class MagicRouter {
   /// Whether navigating to [path] should push rather than replace.
   ///
   /// Matches on the route's configured pattern, so `/monitors/:id` answers for
-  /// `/monitors/42`. An unregistered path takes the router default, because a
-  /// path with no definition has nothing better to say.
+  /// `/monitors/42`. An unregistered path opens the not-found page and takes
+  /// its answer, or the router default without one.
   ///
   /// An overlay always pushes: replacing the stack would take away the page
   /// it is meant to sit on.
   bool _shouldStack(String path) {
-    final RouteDefinition? route = _findRoute(path);
+    final RouteDefinition? route =
+        _findRoute(path) ?? (_opensNotFound(path) ? _notFoundRoute : null);
     if (route == null) return defaultStacked;
     if (route.isOverlay) return true;
 
     return route.isStacked ?? defaultStacked;
   }
 
+  /// Whether go_router answers [path] with the not-found page.
+  ///
+  /// [_findRoute] cannot say: it does not read a `:name(regex)` pattern.
+  bool _opensNotFound(String path) {
+    if (_notFoundRoute == null) return false;
+
+    final Uri uri = RouteConfiguration.normalizeUri(Uri.parse(path));
+    final RouteMatchList match = _router!.configuration.findMatch(
+      NotFoundGoRoute.carriable(uri),
+    );
+
+    return match.lastOrNull?.route is NotFoundGoRoute;
+  }
+
   /// The first registered route whose pattern [path] is an instance of.
   RouteDefinition? _findRoute(String path) {
     for (final route in _allRoutes()) {
+      if (route.isNotFound) continue;
       if (_pathMatchesPattern(path, route.fullPath)) return route;
     }
 
@@ -2121,6 +2197,8 @@ class MagicRouter {
     // routes without a full page rebuild (e.g. redirect resolution).
     TitleManager.instance.setRouteTitle(_currentRoute?.routeTitle);
 
+    _recordLinkedFrom();
+
     // A stack the browser's entry does not hold, while that entry is one
     // already reported, is a change the app made without a push: a pop in
     // the app, or a redirect. It is reported as a NEW entry after the old
@@ -2133,6 +2211,21 @@ class MagicRouter {
       _ownEntries.clear();
       _lastOwnedPush = null;
     }
+  }
+
+  /// Record the page a platform link was opened from, when the link missed.
+  ///
+  /// The platform's own navigation replaces the stack and records nothing. A
+  /// missed link used to leave the page showing, so the not-found page that
+  /// replaces it has to lead back there.
+  void _recordLinkedFrom() {
+    final String? from = _linkedFrom;
+    _linkedFrom = null;
+    if (from == null || from == _topLocation()) return;
+
+    final RouteMatch? top =
+        _router!.routerDelegate.currentConfiguration.lastOrNull;
+    if (top?.route is NotFoundGoRoute) _recordHistory(from);
   }
 
   // ---------------------------------------------------------------------------
@@ -2151,6 +2244,11 @@ class MagicRouter {
     _instance?._router?.dispose();
     _instance?._routes.clear();
     _instance?._layouts.clear();
+    _instance?._notFoundRoute = null;
+    final PlatformLinkObserver? linkObserver = _instance?._linkObserver;
+    if (linkObserver != null) {
+      WidgetsBinding.instance.removeObserver(linkObserver);
+    }
     _instance?._shellSlotByWidgetType.clear();
     _instance?._reportedDuplicateShells.clear();
     _instance?._observers.clear();

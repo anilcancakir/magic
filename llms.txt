@@ -93,7 +93,7 @@ Android, iOS, macOS, Windows, Linux and the web. `Vault` uses the platform's sec
 - [Facades](https://anilcancakir.com/magic/docs/architecture/facades.md): static access to container services, testing through fakes.
 - [Request Lifecycle](https://anilcancakir.com/magic/docs/architecture/request-lifecycle.md): where providers, middleware and controllers run.
 - [Application Structure](https://anilcancakir.com/magic/docs/architecture/application-structure.md): the six primitives for write-heavy screens.
-- [Routing](https://anilcancakir.com/magic/docs/basics/routing.md): `MagicRoute.page`, groups, layouts, named routes, navigation without context.
+- [Routing](https://anilcancakir.com/magic/docs/basics/routing.md): `MagicRoute.page`, groups, layouts, `MagicRoute.notFound`, named routes, navigation without context.
 - [Controllers](https://anilcancakir.com/magic/docs/basics/controllers.md): `MagicController`, `MagicStateMixin`, fetch helpers, lifecycle.
 - [Views](https://anilcancakir.com/magic/docs/basics/views.md): `MagicView`, `MagicStatefulView`, state rendering.
 - [Middleware](https://anilcancakir.com/magic/docs/basics/middleware.md): filtering navigation, auth guards, permission checks.
