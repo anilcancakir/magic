@@ -1,58 +1,17 @@
 @TestOn('mac-os || linux')
 library;
 
-import 'dart:convert';
-import 'dart:ffi';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-/// Moves the local zone of this test process to [zone].
-///
-/// `flutter test` runs each file in a process of its own, so no other file sees
-/// it. Without it the local cases would prove nothing on a machine whose zone
-/// has no clock changes.
-void _useLocalZone(String zone) {
-  final DynamicLibrary libc = DynamicLibrary.process();
-  final malloc = libc
-      .lookupFunction<
-        Pointer<Uint8> Function(Size),
-        Pointer<Uint8> Function(int)
-      >('malloc');
-  final free = libc
-      .lookupFunction<
-        Void Function(Pointer<Uint8>),
-        void Function(Pointer<Uint8>)
-      >('free');
-  final setenv = libc
-      .lookupFunction<
-        Int Function(Pointer<Uint8>, Pointer<Uint8>, Int),
-        int Function(Pointer<Uint8>, Pointer<Uint8>, int)
-      >('setenv');
-  final tzset = libc.lookupFunction<Void Function(), void Function()>('tzset');
-
-  Pointer<Uint8> cString(String text) {
-    final List<int> bytes = <int>[...utf8.encode(text), 0];
-    final Pointer<Uint8> pointer = malloc(bytes.length);
-    pointer.asTypedList(bytes.length).setAll(0, bytes);
-
-    return pointer;
-  }
-
-  final Pointer<Uint8> name = cString('TZ');
-  final Pointer<Uint8> value = cString(zone);
-  setenv(name, value, 1);
-  tzset();
-  free(name);
-  free(value);
-}
+import 'local_zone.dart';
 
 /// New York: 02:00 is skipped on 2027-03-14 and 01:00 repeats on 2026-11-01.
 void main() {
   setUpAll(() {
-    _useLocalZone('America/New_York');
+    useLocalZone('America/New_York');
     tz.initializeTimeZones();
   });
 
@@ -463,8 +422,8 @@ void main() {
     });
 
     test('a local zone east of UTC picks the first as well', () {
-      _useLocalZone('Europe/Berlin');
-      addTearDown(() => _useLocalZone('America/New_York'));
+      useLocalZone('Europe/Berlin');
+      addTearDown(() => useLocalZone('America/New_York'));
 
       expect(
         Carbon.fromDateTime(DateTime(2026, 10, 24, 2, 30))

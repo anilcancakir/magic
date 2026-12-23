@@ -71,7 +71,7 @@ class User extends Model with HasTimestamps, InteractsWithPersistence {
 }
 ```
 
-**Supported casts**: `datetime` (Carbon), `json` (Map), `bool`, `int`, `double`.
+**Supported casts**: `datetime` (Carbon), `json` (Map), `bool`, `int`, `double`, and the class-based `EnumCast`, `ListCast` and `UtcDateTimeCast` (Carbon, stored in UTC with its zone).
 
 **Hybrid persistence** (only when `useLocal` is true, which needs `magic_local_storage`): `save()` calls API first, then syncs to the local store. `find()` checks local first, falls back to API, syncs result to local.
 

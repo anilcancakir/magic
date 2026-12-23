@@ -7,6 +7,7 @@ Accessors, mutators, and attribute casts let you transform Eloquent model values
 - [Mutators](#mutators)
 - [Attribute Casting](#attribute-casting)
 - [Date Casting](#date-casting)
+- [Dates With Their Instant (`UtcDateTimeCast`)](#utc-datetime-cast)
 - [JSON Casting](#json-casting)
 - [Related Documentation](#related-documentation)
 
@@ -117,6 +118,7 @@ class Task extends Model {
 | `double` | `double` |
 | `datetime` | `Carbon` |
 | `json` | `Map` or `List` |
+| `UtcDateTimeCast()` | `Carbon` in the device's zone, [stored in UTC](#utc-datetime-cast) |
 
 ### Custom Casts (`CastsAttributes`)
 
@@ -138,10 +140,11 @@ class Monitor extends Model {
 }
 ```
 
-Two casts ship with Magic:
+Three casts ship with Magic:
 
 - **`EnumCast<T extends Enum>(values, {strict = false})`**: resolves a raw name to its enum value. Set `strict: true` to throw `ArgumentError` on unknown names instead of returning `null`.
 - **`ListCast<T>(inner)`**: applies `inner` to every list element. Stored as a JSON-encoded string.
+- **`UtcDateTimeCast()`**: stores a date and time in UTC and answers local time. See [Dates With Their Instant](#utc-datetime-cast).
 
 Roll your own by implementing `CastsAttributes<T>`:
 
@@ -208,6 +211,59 @@ if (event?.startsAt?.isFuture() == true) {
   print('Upcoming event');
 }
 ```
+
+<a name="utc-datetime-cast"></a>
+## Dates With Their Instant (`UtcDateTimeCast`)
+
+A `datetime` column is written as a bare reading of the clock, such as `2026-01-01T11:00:00`. The text names no zone and no milliseconds, so a device in another zone, or a server that takes it for UTC, reads another instant. Register `UtcDateTimeCast` for a column that has to name one instant everywhere:
+
+```dart
+class Note extends Model {
+  @override
+  String get table => 'notes';
+
+  @override
+  String get resource => 'notes';
+
+  @override
+  Map<String, dynamic> get casts => const {
+    'written_at': UtcDateTimeCast(),
+    'due_on': 'datetime',
+  };
+
+  Carbon? get writtenAt => get<Carbon>('written_at');
+}
+
+final note = Note()..setAttribute('written_at', Carbon.now());
+
+note.attributes['written_at'];  // "2026-01-01T10:00:00.123Z"
+note.toMap()['written_at'];     // the same text, in the request body and the local row
+note.writtenAt;                 // 11:00:00.123 on a device one hour ahead of UTC
+```
+
+It takes a `Carbon`, a `DateTime` or a text that `Carbon.parse` reads, and drops microseconds. Anything else throws: a number is an `ArgumentError`, because it does not say whether it counts seconds or milliseconds. Writing back the time that was read keeps the text already there, so the model stays clean.
+
+**When to use it.** Use it for a moment: when something was written, sent or finished, above all in rows that sync between devices or are compared with the server's time. Keep `datetime` for a reading that means the same clock time wherever it is read, such as an alarm at 08:00, and for an endpoint that expects the bare form.
+
+Do not use it for a birthday or another column that holds only a date: `2026-01-01` is midnight on the device, which one hour ahead of UTC is stored as `2025-12-31T23:00:00.000Z`, another day.
+
+**Check the server first.** A strict Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Before a client with the cast ships, change it to a rule that takes both forms, because older clients still send the bare one: `date`, or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`. An older client that saves the row again also drops the zone again.
+
+The rule is not all of it. Eloquent formats the date with the model's `$dateFormat` as it stands and does not convert it to `app.timezone`, so in an application that does not run in UTC the column holds the UTC reading and is read back as local time. Set `app.timezone` to `UTC`, or convert the date before you assign it. The default format, `Y-m-d H:i:s`, also drops the milliseconds. Where they decide which of two rows is newer, give the column a precision (`$table->timestamp('written_at', 3)`) and the model `protected $dateFormat = 'Y-m-d H:i:s.v';`, which applies to all its dates.
+
+**Rows saved before the change.** A text without a zone is read as local time of the device, as `datetime` reads it. It is written in the new form the next time its model is saved. Until every old row is saved again, the column holds both forms: `ORDER BY` and `<` compare the texts, so rows near each other can come in the wrong order.
+
+A bare text that `datetime` copied from a UTC answer of the API holds the UTC reading and cannot be told apart from a local one. Put the server's value into that column before the model is saved or sent again, and leave its other columns alone when they hold changes not sent yet. Ask with `Http`: `findById` and `refresh` of a model with `useLocal` answer from the local row.
+
+**In a query.** The query builder of [`magic_local_storage`](https://anilcancakir.com/magic/docs/local_storage/basics/queries) does not know a model's casts, and binds a local `Carbon` as local text without a zone, so the comparison answers the wrong rows. Pass the stored form to `where()`:
+
+```dart
+UtcDateTimeCast.textOf(Carbon.now().subDays(7)); // "2025-12-25T10:00:00.123Z"
+```
+
+A cast of your own that answers a `Carbon` is still written by `toMap()` in the bare form of `datetime`. Extend `UtcDateTimeCast` to keep the zone. A subclass changes how a value is read, not how `toMap()` writes it: that is always UTC with milliseconds, whatever its `set` returns.
+
+Do not wrap `UtcDateTimeCast` in `ListCast`: `toMap()` does not turn the dates in the list into text.
 
 <a name="json-casting"></a>
 ## JSON Casting

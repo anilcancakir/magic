@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../perf/magic_perf_hooks.dart';
 import '../../support/carbon.dart';
 import 'casts/casts_attributes.dart';
+import 'casts/utc_datetime_cast.dart';
 import 'exceptions/mass_assignment_exception.dart';
 
 /// The base Eloquent Model.
@@ -612,7 +613,9 @@ abstract class Model {
       } else if (value is List && value.isNotEmpty && value.first is Model) {
         serialized[entry.key] = value.map((m) => (m as Model).toMap()).toList();
       } else if (value is Carbon) {
-        serialized[entry.key] = value.format('yyyy-MM-ddTHH:mm:ss');
+        serialized[entry.key] = casts[entry.key] is UtcDateTimeCast
+            ? UtcDateTimeCast.textOf(value)
+            : value.format('yyyy-MM-ddTHH:mm:ss');
       } else {
         serialized[entry.key] = value;
       }

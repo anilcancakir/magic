@@ -157,7 +157,7 @@ if (user != null) {
 
 | Member | Does |
 |:---|:---|
-| `table`, `resource`, `fillable`, `casts`, `relations` | Describe the model; casts include `datetime` (to `Carbon`), `json`, `bool`, `int`, `double`, `EnumCast` and `ListCast` |
+| `table`, `resource`, `fillable`, `casts`, `relations` | Describe the model; casts include `datetime` (to `Carbon`), `json`, `bool`, `int`, `double`, `EnumCast`, `ListCast` and `UtcDateTimeCast` |
 | `get<T>(key)`, `set(key, value)` | Typed attribute access for the model's own getters and setters |
 | `fill(map, {strict})`, `setRawAttributes(map, {sync})` | Mass assignment through `fillable`; hydration that bypasses it |
 | `save()`, `delete()` | Persist through the API (and the local store with `useLocal`); `save()` answers `true` when any leg succeeded, and `validationErrors` holds the remote leg's field errors |
