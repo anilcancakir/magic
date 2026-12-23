@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:wind_kit/wind_kit.dart';
 
@@ -229,7 +230,8 @@ class MagicApplication extends StatefulWidget {
   State<MagicApplication> createState() => _MagicApplicationState();
 }
 
-class _MagicApplicationState extends State<MagicApplication> {
+class _MagicApplicationState extends State<MagicApplication>
+    with WidgetsBindingObserver {
   /// Vault storage key for theme preference.
   static const _themeKey = 'theme_mode';
 
@@ -252,14 +254,40 @@ class _MagicApplicationState extends State<MagicApplication> {
   /// - Non-null means user has a manual preference.
   Brightness? _savedBrightness;
 
+  /// The last link the platform sent before the router mounted.
+  RouteInformation? _heldLink;
+
   @override
   void initState() {
     super.initState();
+    // Ahead of the loading screen's own observer, which would take a link,
+    // find no route for it and drop it.
+    WidgetsBinding.instance.addObserver(this);
     _initialize();
   }
 
   @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) {
+    _heldLink = routeInformation;
+
+    return SynchronousFuture<bool>(true);
+  }
+
+  /// Stop holding links once the router is mounted and hears them itself, and
+  /// hand it the one held.
+  void _releaseHeldLink() {
+    if (!mounted) return;
+
+    WidgetsBinding.instance.removeObserver(this);
+    final RouteInformation? link = _heldLink;
+    if (link != null) {
+      MagicRouter.instance.routerConfig.go(link.uri.toString());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_titleListenerAttached) {
       Lang.removeListener(_reapplyTitle);
     }
@@ -322,6 +350,7 @@ class _MagicApplicationState extends State<MagicApplication> {
       }
 
       setState(() => _initialized = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _releaseHeldLink());
     } catch (e) {
       Log.error('MagicApplication: Init error', e);
       setState(() => _hasError = true);

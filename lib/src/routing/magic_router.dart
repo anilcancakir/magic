@@ -350,7 +350,8 @@ class MagicRouter {
   /// (Android passes the full URL), while a [to] issued after the build wins
   /// over it, mounted or not. On iOS with Flutter's own deep linking the
   /// engine sends the link after the first frame, so it replaces either
-  /// choice once the router is mounted.
+  /// choice once the router is mounted; `MagicApplication` holds one that
+  /// arrives while it is still loading.
   bool get isBuilt => _isBuilt;
 
   /// Get the GoRouter configuration for MaterialApp.router.

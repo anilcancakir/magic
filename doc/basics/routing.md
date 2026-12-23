@@ -629,7 +629,7 @@ class OpenSessionEnded extends MagicListener<AuthLogout> {
 - A location set this way goes through the same global and route middleware as any other, so the page must be open to a signed-out reader.
 - On Android and the web, a deep link the platform opens at the same cold start wins over `setInitialLocation()`, unless the platform reports exactly `/`, with no host, query or fragment. Android passes the full URL, so a link to the root of a host wins too. On the web the address the browser is on counts as that link, a reload included.
 - On Android and the web, a `to()` issued after the build wins over that link, even before the app has mounted. The same listener can therefore end on either page, depending on when the server answered.
-- On iOS with Flutter's own deep linking, the engine sends the link after the first frame, so it replaces either choice once the router is mounted.
+- On iOS with Flutter's own deep linking, the engine sends the link after the first frame, so it replaces either choice once the router is mounted. One that arrives while `MagicApplication` still shows its loading screen is held and handed to the router when it mounts.
 - Where one page must be shown whatever the platform and the timing, enforce it with a middleware.
 - `isBuilt` is false again after `MagicRouter.reset()`, and after a hot restart until `Magic.init()` has run again. A hot reload keeps it.
 

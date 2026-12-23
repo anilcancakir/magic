@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
@@ -98,6 +101,19 @@ void main() {
 
     String? location() => MagicRouter.instance.currentPath;
 
+    /// A link the platform sends to the running app.
+    Future<void> pushLink(WidgetTester tester, String link) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.navigation.name,
+        SystemChannels.navigation.codec.encodeMethodCall(
+          MethodCall('pushRouteInformation', <String, dynamic>{
+            'location': link,
+          }),
+        ),
+        (_) {},
+      );
+    }
+
     testWidgets('opens when Magic.init has already built the router', (
       tester,
     ) async {
@@ -172,6 +188,53 @@ void main() {
     for (final bool builtFirst in [true, false]) {
       final String when = builtFirst ? 'a built router' : 'an unbuilt router';
 
+      testWidgets('keeps a link sent to the loading screen, with $when', (
+        tester,
+      ) async {
+        // The loading screen stays up until the theme preference is read.
+        final _HeldVault vault = _HeldVault();
+        Magic.app.setInstance('vault', vault);
+        registerPages();
+        if (builtFirst) buildRouter();
+        await tester.pumpWidget(
+          const MagicApplication(title: 'test', initialRoute: '/dashboard'),
+        );
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+        await pushLink(tester, 'https://example.com/invite');
+        vault.answer.complete();
+        await tester.pumpAndSettle();
+
+        expect(location(), '/invite');
+
+        // Later links go straight to the router again.
+        await pushLink(tester, 'https://example.com/session-ended');
+        await tester.pumpAndSettle();
+
+        expect(location(), '/session-ended');
+      });
+
+      testWidgets(
+        'keeps a link sent before the router has mounted, with $when',
+        (tester) async {
+          final _HeldVault vault = _HeldVault();
+          Magic.app.setInstance('vault', vault);
+          registerPages();
+          if (builtFirst) buildRouter();
+          await tester.pumpWidget(
+            const MagicApplication(title: 'test', initialRoute: '/dashboard'),
+          );
+          // Boot finishes, but no frame has swapped the loading screen out.
+          vault.answer.complete();
+          await tester.idle();
+
+          await pushLink(tester, 'https://example.com/invite');
+          await tester.pumpAndSettle();
+
+          expect(location(), '/invite');
+        },
+      );
+
       testWidgets('keeps a location set before the build, with $when', (
         tester,
       ) async {
@@ -221,6 +284,18 @@ void main() {
       reason: 'the failure screen must not take the deep path as its route',
     );
   });
+}
+
+/// A vault whose reads wait for [answer].
+class _HeldVault extends FakeVaultService {
+  final Completer<void> answer = Completer<void>();
+
+  @override
+  Future<String?> get(String key) async {
+    await answer.future;
+
+    return super.get(key);
+  }
 }
 
 class _RedirectToLogin extends MagicMiddleware {

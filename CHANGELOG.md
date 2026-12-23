@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **`MagicApplication(initialRoute:)` opens its route after `Magic.init()`.** It did nothing there: `Magic.init()` has already built the router, and the widget called `setInitialLocation()`, which only warns by then. It now goes to the route when nothing else has chosen where to start; a `setInitialLocation()` made before the build, a navigation since the build and a platform deep link all win over it, and it no longer overwrites that `setInitialLocation()`. A `setInitialLocation()` after the build, which already warned that it does nothing, no longer stores its value either. An app that already passes `initialRoute` now opens there, on the web also when the address is exactly `/`; remove it if that is not wanted. (`lib/src/routing/magic_router.dart`, `lib/src/foundation/magic_app_widget.dart`) (#391)
+- **A deep link that arrives while `MagicApplication` shows its loading screen is no longer lost.** The loading screen's own `MaterialApp` took it, found no route for it and dropped it, which is when iOS with Flutter's deep linking sends a cold-start link. `MagicApplication` now holds the last one and hands it to the router once that has mounted. (`lib/src/foundation/magic_app_widget.dart`) (#391)
 
 ## [1.12.0] - 2026-12-23
 
