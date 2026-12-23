@@ -128,6 +128,7 @@ class _FakeGuard implements Guard {
   @override
   void setUser(Authenticatable user) {
     _user = user;
+    stateNotifier.value++;
   }
 
   @override

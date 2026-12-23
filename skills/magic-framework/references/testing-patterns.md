@@ -709,7 +709,7 @@ fake.assertLoginAttempted();       // At least one login() call
 fake.assertLoginCount(2);          // Exactly 2 login() calls
 ```
 
-`login()`/`logout()` on the fake guard dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, same as `BaseGuard`, so an `Event.listen` listener under test observes a faked session exactly as it would a real one.
+`login()`/`logout()` on the fake guard dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, same as `BaseGuard`, so an `Event.listen` listener under test observes a faked session exactly as it would a real one. `login()`, `logout()` and `Auth.guard().setUser(user)` each bump `Auth.stateNotifier` once.
 
 ### Cache.fake()
 

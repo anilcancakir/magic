@@ -346,6 +346,19 @@ void main() {
       expect(fake.guard().check(), isTrue);
       expect(fake.guard().user<_TestUser>(), same(user));
     });
+
+    test('notifies once, with the new user already in place', () {
+      final fake = FakeAuthManager(user: _makeUser());
+      final guard = fake.guard();
+      final seen = <String?>[];
+      guard.stateNotifier.addListener(
+        () => seen.add(guard.user<_TestUser>()?.name),
+      );
+
+      guard.setUser(_makeUser(name: 'Bob'));
+
+      expect(seen, ['Bob']);
+    });
   });
 
   // ---------------------------------------------------------------------------
