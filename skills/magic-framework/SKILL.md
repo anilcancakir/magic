@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.16
+version: 0.4.18
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.11.1 | Skill v0.4.16 (2026-12-23). API surface verified against lib/src. -->
+<!-- magic 1.11.1 | Skill v0.4.18 (2026-12-23). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -365,7 +365,7 @@ void main() {
 
 `MagicTest.init()` builds no router, so the success branch of `store()` (`MagicRoute.to`) throws `Router not initialized` in a plain `test`: cover it in a widget test that pumps the app's router, or keep navigation out of the controller method under test.
 
-These facades fake without a mock library: `Http.fake` (`FakeNetworkDriver`: `assertSent/assertNotSent/assertSentCount/assertNothingSent`), `Auth.fake` (`assertLoggedIn/assertLoggedOut/assertLoginAttempted/assertLoginCount`), `Cache.fake` (`assertHas/assertMissing/assertPut`), `Vault.fake` (`assertWritten/assertDeleted/assertContains/assertMissing`) and `Log.fake` (`assertLogged/assertLoggedError/assertNothingLogged/assertLoggedCount`). A plugin's fakes ship with the plugin (`Echo.fake` in `package:magic_socket/testing.dart`): see its skill. A `useLocal` model test binds a `LocalModelStore` (an in-memory one by contract inheritance, or `magic_local_storage`'s). Every `setUp` must reset the container (`MagicTest.init()` does); skipping it leaks state and gives false passes. A widget test that needs a few real providers uses `MagicTest.bootProviders(providers)` (register all, then boot all, as `Magic.init` does) with `MagicTest.disposeBooted()` in `tearDown`. Patterns: `${CLAUDE_SKILL_DIR}/references/testing-patterns.md`.
+These facades fake without a mock library: `Http.fake` (`FakeNetworkDriver`: `assertSent/assertNotSent/assertSentCount/assertNothingSent`), `Auth.fake` (`assertLoggedIn/assertLoggedOut/assertLoginAttempted/assertLoginCount/assertUserRefreshCount`), `Cache.fake` (`assertHas/assertMissing/assertPut`), `Vault.fake` (`assertWritten/assertDeleted/assertContains/assertMissing`) and `Log.fake` (`assertLogged/assertLoggedError/assertNothingLogged/assertLoggedCount`). A plugin's fakes ship with the plugin (`Echo.fake` in `package:magic_socket/testing.dart`): see its skill. A `useLocal` model test binds a `LocalModelStore` (an in-memory one by contract inheritance, or `magic_local_storage`'s). Every `setUp` must reset the container (`MagicTest.init()` does); skipping it leaks state and gives false passes. A widget test that needs a few real providers uses `MagicTest.bootProviders(providers)` (register all, then boot all, as `Magic.init` does) with `MagicTest.disposeBooted()` in `tearDown`. Patterns: `${CLAUDE_SKILL_DIR}/references/testing-patterns.md`.
 
 ## 7. Mistakes to avoid
 

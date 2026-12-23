@@ -461,7 +461,7 @@ If `userFactory` is not set on the guard, the cache load and API sync steps are 
 
 ### Refreshing the User
 
-`Auth.refreshUser()` asks the backend for the signed-in user again. Call it when the server changed the user on its own: a purchase, an accepted invitation, a verified email.
+`Auth.refreshUser()` asks the backend for the signed-in user again. Call it when the server changed the user on its own: a purchase, an accepted invitation, a verified email. Call it too after a write that changes something the user resource carries (a consent, a profile flag), instead of patching the held user by hand: the value comes from the server, and the session checks below are done for you.
 
 ```dart
 await Http.post('/purchases', data: receipt);
@@ -548,7 +548,8 @@ void main() {
 | `fake.assertLoggedOut()` | Fails if a user is currently set. |
 | `fake.assertLoginAttempted()` | Fails if `Auth.login()` was never called. |
 | `fake.assertLoginCount(n)` | Fails if `Auth.login()` was not called exactly `n` times. |
-| `fake.reset()` | Clears user, token, login-attempt history and the scripted refresh. |
+| `fake.assertUserRefreshCount(n)` | Fails if `Auth.refreshUser()` was not called exactly `n` times. A call that applied nothing counts. |
+| `fake.reset()` | Clears user, token, login-attempt history, refresh count and the scripted refresh. |
 
 `Auth.refreshUser()` on the fake confirms the user it holds, notifying once. Script another answer with `refreshUserUsing`; `null` stands for a backend that could not be reached:
 
