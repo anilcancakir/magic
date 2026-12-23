@@ -15,6 +15,11 @@ void main() {
     expect(Number.percentage(99.95, precision: 2, locale: 'en'), '99.95%');
     expect(Str.upper('istanbul', locale: 'tr'), 'İSTANBUL');
     expect(Str.initials('ada lovelace', capitalize: true), 'AL');
+    expect(Str.ucfirst('istanbul', locale: 'tr'), 'İstanbul');
+    expect(
+      Arr.join(<String>['salt', 'pepper', 'thyme'], ', ', ' and '),
+      'salt, pepper and thyme',
+    );
   });
 
   test('Arr reads a path and Cast types what it found', () {
