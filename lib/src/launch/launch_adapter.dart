@@ -1,4 +1,7 @@
+import 'package:app_settings/app_settings.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import 'launch_settings.dart';
 
 /// The Launch Adapter contract.
 ///
@@ -46,4 +49,24 @@ class DefaultLaunchAdapter implements LaunchAdapter {
   /// Returns `true` if the URL can be handled, `false` otherwise.
   @override
   Future<bool> canLaunch(Uri url) => canLaunchUrl(url);
+}
+
+/// The contract for opening a settings screen.
+///
+/// Apart from [LaunchAdapter] so a class that implements that one keeps
+/// compiling.
+abstract class LaunchSettingsAdapter {
+  /// Open the screen for [target], throwing when the platform cannot.
+  Future<void> open(LaunchSettings target);
+}
+
+/// Default implementation of the [LaunchSettingsAdapter] using `app_settings`.
+class DefaultLaunchSettingsAdapter implements LaunchSettingsAdapter {
+  @override
+  Future<void> open(LaunchSettings target) => AppSettings.openAppSettings(
+    type: switch (target) {
+      LaunchSettings.app => AppSettingsType.settings,
+      LaunchSettings.connection => AppSettingsType.wireless,
+    },
+  );
 }

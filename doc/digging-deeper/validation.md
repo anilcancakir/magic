@@ -600,7 +600,9 @@ Define validation messages in your language files:
     "required": "The :attribute field is required.",
     "email": "The :attribute must be a valid email address.",
     "min": {
-      "string": "The :attribute must be at least :min characters."
+      "string": "The :attribute must be at least :min characters.",
+      "numeric": "The :attribute must be at least :min.",
+      "list": "The :attribute must have at least :min items."
     },
     "confirmed": "The :attribute confirmation does not match.",
     "accepted": "The :attribute must be accepted.",
@@ -615,6 +617,8 @@ Define validation messages in your language files:
   }
 }
 ```
+
+`Min`, `Max`, `Between`, `Gt`, `Gte`, `Lt` and `Lte` ask for the key of the value they sized: `string`, `numeric` or `list`. Nest the three under the rule name; a flat `"min"` string is never read, and the error then shows as the raw key.
 
 ### Attribute Names
 

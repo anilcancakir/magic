@@ -622,6 +622,17 @@ fake.stub('users/*', Http.response({'id': 1}, 200));
 fake.stub('users/99', Http.response({'error': 'Not found'}, 404)); // Takes priority
 ```
 
+### Holding One Response Back
+
+`fake.stubUsing(pattern, handler)` answers a pattern through a `FakeRequestHandler`, so one request stays in flight while the other stubs keep answering. A held request enters `recorded` only once it is answered.
+
+```dart
+final held = Completer<MagicResponse>();
+final fake = Http.fake()
+  ..stub('orders', Http.response({'data': []}))
+  ..stubUsing('orders/*', (request) => held.future);
+```
+
 ### Assertion Methods
 
 ```dart
@@ -783,9 +794,22 @@ fake.assertLoggedCount(2);                      // Exactly 2 entries total
 expect(fake.entries[0].level, 'error');
 ```
 
+### Launch.fake()
+
+```dart
+final fake = Launch.fake();                   // Opens nothing
+await Launch.settings();
+
+fake.assertOpenedSettings(LaunchSettings.app);
+expect(fake.openedSettings, [LaunchSettings.app]);
+
+Launch.fake(canOpenSettings: false);          // Stands for web or desktop
+Launch.unfake();
+```
+
 ### Reset Without Unfaking
 
-Use `fake.reset()` when reusing a fake across multiple tests in a group:
+Use `fake.reset()` when reusing a fake across multiple tests in a group (`FakeLaunchService` has none: call `Launch.fake()` again for each test):
 
 ```dart
 final logFake = Log.fake();

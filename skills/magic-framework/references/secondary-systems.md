@@ -317,7 +317,7 @@ Multi-language translation system with JSON-based message files and runtime loca
 
 | Method | Parameters | Return Type | Description |
 |:-------|:-----------|:------------|:------------|
-| `Lang.get(key, [replace])` | `String key`, `Map<String, dynamic>? replace` | `String` | Get a translated string with optional `:placeholder` replacements. Falls back PER KEY to `fallback_locale`, so a key missing from the current catalogue is served from the fallback's rather than rendering as its own dotted path. Answers the key itself only when neither defines it. |
+| `Lang.get(key, [replace])` | `String key`, `Map<String, dynamic>? replace` | `String` | Get a translated string with optional `:placeholder` replacements, made in one pass with the longest matching key winning at each `:` (no word boundary; a value is never replaced again). Falls back PER KEY to `fallback_locale`, so a key missing from the current catalogue is served from the fallback's rather than rendering as its own dotted path. Answers the key itself only when neither defines it. |
 | `Lang.has(key)` | `String key` | `bool` | Check if a translation key exists in the current catalogue OR the fallback's, since both are merged at load. |
 | `Lang.setLocale(locale, {reload, remember})` | `Locale locale`, `bool reload`, `bool remember` | `Future<void>` | Switch app locale at runtime (reload rebuilds widgets). `remember: true` (default `false`) stores the locale in the `Vault` under `localization.remember_key` (default `magic_locale`), and the next boot applies it before auto-detection or `localization.locale`. A stored value that is no longer in `supported_locales` is ignored and cleared. A switch a newer one superseded is not stored, and a failed write still reloads the app, then rethrows. Needs `VaultServiceProvider`. |
 | `Lang.forgetLocale()` | - | `Future<void>` | Clear the remembered locale; the current locale stays, the next boot auto-detects or uses `localization.locale` again. |
@@ -823,7 +823,7 @@ final tokyo = now.setTimezone('Asia/Tokyo');
 
 ## Launch (URL Launcher)
 
-Context-free facade for opening URLs, emails, phone calls, and SMS. Built on `url_launcher`.
+Context-free facade for opening URLs, emails, phone calls, SMS, and settings screens. Built on `url_launcher` and `app_settings`.
 
 > **Warning**: `LaunchServiceProvider` is not auto-registered. Add `(app) => LaunchServiceProvider(app)` to `config/app.dart`.
 
@@ -836,6 +836,9 @@ Context-free facade for opening URLs, emails, phone calls, and SMS. Built on `ur
 | `Launch.phone(number)` | `String number` | `Future<bool>` | Open phone dialer. |
 | `Launch.sms(number, {body})` | `String number`, `String? body` | `Future<bool>` | Open SMS app pre-filled. |
 | `Launch.canLaunch(url)` | `String url` | `Future<bool>` | Check if device can handle URL scheme. |
+| `Launch.canOpenSettings` | none (getter) | `bool` | True on iOS and Android only: false on web, tvOS, `flutter-tester` and desktop. Hide the button behind it. |
+| `Launch.settings([target])` | `LaunchSettings target = LaunchSettings.app` | `Future<bool>` | Open this app's settings page, or `LaunchSettings.connection` (Android wireless settings; iOS opens the app page). Never import `app_settings` in an app. |
+| `Launch.fake({canOpenSettings})` | `bool canOpenSettings = true` | `FakeLaunchService` | **Testing.** Opens nothing; `assertOpenedSettings(target)`, `openedSettings`. `Launch.unfake()` restores. |
 
 ### Usage
 
@@ -867,6 +870,11 @@ await Launch.sms('+1-800-555-0123', body: 'On my way!');
 // Check before launching
 if (await Launch.canLaunch('tel:+1-800-555-0123')) {
   await Launch.phone('+1-800-555-0123');
+}
+
+// Settings screens
+if (Launch.canOpenSettings) {
+  await Launch.settings();
 }
 ```
 

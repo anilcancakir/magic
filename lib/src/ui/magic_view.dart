@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
@@ -56,6 +58,51 @@ abstract class MagicView<T extends MagicController> extends StatelessWidget {
 abstract class MagicStatefulView<T extends MagicController>
     extends StatefulWidget {
   const MagicStatefulView({super.key});
+
+  @override
+  StatefulElement createElement() => _MagicStatefulElement(this);
+}
+
+/// Puts a [_RouteListener] under what the view builds.
+///
+/// A dependency on the route rebuilds the element that holds it, and the view
+/// must not rebuild when it is covered. The listener holds it instead: it
+/// rebuilds alone, and its child is the same widget as before.
+class _MagicStatefulElement extends StatefulElement {
+  _MagicStatefulElement(MagicStatefulView super.widget);
+
+  @override
+  Widget build() {
+    final Widget built = super.build();
+    final State<StatefulWidget> view = state;
+    if (view is! MagicStatefulViewState) return built;
+
+    return _RouteListener(onChanged: view._onRouteChanged, child: built);
+  }
+}
+
+/// Reports the [ModalRoute] around it, and again whenever its state changes.
+class _RouteListener extends StatefulWidget {
+  /// Runs during a build, with null outside any route.
+  final ValueChanged<ModalRoute<Object?>?> onChanged;
+
+  final Widget child;
+
+  const _RouteListener({required this.onChanged, required this.child});
+
+  @override
+  State<_RouteListener> createState() => _RouteListenerState();
+}
+
+class _RouteListenerState extends State<_RouteListener> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    widget.onChanged(ModalRoute.of(context));
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// State for MagicStatefulView.
@@ -219,6 +266,7 @@ abstract class MagicStatefulViewState<
     _tickerMode?.removeListener(_onTickerModeChanged);
     next.addListener(_onTickerModeChanged);
     _tickerMode = next;
+    _scheduleCoverCheck();
   }
 
   /// Called when controller notifies listeners.
@@ -246,10 +294,100 @@ abstract class MagicStatefulViewState<
 
   /// Builds the notifications deferred while tickers were disabled.
   void _onTickerModeChanged() {
+    _scheduleCoverCheck();
     if (!_rebuildPending || !mounted || !_tickerMode!.value.enabled) return;
 
     _rebuildPending = false;
     setState(() {});
+  }
+
+  /// The route this view is in, null outside any.
+  ModalRoute<Object?>? _route;
+
+  /// What the view was last told: true after [onCovered], false before it and
+  /// after [onUncovered].
+  bool _covered = false;
+
+  /// Whether a [_checkCover] already waits for the end of this frame.
+  bool _coverCheckScheduled = false;
+
+  /// The top route whose end schedules a [_checkCover], null when none does.
+  Route<Object?>? _watchedTop;
+
+  void _onRouteChanged(ModalRoute<Object?>? route) {
+    _route = route;
+    _scheduleCoverCheck();
+  }
+
+  /// Checks the cover once the frame is built.
+  ///
+  /// Both signals arrive during a build, where a hook could not call
+  /// `setState`. Waiting also lets the two settle when one frame changes both.
+  void _scheduleCoverCheck() {
+    if (_coverCheckScheduled) return;
+
+    _coverCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _coverCheckScheduled = false;
+      if (mounted) _checkCover();
+    });
+  }
+
+  /// Calls the hook that is due, if the view was covered or uncovered.
+  void _checkCover() {
+    // 1. A route on its way out is not current either, but nothing covers it:
+    //    [onClose] follows.
+    final ModalRoute<Object?>? route = _route;
+    if (route != null && !route.isActive) return;
+
+    // 2. Either signal covers the view, and both have to clear to uncover it.
+    final bool covered =
+        !_tickerMode!.value.enabled ||
+        (route != null && !route.isCurrent && _isUnderOpaqueRoute(route));
+    if (covered == _covered) return;
+
+    // 3. Remember it first, so a hook that throws is not called again.
+    _covered = covered;
+    covered ? onCovered() : onUncovered();
+  }
+
+  /// Whether the top route of [route]'s navigator hides what is below it.
+  bool _isUnderOpaqueRoute(ModalRoute<Object?> route) {
+    // The navigator offers no getter for its top route. A predicate that
+    // accepts the first route it is shown reads it and pops nothing.
+    late final Route<Object?> top;
+    route.navigator!.popUntil((Route<Object?> candidate) {
+      top = candidate;
+
+      return true;
+    });
+    _watchEnd(top);
+
+    return switch (top) {
+      TransitionRoute<Object?>(:final bool opaque) => opaque,
+      _ => false,
+    };
+  }
+
+  /// Checks the cover again when [top] closes.
+  ///
+  /// With a dialog between the view and [top], the view's route is not current
+  /// before and after, so nothing else reports the change in time. A dialog
+  /// that closes as it opens a page would cover the view only after the
+  /// transition. A page swiped back over a dialog would never uncover it: the
+  /// tickers return when the drag starts, while that page is still on top.
+  void _watchEnd(Route<Object?> top) {
+    // Every cancelled drag checks again under the same page, and a listener on
+    // a future cannot be removed: one per route is enough.
+    if (identical(top, _watchedTop)) return;
+
+    _watchedTop = top;
+    unawaited(
+      top.popped.whenComplete(() {
+        if (identical(top, _watchedTop)) _watchedTop = null;
+        _scheduleCoverCheck();
+      }),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -299,6 +437,47 @@ abstract class MagicStatefulViewState<
   ///
   /// Controller is available at this point.
   void onInit() {}
+
+  /// Called when a page covers the view, which stays mounted beneath it.
+  ///
+  /// Release a live resource here (a microphone, a camera, a socket) and take
+  /// it back in [onUncovered]. The two alternate, one call per change, and run
+  /// after the frame is built, so `setState` and a controller notification are
+  /// safe in both. Being covered does not rebuild the view.
+  ///
+  /// A page on the view's own navigator covers it in the frame of the push. A
+  /// page on an outer navigator, or another shell branch, is known only from
+  /// the tickers Flutter disables for what it no longer paints: an outer page
+  /// covers the view once its transition has ended. So does a page pushed on
+  /// the view's own navigator while a dialog is open.
+  ///
+  /// Only an opaque route covers. A dialog, a bottom sheet, a popup menu and a
+  /// `PageRoute` with `opaque: false` leave the view painted, on any navigator,
+  /// and call nothing.
+  ///
+  /// A view that is visible from its first frame gets no call. One that is
+  /// built already covered (an offstage branch, the lower page of a deep link)
+  /// gets this after its first frame, since [onInit] may have opened the
+  /// resource. A painted view inside `TickerMode(enabled: false)` counts as
+  /// covered. A view inside a `Hero` is covered when a push starts a flight
+  /// from it. In any other flight Flutter removes the view and builds it again,
+  /// so it gets [onClose] and then a new [onInit].
+  ///
+  /// The view's own page closing, or being replaced, is no cover: only
+  /// [onClose] runs, once the transition has ended. When an outer page replaces
+  /// a whole layout with no transition, this may run before [onClose].
+  void onCovered() {}
+
+  /// Called when the view shows again after [onCovered].
+  ///
+  /// It runs as the covering page starts to leave, not when its transition has
+  /// ended. A back gesture on the view's own navigator counts at the release,
+  /// so a cancelled drag calls nothing. On an outer navigator it counts from
+  /// the start of the drag, and a cancelled one calls this and then [onCovered]
+  /// again.
+  ///
+  /// A view disposed while covered gets [onClose] and never this.
+  void onUncovered() {}
 
   /// Called when view is disposed.
   ///

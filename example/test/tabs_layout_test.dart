@@ -1,3 +1,4 @@
+import 'package:example/resources/views/list_detail_view.dart';
 import 'package:example/resources/views/tabs_layout.dart';
 import 'package:example/routes/app.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,5 +55,36 @@ void main() {
     await tester.tap(find.text('Lists'));
     await tester.pumpAndSettle();
     expect(find.text(row), findsOneWidget);
+  });
+
+  testWidgets('a list stops its timer while the other tab covers it', (
+    tester,
+  ) async {
+    registerAppRoutes();
+    MagicRouter.instance.setInitialLocation('/lists');
+    await tester.pumpWidget(
+      WindTheme(
+        data: WindThemeData(),
+        child: MaterialApp.router(
+          routerConfig: MagicRouter.instance.routerConfig,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    MagicRoute.to('/lists/7');
+    await tester.pumpAndSettle();
+    expect(ListTimerController.instance.isRunning, isTrue);
+
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    final int seconds = ListTimerController.instance.seconds;
+    await tester.pump(const Duration(seconds: 5));
+    expect(ListTimerController.instance.isRunning, isFalse);
+    expect(ListTimerController.instance.seconds, seconds);
+
+    await tester.tap(find.text('Lists'));
+    await tester.pumpAndSettle();
+    expect(ListTimerController.instance.isRunning, isTrue);
   });
 }

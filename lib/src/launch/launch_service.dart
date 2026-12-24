@@ -1,21 +1,30 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../facades/log.dart';
+import '../support/magic_platform.dart';
 import 'launch_adapter.dart';
+import 'launch_settings.dart';
 
-/// Service for launching URLs, emails, phone calls, and SMS.
+/// Service for launching URLs, emails, phone calls, SMS and settings screens.
 ///
-/// This service provides a clean, testable API over the `url_launcher` package,
-/// automatically handling URI parsing, error catching, and logging.
+/// This service provides a clean, testable API over the `url_launcher` and
+/// `app_settings` packages, automatically handling URI parsing, error catching,
+/// and logging.
 class LaunchService {
   final LaunchAdapter _adapter;
+  final LaunchSettingsAdapter _settingsAdapter;
 
   /// Creates a new launch service instance.
   ///
-  /// Defaults to using [DefaultLaunchAdapter] if no adapter is provided.
-  LaunchService({LaunchAdapter? adapter})
-    : _adapter = adapter ?? DefaultLaunchAdapter();
+  /// Defaults to using [DefaultLaunchAdapter] and
+  /// [DefaultLaunchSettingsAdapter] if no adapter is provided.
+  LaunchService({
+    LaunchAdapter? adapter,
+    LaunchSettingsAdapter? settingsAdapter,
+  }) : _adapter = adapter ?? DefaultLaunchAdapter(),
+       _settingsAdapter = settingsAdapter ?? DefaultLaunchSettingsAdapter();
 
   /// Launches a URL using the specified mode.
   ///
@@ -119,6 +128,31 @@ class LaunchService {
     if (uri == null) return false;
 
     return _guard(uri, () => _adapter.canLaunch(uri));
+  }
+
+  /// Whether [settings] can open anything here: an iOS or Android device.
+  ///
+  /// False on the web (a phone browser reports iOS or Android), on an Apple TV
+  /// (which reports iOS), under `flutter-tester` and on desktop.
+  bool get canOpenSettings =>
+      !kIsWeb &&
+      !MagicPlatform.isTvOS &&
+      !MagicPlatform.isFlutterTester &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  /// Opens the [target] settings screen.
+  ///
+  /// Returns `false` without a call where [canOpenSettings] is false, and logs
+  /// and returns `false` when the platform throws.
+  Future<bool> settings([LaunchSettings target = LaunchSettings.app]) async {
+    if (!canOpenSettings) return false;
+
+    return _guard(Uri(scheme: 'settings', path: target.name), () async {
+      await _settingsAdapter.open(target);
+
+      return true;
+    });
   }
 
   Uri? _parse(String url) {
