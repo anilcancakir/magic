@@ -11,6 +11,169 @@ void main() {
     MagicApp.reset();
     Magic.flush();
     TitleManager.reset();
+    MagicRouter.reset();
+    Log.fake();
+  });
+
+  group('MagicTitle across routes', () {
+    late ValueNotifier<String> first;
+
+    setUp(() {
+      first = ValueNotifier<String>('First');
+      addTearDown(first.dispose);
+      MagicRoute.page(
+        '/',
+        () => ValueListenableBuilder<String>(
+          valueListenable: first,
+          builder: (_, String title, _) =>
+              MagicTitle(title: title, child: const Text('first')),
+        ),
+      ).title('Route first');
+      MagicRoute.page(
+        '/second',
+        () => const MagicTitle(title: 'Second', child: Text('second')),
+      ).title('Route second').transition(RouteTransition.fade);
+      MagicRoute.page('/plain', () => const Text('plain')).title('Route plain');
+      MagicRoute.page(
+        '/stacked',
+        () => const MagicTitle(title: 'Stacked', child: Text('stacked')),
+      ).stacked();
+    });
+
+    Future<void> mount(WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('to() keeps the new title, and back() the one before', (
+      tester,
+    ) async {
+      await mount(tester);
+      expect(MagicRoute.currentTitle, 'First');
+
+      MagicRoute.to('/second');
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Second');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'First');
+    });
+
+    testWidgets('replace() keeps the new title', (tester) async {
+      await mount(tester);
+
+      MagicRoute.replace('/second');
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Second');
+    });
+
+    testWidgets('a page without a MagicTitle shows its route title', (
+      tester,
+    ) async {
+      await mount(tester);
+
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Route plain');
+      expect(TitleManager.instance.overrideTitle, isNull);
+    });
+
+    testWidgets('a stacked page gives the title beneath back as it closes', (
+      tester,
+    ) async {
+      await mount(tester);
+
+      MagicRoute.to('/stacked');
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Stacked');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'First');
+    });
+
+    testWidgets('a title that changes beneath a pushed page waits for it', (
+      tester,
+    ) async {
+      await mount(tester);
+      MagicRoute.push('/stacked');
+      await tester.pumpAndSettle();
+
+      first.value = 'Changed';
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Stacked');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Changed');
+    });
+
+    testWidgets('a title that changes on a page on its way out stays off', (
+      tester,
+    ) async {
+      await mount(tester);
+      MagicRoute.to('/second');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('first'), findsOneWidget);
+
+      first.value = 'Changed';
+      await tester.pump();
+      expect(MagicRoute.currentTitle, 'Second');
+
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Second');
+    });
+
+    testWidgets('a title set by hand over a MagicTitle goes with its page', (
+      tester,
+    ) async {
+      await mount(tester);
+      MagicRoute.setTitle('By hand');
+
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Route plain');
+    });
+
+    testWidgets('a title set by hand over a stacked page goes with it', (
+      tester,
+    ) async {
+      await mount(tester);
+      MagicRoute.push('/stacked');
+      await tester.pumpAndSettle();
+      MagicRoute.setTitle('By hand');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'First');
+    });
+
+    testWidgets(
+      'a MagicTitle in a dialog shows, then gives the page its back',
+      (tester) async {
+        await mount(tester);
+
+        showDialog<void>(
+          context: MagicRouter.instance.navigatorKey.currentContext!,
+          builder: (_) =>
+              const MagicTitle(title: 'Dialog', child: Text('dialog')),
+        );
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Dialog');
+
+        MagicRouter.instance.navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'First');
+      },
+    );
   });
 
   group('MagicTitle — mount behavior', () {

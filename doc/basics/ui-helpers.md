@@ -497,7 +497,7 @@ The constructor accepts two required parameters:
 | `title` | `String` | The page title to display |
 | `child` | `Widget` | The subtree to render |
 
-`MagicTitle` calls `TitleManager.instance.setOverride(title)` in `initState`, updates it in `didUpdateWidget` when `title` changes, and clears the override in `dispose`. This makes it safe for data-dependent titles that resolve after the route is already mounted:
+`MagicTitle` sets the title override when it mounts, updates it when `title` changes, and clears its own in `dispose`, leaving the one another `MagicTitle` set since. This makes it safe for data-dependent titles that resolve after the route is already mounted:
 
 ```dart
 MagicTitle(

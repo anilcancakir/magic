@@ -303,10 +303,12 @@ class MagicRouter {
   >
   _branchPlaces = {};
 
-  /// Every `MagicTitle` mounted outside the branches, as a
-  /// [TitleManager.overrideOwner]. One around a layout keeps its title at a
-  /// sign-in, since it stays mounted and no page sets it again.
-  final Set<Object> _outerOwners = {};
+  /// Every mounted `MagicTitle` by [TitleManager.overrideOwner], in mount
+  /// order, with its title and the key of its page. `isOuter` marks one outside
+  /// the branches: one around a layout keeps its title at a sign-in, since it
+  /// stays mounted and no page sets it again.
+  final Map<Object, ({bool isOuter, LocalKey? page, String title})> _titles =
+      {};
 
   /// The page on top while no branch shows, by page key and location, or null.
   (LocalKey, String)? _topPage;
@@ -319,7 +321,7 @@ class MagicRouter {
 
   /// The page on top while it is the one that got its title back from
   /// [_coveredTitles]: those that closed above it, whose `MagicTitle` goes
-  /// after them, do not take that one away.
+  /// after them, do not take that one away, set by hand as it may be.
   (LocalKey, String)? _restoredPage;
 
   /// Counts the times another branch opened, for the middleware guard of the
@@ -2439,8 +2441,11 @@ class MagicRouter {
 
   /// Set the title override of a page in [branch], from [branchOf].
   ///
-  /// The title of a hidden or covered branch waits for the branch to show, and
-  /// one whose shell or person is gone has no title to set or clear any more.
+  /// A null [title] never takes away the title of another `MagicTitle`, and
+  /// gives the screen back to one still mounted on the page on top. The title
+  /// of a page beneath that one waits, and so does that of a hidden or covered
+  /// branch; one whose shell or person is gone has none to set or clear any
+  /// more.
   /// [owner] is the State that sets it, the same one until it clears it, and
   /// [page] the key of the page it sits in, or null outside a page.
   @internal
@@ -2451,9 +2456,12 @@ class MagicRouter {
     required Object owner,
   }) {
     GlobalKey<NavigatorState>? place = branch;
+    if (title == null) {
+      _titles.remove(owner);
+    } else {
+      _titles[owner] = (isOuter: branch == null, page: page, title: title);
+    }
     if (branch == null) {
-      title == null ? _outerOwners.remove(owner) : _outerOwners.add(owner);
-
       // The title of a covered page changes where it waits, not on screen. One
       // that goes takes only its own away: another may have mounted in its
       // place first.
@@ -2480,39 +2488,97 @@ class MagicRouter {
         }
       }
 
-      // The title of a covered layout waits with the branch it shows. One that
-      // goes leaves a title a page of that branch set since.
+      // The title of a covered layout waits with the branch it shows.
       place = _coveredBranchOf(page);
-      if (title == null &&
-          place != null &&
-          _branchPlaces[place]?.owner != owner) {
-        return;
-      }
-
-      // A page above the shell disposes after its close animation, when the
-      // open branch, or a page the layout covered, already has its title back.
-      if (title == null &&
-          place == null &&
-          (_shownBranch != null ||
-              (_restoredPage != null && _restoredPage == _topPage)) &&
-          TitleManager.instance.overrideOwner != owner) {
-        return;
-      }
     }
+
+    // A page disposes after its close animation, or after the page that
+    // replaced it mounted, when the title is someone else's by then.
     if (place == null || place == _shownBranch) {
-      TitleManager.instance.setOverride(title, owner: owner);
+      final TitleManager titles = TitleManager.instance;
+      if (title == null) {
+        // A title set by hand goes with the page it was set over, unless it
+        // is one a branch or an uncovered page got back.
+        final Object? showing = titles.overrideOwner;
+        final bool isRestored =
+            _shownBranch != null ||
+            (_restoredPage != null && _restoredPage == _topPage);
+        if (showing != owner &&
+            (showing != null || (branch == null && isRestored))) {
+          return;
+        }
+
+        final under = _titleOfPageOnTop();
+        titles.setOverride(under?.value.title, owner: under?.key);
+      } else if (!_isBeneath(
+        page,
+        showing: titles.overrideOwner,
+        top: _topPageKey,
+      )) {
+        titles.setOverride(title, owner: owner);
+      }
       return;
     }
 
     final waiting = _branchPlaces[place];
-    if (waiting != null) {
-      _branchPlaces[place] = (
-        stack: waiting.stack,
-        title: title,
-        owner: title == null ? null : owner,
-      );
+    if (waiting == null) return;
+    if (title == null) {
+      if (waiting.owner != owner && (waiting.owner != null || branch == null)) {
+        return;
+      }
+    } else if (_isBeneath(
+      page,
+      showing: waiting.owner,
+      top: _topPageKeyIn(waiting.stack, place),
+    )) {
+      return;
     }
+    _branchPlaces[place] = (
+      stack: waiting.stack,
+      title: title,
+      owner: title == null ? null : owner,
+    );
   }
+
+  /// The key of the page on top of the stack on screen.
+  LocalKey? get _topPageKey =>
+      _router?.routerDelegate.currentConfiguration.lastOrNull?.pageKey;
+
+  /// The key of the page on top of [branch] in [stack].
+  LocalKey? _topPageKeyIn(
+    RouteMatchList stack,
+    GlobalKey<NavigatorState> branch,
+  ) => stack.matches
+      .whereType<ShellRouteMatch>()
+      .where((shell) => shell.navigatorKey == branch)
+      .lastOrNull
+      ?.matches
+      .lastOrNull
+      ?.pageKey;
+
+  /// Whether a `MagicTitle` on [page] lies beneath the one of [showing], which
+  /// is on [top], the page on top of their stack.
+  bool _isBeneath(
+    LocalKey? page, {
+    required Object? showing,
+    required LocalKey? top,
+  }) =>
+      page != null &&
+      top != null &&
+      page != top &&
+      _titles[showing]?.page == top;
+
+  /// The `MagicTitle` mounted last on the page on top, or null.
+  MapEntry<Object, ({bool isOuter, LocalKey? page, String title})>?
+  _titleOfPageOnTop() {
+    final LocalKey? top = _topPageKey;
+    if (top == null) return null;
+
+    return _titles.entries.where((entry) => entry.value.page == top).lastOrNull;
+  }
+
+  /// Whether [owner] is a mounted `MagicTitle` outside the branches.
+  bool _isOuter(Object? owner) => _titles[owner]?.isOuter ?? false;
 
   /// The branch of the layout whose page is keyed [page], when something shows
   /// over that layout.
@@ -2672,7 +2738,7 @@ class MagicRouter {
 
       final place = _branchPlaces.remove(branch)!;
       if (shown.contains(branch)) {
-        final bool isOuter = _outerOwners.contains(place.owner);
+        final bool isOuter = _isOuter(place.owner);
         _branchPlaces[branch] = (
           stack: place.stack,
           title: isOuter ? place.title : null,
@@ -2692,7 +2758,7 @@ class MagicRouter {
     if (_shownBranch == null) return;
 
     final TitleManager titles = TitleManager.instance;
-    if (!_outerOwners.contains(titles.overrideOwner)) titles.setOverride(null);
+    if (!_isOuter(titles.overrideOwner)) titles.setOverride(null);
   }
 
   /// The branch each shell with branches in the stack on screen shows, covered
