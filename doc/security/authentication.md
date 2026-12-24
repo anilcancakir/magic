@@ -230,6 +230,8 @@ class MyGuard extends BaseGuard {
 Auth.manager.extend('myguard', (config) => MyGuard());
 ```
 
+Build a new guard in each call of the driver factory. `Auth.manager.forgetGuards()` and `Magic.flush()` dispose the `BaseGuard`s they drop, and a disposed guard takes no new `stateNotifier` listener. A guard that holds its own stream or timer overrides `dispose()` and calls `super.dispose()`. A guard that only implements `Guard` is never disposed by the manager.
+
 `startSession` marks the session as opened and moves the in-memory token before its first await, then persists the tokens, sets the user and caches it. Prefer it to `storeToken` followed by `setUser`: both mark a new session, so a boot-time user sync or a refresh still in the air ignores its answer, and both delete a stored refresh token the new session does not carry, but only `startSession` also deletes the stored access token when the login carries none and leaves the user alone when a newer sign-in began during its writes. `storeToken` names no account, so a held user stays beside the new token until your `setUser`; `startSession` drops a user of another account [as the token changes](#login--logout).
 
 ### Firebase Guard Example
