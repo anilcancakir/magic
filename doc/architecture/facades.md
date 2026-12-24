@@ -221,6 +221,7 @@ await Http.delete('/user', data: {'password': '...'}, query: {'force': 1});
 
 // Options for one request, before the verb
 await Http.timeout(const Duration(seconds: 4)).retry(3).get('/users');
+await Http.withoutSession.post('/auth/login', data: {...});
 
 // RESTful shortcuts
 await Http.index('users');

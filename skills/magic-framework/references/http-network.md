@@ -194,7 +194,7 @@ Files parameter accepts:
 
 ### Timeout and Retry per Request
 
-`Http.timeout(Duration)` and `Http.retry(int times, {Duration? delay})` return an immutable `PendingRequest` with `timeout`, `retry`, `get`, `post`, `put`, `patch` and `delete`.
+`Http.timeout(Duration)`, `Http.retry(int times, {Duration? delay})` and the getter `Http.withoutSession` return an immutable `PendingRequest` with `timeout`, `retry`, `withoutSession`, `get`, `post`, `put`, `patch` and `delete`.
 
 ```dart
 final response = await Http.timeout(const Duration(seconds: 4))
@@ -207,7 +207,8 @@ final response = await Http.timeout(const Duration(seconds: 4))
 - Tried again: `MagicNetworkFailure.connection`, `MagicNetworkFailure.timeout`, 502, 503, 504. Final: every other status (500 and all 4xx included), `certificate`, `unknown`. The last answer is returned as it is.
 - The wait is `delay` (default 200 ms), doubled per attempt, plus up to half as jitter. A `Retry-After` in seconds replaces it up to 10; a longer one ends the retries.
 - Interceptors hear a retried request ONCE: one `onRequest`, then `onResponse` or `onError` with the final answer, all attempts under one request id and with the headers of that `onRequest`. A token another request refreshed during a wait is not picked up: that attempt ends in a 401 the caller reads.
-- `patch`, `timeout`, `retry` and a `delete` with `data` or `query` need a driver that implements `SendsRequests` (`send(MagicRequest, MagicRequestOptions)`) beside `NetworkDriver`; `DioNetworkDriver` and `FakeNetworkDriver` do. Any other driver gets an `UnsupportedError`. Never add a member or a parameter to `NetworkDriver` itself: every class that implements it would stop compiling.
+- `withoutSession` is for a public request sent while a session is open (a sign-in, a one-time code): `await Http.withoutSession.post('/auth/login', data: payload)`. No token is attached whoever signs in or out meanwhile, and a 401 comes back without a refresh or a sign-out. An auth header passed in `headers` is kept, and its 401 leaves the open session alone too. App interceptors still run and read `MagicRequest.withoutSession`; one that attaches a session credential must skip such a request. Never build a second driver for this.
+- `patch`, `timeout`, `retry`, `withoutSession` and a `delete` with `data` or `query` need a driver that implements `SendsRequests` (`send(MagicRequest, MagicRequestOptions)`) beside `NetworkDriver`; `DioNetworkDriver` and `FakeNetworkDriver` do. Any other driver gets an `UnsupportedError`. A custom one that builds its own `MagicRequest` for its interceptors copies `withoutSession` onto it. Never add a member or a parameter to `NetworkDriver` itself: every class that implements it would stop compiling.
 
 ## MagicResponse API
 
