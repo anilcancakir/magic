@@ -794,6 +794,47 @@ void main() {
       });
     }
 
+    /// Opens the shop over `/cover`, then its other tab and the shop again,
+    /// which mounts `/cover` anew beneath it.
+    Future<void> remountCover(WidgetTester tester) async {
+      registerCover('cover', title: 'Cover');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      MagicRoute.setTitle('Shop of Ann');
+      await tab(tester, 1);
+      expect(find.text('cover', skipOffstage: false), findsNothing);
+      await tab(tester, 0);
+      expect(find.text('cover', skipOffstage: false), findsOneWidget);
+    }
+
+    testWidgets('a page that mounts again under an open tab keeps its title '
+        'until the tab closes', (tester) async {
+      await remountCover(tester);
+      expect(MagicRoute.currentTitle, 'Shop of Ann');
+
+      await back(tester);
+
+      expect(find.text('cover'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Cover');
+    });
+
+    testWidgets('a page opened again over the tab it mounted under takes its '
+        'title along as it closes', (tester) async {
+      await remountCover(tester);
+
+      await go(tester, '/cover');
+      expect(MagicRoute.currentTitle, 'Cover');
+      await back(tester);
+
+      expect(page('shop'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Shop of Ann');
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Cover');
+    });
+
     testWidgets('closes for a page of the first, over its place', (
       tester,
     ) async {

@@ -2401,6 +2401,18 @@ class MagicRouter {
       });
       if (isWaiting) return;
 
+      // A page that mounts while a branch shows over it, as when that branch
+      // opens again with its whole stack, has no title waiting yet.
+      if (title != null && _shownBranch != null) {
+        final (LocalKey, String)? covered = _pageKeysOf(
+          _router!.routerDelegate.currentConfiguration,
+        ).where((candidate) => candidate.$1 == page).firstOrNull;
+        if (covered != null) {
+          _coveredTitles[covered] = (title: title, owner: owner);
+          return;
+        }
+      }
+
       // A page above the shell disposes after its close animation, when the
       // open branch, or a page the layout covered, already has its title back.
       if (title == null &&
@@ -2507,10 +2519,7 @@ class MagicRouter {
     RouteMatchList stack, {
     required GlobalKey<NavigatorState>? shown,
   }) {
-    final List<(LocalKey, String)> pages = [
-      for (final (RouteMatch match, _) in _pagesOf(stack))
-        (match.pageKey, match.matchedLocation),
-    ];
+    final List<(LocalKey, String)> pages = _pageKeysOf(stack);
     final (LocalKey, String)? under = _topPage;
     _topPage = shown == null ? pages.lastOrNull : null;
     if (_topPage != under) _restoredPage = null;
@@ -2525,6 +2534,12 @@ class MagicRouter {
 
     return true;
   }
+
+  /// Every page of [stack], bottom first, as [_coveredTitles] names it.
+  static List<(LocalKey, String)> _pageKeysOf(RouteMatchList stack) => [
+    for (final (RouteMatch match, _) in _pagesOf(stack))
+      (match.pageKey, match.matchedLocation),
+  ];
 
   /// Give the page on top the title it had when a branch showed over it.
   void _restoreCoveredTitle() {
