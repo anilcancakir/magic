@@ -388,7 +388,7 @@ Messages are resolved via the `Translator`.
 - **Key pattern:** `validation.{rule_name}` (e.g., `validation.required`).
 - **Placeholders:** `:attribute` (humanized field name), `:min`, `:max`, `:other`, etc.
 - **Attribute humanization:** `first_name` becomes `"first name"`. Override via the `attributes` key in your validation JSON.
-- **Sized rules:** `Min`, `Max` and `Between` use `validation.{rule_name}.{string|numeric|list}`; a flat `validation.min` string is never read.
+- **Sized rules:** `Min`, `Max`, `Between`, `Gt`, `Gte`, `Lt` and `Lte` use `validation.{rule_name}.{string|numeric|list}`; a flat `validation.min` string is never read.
 
 Example `assets/lang/en/validation.json`:
 
@@ -398,7 +398,8 @@ Example `assets/lang/en/validation.json`:
   "email": "The :attribute must be a valid email address.",
   "min": {
     "string": "The :attribute must be at least :min characters.",
-    "numeric": "The :attribute must be at least :min."
+    "numeric": "The :attribute must be at least :min.",
+    "list": "The :attribute must have at least :min items."
   },
   "attributes": {
     "email": "email address"

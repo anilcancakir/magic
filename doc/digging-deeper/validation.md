@@ -618,7 +618,7 @@ Define validation messages in your language files:
 }
 ```
 
-`Min`, `Max` and `Between` ask for the key of the value they sized: `string`, `numeric` or `list`. Nest the three under the rule name; a flat `"min"` string is never read, and the error then shows as the raw key.
+`Min`, `Max`, `Between`, `Gt`, `Gte`, `Lt` and `Lte` ask for the key of the value they sized: `string`, `numeric` or `list`. Nest the three under the rule name; a flat `"min"` string is never read, and the error then shows as the raw key.
 
 ### Attribute Names
 
