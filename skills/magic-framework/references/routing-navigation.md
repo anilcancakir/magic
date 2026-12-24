@@ -344,9 +344,13 @@ MagicRouter.instance.defaultStacked = true;
 MagicRouter.instance.defaultTransition = RouteTransition.platform;
 ```
 
+The browser's Back and Forward ask the `redirectTarget` of every page in the stack they bring back, pushed ones included, once each and before one shows. A redirect is followed; a guard that throws is logged and the page that was showing stays, as a new browser entry. A guard that changes the auth state on the way has the pages asked again, five times at most, and the page that stays after a throw is asked too. An auth change still asks the page at the base only.
+
 Leave `defaultStacked` off on web: `go()` already gives a working browser Back. A route you do stack still owns the address bar there, because the router turns on go_router's `optionURLReflectsImperativeAPIs`, so a pushed detail page shows its own url and can be deep-linked. That flag covers every push (`MagicRoute.push()`, a go_router `context.push`), and a reload brings back only the path: no go_router `extra`, and no page beneath for `back()` without a `fallback`. On the web `back()` closes a page pushed by `to()` / `MagicRoute.push()` through the browser's own Back rather than adding an entry, so a later browser Back does not reopen it, only while the router can vouch for the entry before (pushed over a reported stack, browser still on that push's entry). `Navigator.pop`/`popUntil`, a go_router `context.push`, two pushes in one frame, and anything after an in-app close close the old way and add an entry. No route gets an `onExit` for this (measured in Chrome only).
 
 `back()` still prefers the native pop (after the web step back above), so the history fallback keeps covering unstacked routes. A second `back()` before the browser answers a step back does nothing, and a `to()`/`push()`/`replace()` issued meanwhile waits for it.
+
+On the web the browser's Back and Forward, and a `back()`/`backTo()` that steps the browser back, ask the `redirectTarget` of every page they bring back before one shows. A guard that throws keeps the page on screen, and `back()` can be called again. On a phone `back()` asks the page at the base only, and `backTo()` to a page in the stack, a swipe or `Navigator.pop` asks nothing.
 
 `toNamed()` resolves the name to a location and hands it to `to()`, so a stacked route pushes whichever verb reaches it. The page type is `MagicPlatformPage`, exported for a type check and never constructed by hand.
 

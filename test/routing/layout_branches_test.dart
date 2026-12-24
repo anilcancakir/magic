@@ -2812,6 +2812,143 @@ void main() {
       expect(path(), '/orders');
     });
 
+    for (final (String where, bool isOpenTab) in [
+      ('another tab', false),
+      ('the open tab', true),
+    ]) {
+      testWidgets('a guard that throws on Back into $where keeps the page and '
+          'the place of its tab', (tester) async {
+        Kernel.register('broken', () => _Broken());
+        register(
+          more: () => MagicRoute.page(
+            '/orders/broken/page',
+            () => const _Scrolling('broken'),
+          ).stacked().middleware(['broken']),
+        );
+        _Broken.isBroken = false;
+        addTearDown(() => _Broken.isBroken = false);
+        await mountWeb(tester, '/orders');
+        await go(tester, '/orders/broken/page');
+        final RouteInformation broken = entry();
+        await go(tester, isOpenTab ? '/orders/7' : '/settings/password');
+        final String label = isOpenTab ? 'order 7' : 'password';
+        final State before = stateOf(tester, label);
+        _Broken.isBroken = true;
+
+        await browserTo(tester, broken);
+        expect(stateOf(tester, label), same(before));
+        expect(page(label), findsOneWidget);
+        expect(find.text('open ${isOpenTab ? 1 : 2}'), findsOneWidget);
+
+        _Broken.isBroken = false;
+        await tab(tester, 0);
+        await tab(tester, isOpenTab ? 1 : 2);
+        expect(stateOf(tester, label), same(before));
+        expect(page(label), findsOneWidget);
+      });
+    }
+
+    for (final bool isThrown in [true, false]) {
+      testWidgets(
+        'a Back that ${isThrown ? 'throws' : 'is redirected to a '
+                  'page that throws'} keeps the title of a page another layout '
+        'covers',
+        (tester) async {
+          Kernel.register('gate', () => _Gate());
+          Kernel.register('broken', () => _Broken());
+          addTearDown(() => _Broken.isBroken = false);
+          _Broken.isBroken = false;
+          register(
+            more: () => MagicRoute.page(
+              '/orders/gated/page',
+              () =>
+                  const MagicTitle(title: 'Gated', child: _Scrolling('gated')),
+            ).middleware([isThrown ? 'broken' : 'gate']).stacked(),
+          );
+          MagicRoute.page(
+            '/failing',
+            () => const Text('failing'),
+          ).middleware(['broken']);
+          MagicRoute.group(
+            layout: (child) => _TabLayout(tabs: 1, child: child),
+            branches: ['/shop'],
+            routes: () {
+              MagicRoute.page(
+                '/shop',
+                () => const _Scrolling('shop'),
+              ).stacked();
+            },
+          );
+          await mountWeb(tester, '/orders');
+          await go(tester, '/orders/gated/page');
+          final RouteInformation gated = entry();
+          expect(MagicRoute.currentTitle, 'Gated');
+          await go(tester, '/shop');
+          _Broken.isBroken = true;
+          _Gate.closed = true;
+          _Gate.redirect = '/failing';
+
+          await browserTo(tester, gated);
+          expect(page('shop'), findsOneWidget);
+
+          _Broken.isBroken = false;
+          _Gate.closed = false;
+          await browserTo(tester, gated);
+          expect(page('gated'), findsOneWidget);
+          expect(MagicRoute.currentTitle, 'Gated');
+        },
+      );
+    }
+
+    for (final bool canDismiss in [false, true]) {
+      testWidgets(
+        canDismiss
+            ? 'a redirected Back that closes a sheet forgets the page beneath'
+            : 'a redirected Back that a sheet refuses keeps the title beneath',
+        (tester) async {
+          bool isDismissible = canDismiss;
+          register(
+            more: () {
+              MagicRoute.page(
+                '/orders/gated/page',
+                () => const MagicTitle(
+                  title: 'Gated',
+                  child: _Scrolling('gated'),
+                ),
+              ).title('Item').middleware(['gate']).stacked();
+              MagicRoute.page(
+                '/orders/add/sheet',
+                () => const SizedBox(height: 200, child: Text('sheet')),
+              ).overlay(base: '/orders', canDismiss: () => isDismissible);
+            },
+          );
+          await mountWeb(tester, '/orders');
+          await go(tester, '/orders/gated/page');
+          final RouteInformation gated = entry();
+          await go(tester, '/orders/add/sheet');
+          expect(find.text('sheet'), findsOneWidget);
+          _Gate.closed = true;
+          _Gate.redirect = '/settings';
+
+          await browserTo(tester, gated);
+          expect(page('settings'), canDismiss ? findsOneWidget : findsNothing);
+
+          _Gate.closed = false;
+          isDismissible = true;
+          if (canDismiss) {
+            await tab(tester, 1);
+            expect(page('orders'), findsOneWidget);
+            return;
+          }
+
+          await browserTo(tester, gated);
+          expect(find.text('sheet'), findsNothing);
+          expect(page('gated'), findsOneWidget);
+          expect(MagicRoute.currentTitle, 'Gated');
+        },
+      );
+    }
+
     testWidgets('back() in a branch opened again does not leave it', (
       tester,
     ) async {

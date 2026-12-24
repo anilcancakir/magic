@@ -59,6 +59,8 @@ Middleware has two hooks, and you pick the one that matches the intent:
 - **`redirectTargetFor(Uri uri, String location)`** for a redirect guard that needs the query string. The router calls it for every guard with the full navigated URI and the matched location; the default returns `redirectTarget(location)`, so override it only when the path is not enough (see [Keeping the query](#keeping-the-query)).
 - **`handle(void Function() next)`** for async, non-redirecting concerns (logging, a blocked-state screen). Call `next()` to allow, skip it to block. Both hooks default to allow, so override only the one you need.
 
+On the web, the browser's Back and Forward bring back a whole stack of pages. Each page of it is asked once before any of them shows, the ones beneath the top included. A redirect is followed as on any navigation. A `redirectTarget` that throws is logged and stops the navigation: the page that was showing stays, and the address returns to it.
+
 > [!IMPORTANT]
 > Prefer `redirectTarget` for redirects. Redirecting with an imperative `MagicRoute.to()` from inside `handle()` runs after the route has already mounted, so it remounts the destination view and recreates its state.
 
