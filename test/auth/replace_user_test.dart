@@ -250,7 +250,7 @@ void main() {
       await signingIn;
 
       expect(await Future.wait(answers), everyElement(isFalse));
-      expect(seen, [null, 'Other']);
+      expect(seen, ['Other']);
       expect(await cachedName(), 'Other');
     });
 

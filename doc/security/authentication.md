@@ -230,7 +230,7 @@ class MyGuard extends BaseGuard {
 Auth.manager.extend('myguard', (config) => MyGuard());
 ```
 
-`startSession` marks the session as opened and moves the in-memory token before its first await, then persists the tokens, sets the user and caches it. Prefer it to `storeToken` followed by `setUser`: both mark a new session, so a boot-time user sync or a refresh still in the air ignores its answer, and both delete a stored refresh token the new session does not carry, but only `startSession` also deletes the stored access token when the login carries none and leaves the user alone when a newer sign-in began during its writes.
+`startSession` marks the session as opened and moves the in-memory token before its first await, then persists the tokens, sets the user and caches it. Prefer it to `storeToken` followed by `setUser`: both mark a new session, so a boot-time user sync or a refresh still in the air ignores its answer, and both delete a stored refresh token the new session does not carry, but only `startSession` also deletes the stored access token when the login carries none and leaves the user alone when a newer sign-in began during its writes. `storeToken` names no account, so a held user stays beside the new token until your `setUser`; `startSession` drops a user of another account [as the token changes](#login--logout).
 
 ### Firebase Guard Example
 
@@ -426,6 +426,22 @@ class AuthController extends MagicController with ValidatesRequests {
   }
 }
 ```
+
+### Signing In Over a Session
+
+`Auth.login()` can run while somebody is signed in: a guest who signs in to an account, a handoff, a device code. When the new user is another account, the first one is dropped in the turn the token changes, so nothing reads the first user beside the second one's token:
+
+| Moment | `Auth.user()`, `Auth.id()`, `Auth.check()` | `Auth.stateNotifier` |
+|:---|:---|:---|
+| The token is being stored | `null`, `null`, `false` | Does not move |
+| The new user is set | The new account | Moves once |
+| The vault refused the token and `login()` throws | The first account again, with its token | Moves once |
+
+The switch does not notify while nobody is held, because a listener would take it for a sign-out. The router therefore keeps the page, protected or not, and asks its middleware again when the new user is set. A navigation made in between asks them too, and they find a guest. `SessionScope` resets once for the new account, and not at all after a failure. No `AuthLogout` is dispatched, and `AuthLogin` follows as for any sign-in.
+
+Work that runs beside the interface, such as a background sync, should compare `Auth.id()` with the account it began for before each request, and stop when it differs.
+
+The same account signing in again keeps its user until the new copy replaces it.
 
 ### Logout Flow
 

@@ -32,23 +32,6 @@ class _RecordingListener<T extends MagicEvent> extends MagicListener<T> {
   Future<void> handle(T event) async => received.add(event);
 }
 
-/// A driver that answers each GET when the test completes it.
-class _ManualDriver extends FakeNetworkDriver {
-  final List<Completer<MagicResponse>> requests = <Completer<MagicResponse>>[];
-
-  @override
-  Future<MagicResponse> get(
-    String url, {
-    Map<String, dynamic>? query,
-    Map<String, String>? headers,
-  }) {
-    final request = Completer<MagicResponse>();
-    requests.add(request);
-
-    return request.future;
-  }
-}
-
 void main() {
   late BearerTokenGuard guard;
   late SerialHoldingVault vault;
@@ -71,18 +54,6 @@ void main() {
     guard.stateNotifier.addListener(
       () => seen.add((guard.user<_User>()?.name, guard.cachedToken)),
     );
-  }
-
-  /// Run [action] once, when the guard first notifies that nobody is held.
-  void whenDropped(void Function() action) {
-    late final VoidCallback listener;
-    listener = () {
-      if (guard.check()) return;
-
-      guard.stateNotifier.removeListener(listener);
-      action();
-    };
-    guard.stateNotifier.addListener(listener);
   }
 
   setUp(() {
@@ -114,21 +85,46 @@ void main() {
 
       final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Second'));
 
-      // The same turn: whoever works for the first account has stopped before
-      // a request can carry the second one's token.
-      expect(seen, [(null, 'token-1')]);
+      // Already in the same turn.
       expect(guard.cachedToken, 'token-2');
+      expect(guard.user<_User>(), isNull);
       expect(guard.check(), isFalse);
       expect(guard.id(), isNull);
-      expect(guard.isSwitchingAccount, isTrue);
 
       await vault.started.future;
+      expect(guard.check(), isFalse);
       vault.release.complete();
       await signingIn;
 
-      expect(seen, [(null, 'token-1'), ('Second', 'token-2')]);
-      expect(guard.isSwitchingAccount, isFalse);
+      expect(guard.user<_User>()?.name, 'Second');
       expect(await cachedName(), 'Second');
+    });
+
+    test('shows nobody at every step until the new user is set', () async {
+      await signIn();
+
+      var signedIn = false;
+      final read = <(String?, String?)>{};
+      void readEveryMicrotask() {
+        read.add((guard.user<_User>()?.name, guard.cachedToken));
+        if (!signedIn) scheduleMicrotask(readEveryMicrotask);
+      }
+
+      final signingIn = guard
+          .login({'token': 'token-2'}, _user(2, 'Second'))
+          .whenComplete(() => signedIn = true);
+      readEveryMicrotask();
+      await signingIn;
+
+      expect(read, {(null, 'token-2'), ('Second', 'token-2')});
+    });
+
+    test('notifies once, with the new user already held', () async {
+      await signIn();
+
+      await guard.login({'token': 'token-2'}, _user(2, 'Second'));
+
+      expect(seen, [('Second', 'token-2')]);
     });
 
     test('is one AuthLogin and no AuthLogout', () async {
@@ -152,51 +148,6 @@ void main() {
       await signingIn;
       expect(guard.user<_User>()?.name, 'Other');
     });
-
-    test('drops an answer about the old account sent as it began', () async {
-      await signIn();
-      final driver = _ManualDriver();
-      Magic.app.setInstance('network', driver);
-      vault.holdPut = 'auth_token';
-      late Future<_User?> refreshing;
-      whenDropped(() => refreshing = guard.refreshUser<_User>());
-
-      final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Second'));
-      driver.requests.single.complete(
-        MagicResponse(data: {'id': 1, 'name': 'Late'}, statusCode: 200),
-      );
-
-      expect(await refreshing, isNull);
-      expect(guard.check(), isFalse);
-
-      vault.release.complete();
-      await signingIn;
-      expect(guard.user<_User>()?.name, 'Second');
-    });
-
-    test('keeps the credential of a request the drop made', () async {
-      Magic.singleton('auth', AuthManager.new);
-      Config.set('auth', <String, dynamic>{
-        'defaults': <String, dynamic>{'guard': 'api'},
-        'guards': <String, dynamic>{
-          'api': <String, dynamic>{'driver': 'under-test'},
-        },
-      });
-      Auth.manager
-        ..extend('under-test', (_) => guard)
-        ..forgetGuards();
-      addTearDown(() {
-        Auth.manager.forgetGuards();
-        Config.set('auth', <String, dynamic>{});
-      });
-      await signIn();
-      late String? Function()? kept;
-      whenDropped(() => kept = AuthInterceptor().noteCredential());
-
-      await guard.login({'token': 'token-2'}, _user(2, 'Second'));
-
-      expect(kept?.call(), 'Bearer token-1');
-    });
   });
 
   test('the same account signing in again keeps its user on screen', () async {
@@ -206,7 +157,6 @@ void main() {
     final signingIn = guard.login({'token': 'token-2'}, _user('1', 'Again'));
     await vault.started.future;
     expect(guard.user<_User>()?.name, 'First');
-    expect(guard.isSwitchingAccount, isFalse);
 
     vault.release.complete();
     await signingIn;
@@ -225,8 +175,7 @@ void main() {
       );
 
       expect(guard.user<_User>(), same(first));
-      expect(guard.isSwitchingAccount, isFalse);
-      expect(seen, [(null, 'token-1'), ('First', 'token-1')]);
+      expect(seen, [('First', 'token-1')]);
       expect(await Vault.get('auth_token'), 'token-1');
       expect(await cachedName(), 'First');
       expect(logins.received, isEmpty);
@@ -255,6 +204,23 @@ void main() {
       expect(guard.user<_User>()?.name, 'Edited');
     });
 
+    test('leaves a user from before a restored token refused', () async {
+      await signIn();
+      // Another browser tab signed in; its account is not known here yet.
+      await vault.put('auth_token', 'token-2');
+      await guard.loadTokenToCache();
+      vault.refuseValue = 'token-3';
+
+      await expectLater(
+        guard.login({'token': 'token-3'}, _user(3, 'Third')),
+        throwsStateError,
+      );
+
+      expect(guard.user<_User>()?.name, 'First');
+      expect(guard.cachedToken, 'token-2');
+      expect(await guard.replaceUser(_user(1, 'After')), isFalse);
+    });
+
     test('of the same account notifies nobody', () async {
       await signIn();
       vault.refuseValue = 'token-2';
@@ -279,7 +245,7 @@ void main() {
       vault.release.complete();
       await Future.wait([second, third]);
 
-      expect(seen, [(null, 'token-1'), ('Third', 'token-3')]);
+      expect(seen, [('Third', 'token-3')]);
       expect(logins.received.single.user.authIdentifier, 3);
       expect(await Vault.get('auth_token'), 'token-3');
       expect(await cachedName(), 'Third');
@@ -299,24 +265,8 @@ void main() {
       vault.release.complete();
       await Future.wait([second, third]);
 
-      expect(seen, [(null, 'token-1'), ('First', 'token-1')]);
+      expect(seen, [('First', 'token-1')]);
       expect(await Vault.get('auth_token'), 'token-1');
-    });
-
-    test('keep the one a listener of the drop began', () async {
-      await signIn();
-      late Future<void> third;
-      whenDropped(
-        () => third = guard.login({'token': 'token-3'}, _user(3, 'Third')),
-      );
-
-      await guard.login({'token': 'token-2'}, _user(2, 'Second'));
-      await third;
-
-      expect(guard.user<_User>()?.name, 'Third');
-      expect(guard.cachedToken, 'token-3');
-      expect(await Vault.get('auth_token'), 'token-3');
-      expect(logins.received.single.user.authIdentifier, 3);
     });
   });
 
@@ -332,7 +282,6 @@ void main() {
 
     expect(logouts.received.single.user?.authIdentifier, 1);
     expect(guard.check(), isFalse);
-    expect(guard.isSwitchingAccount, isFalse);
     expect(await Vault.get('auth_token'), isNull);
     expect(await cachedName(), isNull);
   });

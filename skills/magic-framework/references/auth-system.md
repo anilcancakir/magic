@@ -152,6 +152,10 @@ ValueListenableBuilder(
 )
 ```
 
+### Signing In Over a Session
+
+`Auth.login()` to another account while somebody is signed in drops the first user in the turn the token changes: `Auth.user()` and `Auth.id()` are null and `Auth.check()` is false until the new user is set. `Auth.stateNotifier` stays still for that moment and bumps once with the new user, so the router keeps its page. A failed vault write throws, brings the first user and token back and bumps once. No `AuthLogout`. The same account signing in again keeps its user. A background worker compares `Auth.id()` with the account it began for before each request; the notifier alone tells it too late.
+
 ### Get a Specific Guard
 
 ```dart

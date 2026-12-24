@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../auth/settled_auth_state.dart';
 import '../facades/auth.dart';
 import '../facades/log.dart';
 import '../foundation/magic.dart';
@@ -45,10 +44,7 @@ class SessionScope {
   /// The notifier [attach] subscribed to, held so [detach] unsubscribes from
   /// that exact instance: re-binding the guard hands back a different notifier
   /// through the facade. Doubles as the attached flag.
-  ///
-  /// Settled, so a sign-in to another account that fails and brings the first
-  /// one back is no change of identity.
-  static Listenable? _notifier;
+  static ValueNotifier<int>? _notifier;
 
   /// Non-controller holders (repositories) reset alongside the controllers.
   static final Set<SessionScoped> _holders = <SessionScoped>{};
@@ -70,7 +66,7 @@ class SessionScope {
     // the first REAL change is the first one that resets.
     sync();
 
-    _notifier = SettledAuthState(Auth.guard())..addListener(sync);
+    _notifier = Auth.stateNotifier..addListener(sync);
   }
 
   /// Unsubscribes from auth state changes and forgets the recorded identity.

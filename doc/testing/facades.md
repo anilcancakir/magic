@@ -59,7 +59,7 @@ All fake types are exported from `package:magic/testing.dart`. Import them along
 
 `Auth.fake()` replaces the real `AuthManager` with a `FakeAuthManager` that routes all guard operations through an in-memory `_FakeGuard`. No platform channels, no secure storage, no token refresh calls. `login()` and `logout()` still dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, so a listener registered with `Event.listen` observes a faked session the same way it would a real one.
 
-`login()`, `logout()`, `Auth.guard().setUser(user)` and an `Auth.replaceUser(user)` that answers `true` each notify `Auth.stateNotifier` once, so a mounted widget that listens to it rebuilds in a test as it does in the app.
+`login()`, `logout()`, `Auth.guard().setUser(user)` and an `Auth.replaceUser(user)` that answers `true` each notify `Auth.stateNotifier` once, so a mounted widget that listens to it rebuilds in a test as it does in the app. The fake signs in in one step, so the moment in which a [sign-in over a session](../security/authentication.md#login--logout) holds nobody does not exist there.
 
 **Signature:**
 

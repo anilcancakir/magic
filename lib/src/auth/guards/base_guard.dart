@@ -71,17 +71,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
   /// The user [startSession] dropped for a sign-in to another account that is
   /// still storing its token, who comes back when it fails.
-  Authenticatable? _switchingFrom;
-
-  /// Whether a sign-in to another account has dropped the held user and has
-  /// not set its own yet.
-  ///
-  /// [check] is false meanwhile, as after a sign-out. A listener of
-  /// [stateNotifier] that treats a sign-out as final (it navigates, or forgets
-  /// something the next session needs) reads this to wait: another
-  /// notification follows with the new user, with the earlier one after a
-  /// failure, or with nobody after a sign-out.
-  bool get isSwitchingAccount => _switchingFrom != null;
+  Authenticatable? _droppedUser;
 
   /// Whether the held user was signed in before the token now held, which a
   /// restore read from the vault (another browser tab signed in there). The
@@ -157,7 +147,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   @override
   void setUser(Authenticatable user) {
     _user = user;
-    _switchingFrom = null;
+    _droppedUser = null;
     _userPredatesToken = false;
     stateNotifier.value++;
   }
@@ -234,13 +224,16 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// had just written (0.0.18). Use this from [login] rather than
   /// [storeToken] followed by [setUser].
   ///
-  /// A held user of another account is dropped, and [stateNotifier] moved,
-  /// before the token changes, so nobody works for that account with this
-  /// one's token. From then until [user] is set [check] is false and
-  /// [isSwitchingAccount] true. A write that fails brings the earlier user
-  /// back beside the earlier token, with one notification. The same account
-  /// signing in again keeps its user until [user] replaces it. [AuthLogout] is
-  /// dispatched for neither: that session was replaced, not signed out.
+  /// A held user of another account is dropped in the turn the token changes,
+  /// so nobody reads that account beside this one's token: until [user] is
+  /// set, [check] is false and [id] null. [stateNotifier] does not move for
+  /// the drop, only once [user] is set. A listener told in between would take
+  /// it for a sign-out: a router guard would leave the page, and what waits
+  /// for the next session would be thrown away. A write that fails brings the
+  /// earlier user back beside the earlier token and moves [stateNotifier]
+  /// once, for whoever read nobody meanwhile. The same account signing in
+  /// again keeps its user until [user] replaces it. [AuthLogout] is dispatched
+  /// for neither: that session was replaced, not signed out.
   ///
   /// Dispatches [AuthLogin] last, and awaits its listeners (a throwing one is
   /// logged by the dispatcher, never rethrown here), so a listener doing slow
@@ -254,7 +247,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     String? token,
     String? refreshToken,
   }) async {
-    if (!_dropOtherAccount(user)) return;
+    final held = _user;
+    if (held != null && !_isHeld(user)) {
+      _droppedUser = held;
+      _user = null;
+    }
 
     final epoch = ++_sessionEpoch;
 
@@ -303,22 +300,6 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     }
 
     await Event.dispatch(AuthLogin(signedIn));
-  }
-
-  /// Drop the held user when [user] is another account, answering false when a
-  /// listener began a sign-in or a sign-out of its own, which is newer.
-  ///
-  /// Runs before [_sessionEpoch] and the token move: a request a listener makes
-  /// here is still the earlier session's, and keeps that session's credential.
-  bool _dropOtherAccount(Authenticatable user) {
-    if (guest || _isHeld(user)) return true;
-
-    final epoch = _sessionEpoch;
-    _switchingFrom = _user;
-    _user = null;
-    stateNotifier.value++;
-
-    return _sessionEpoch == epoch;
   }
 
   /// Delete both stored tokens of a sign-in that a sign-out won over, whose
@@ -414,7 +395,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
         _committedToken = token;
 
         // The session the dropped user would come back to is gone.
-        if (newSession) _switchingFrom = null;
+        if (newSession) _droppedUser = null;
       }
     } catch (error, stack) {
       if (revertible && _sessionEpoch == epoch && _cachedToken == token) {
@@ -430,9 +411,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     } finally {
       if (_signingIn == epoch) _signingIn = null;
 
-      // Last, so a listener finds a session it can use.
-      final earlier = _switchingFrom;
-      if (reverted && earlier != null) setUser(earlier);
+      // Last, so a listener finds a session it can use. Not through [setUser],
+      // which would clear [_userPredatesToken]: the token that came back is no
+      // better known than before.
+      final dropped = _droppedUser;
+      if (reverted && dropped != null) {
+        _user = dropped;
+        _droppedUser = null;
+        stateNotifier.value++;
+      }
     }
   }
 
@@ -719,7 +706,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   Future<void> logout() async {
     _sessionEpoch++;
     _signingOut++;
-    final previous = _user ?? _switchingFrom;
+    final previous = _user ?? _droppedUser;
 
     Object? failure;
     StackTrace? failureStack;
@@ -739,7 +726,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     }
 
     _user = null;
-    _switchingFrom = null;
+    _droppedUser = null;
     _replacement = null;
     _userPredatesToken = false;
     _signingOut--;
