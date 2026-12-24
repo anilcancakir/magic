@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.57
+version: 0.4.58
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.18.0 | Skill v0.4.57 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.18.0 | Skill v0.4.58 (2026-12-25). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -454,6 +454,8 @@ Each official plugin is its own package with its own service provider, config an
 | Ready-made auth, profile, team and settings screens, paired with a Laravel backend | `magic_starter` | `MagicStarter` | `magic-starter` |
 | Error and performance monitoring with Sentry | `magic_sentry` | `MagicSentry.run`, `SentryServiceProvider` | `magic-sentry` |
 | Power and idle gates, macOS fullscreen | `magic_device` | `DevicePower`, `WindowFullscreen` | `magic-device` |
+| GA4 through GTM on web, Firebase on iOS and Android | `magic_analytics` | `Analytics`, `AnalyticsServiceProvider` | `magic-analytics` |
+| On-device dictation and a wake phrase | `magic_speech` | `Speech` | `magic-speech` |
 | Debug-build E2E driving, runtime inspection and component previews | `magic_devtools` | `MagicDevtools`, `MagicPreview` | `magic-devtools` |
 
 Two rules cover every plugin. A plugin's providers go in `lib/config/app.dart` after `AppServiceProvider` and `AuthServiceProvider`; the installer appends each to the END of the list, and `boot()` is a sequential await, so what one provider does in `boot()` is invisible to a provider that booted before it. When one provider's `boot()` must observe another's, order them; do not assume. And a plugin that needs native setup (an iOS entitlement, an Android intent filter) fails silently without it: finish the manual steps its own skill or installation page names. The five install steps, provider-order failures and the devtools wiring: `${CLAUDE_SKILL_DIR}/references/plugins.md`.
