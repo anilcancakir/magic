@@ -83,6 +83,16 @@ final user = await Auth.refreshUser<User>();
 
 Same endpoint and sync as the restore above: it sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. Null means nothing was applied: nobody signed in, the request failed (the user stays), or a sign-in, sign-out, `setUser` or newer refresh landed meanwhile (theirs stays). A 401 or 403 about the current token signs out. Do not hand-write the request plus `setUser`: the race with a sign-out is what this handles. A guard that implements `Guard` without `BaseGuard` needs the `RefreshesUser` contract, else `UnsupportedError`. Never add a member to `Guard` itself: every class that implements it would stop compiling.
 
+### Replacing the User
+
+```dart
+// The write answered the user resource: no second request
+final response = await Http.put('/user/profile', data: form);
+if (response.successful) await Auth.replaceUser(User.fromMap(response['data']));
+```
+
+Sets and caches the user and bumps `Auth.stateNotifier` once. False, with nothing changed, when nobody is signed in, another account is (ids compared as strings), a sign-in is storing its token, a sign-out is running, or a restore found another token whose user is not known yet; false as well when a sign-in, a sign-out or a `setUser` of another account came during the cache write, and theirs stays. A sync sent before the call is dropped when it answers. The last call wins, not the last write: when another change may have landed since the write was sent, call `refreshUser()` instead. No `AuthRestored`: the page that wrote is still mounted. Never hand-write the id check plus `setUser` plus `cacheUser`. A guard that implements `Guard` without `BaseGuard` needs the `ReplacesUser` contract, else `UnsupportedError`. When the write does not answer the user, use `refreshUser()`.
+
 ### Token Management
 
 ```dart

@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.41
+version: 0.4.42
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.16.1 | Skill v0.4.41 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.16.1 | Skill v0.4.42 (2026-12-24). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -103,7 +103,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 
 | Facade | Key | Surface you reach for (verified in `lib/src/facades/`) |
 |---|---|---|
-| `Auth` | `auth` | `login(data, user)`, `logout()`, `check()`, `guest` (getter), `user<T>()`, `id()`, `getToken()`, `refreshToken()`, `refreshUser<T>()`, `restore()`, `registerModel<T>(factory)`, `guard([name])`, `stateNotifier`, `manager`, `fake({user})` |
+| `Auth` | `auth` | `login(data, user)`, `logout()`, `check()`, `guest` (getter), `user<T>()`, `id()`, `getToken()`, `refreshToken()`, `refreshUser<T>()`, `replaceUser(user)`, `restore()`, `registerModel<T>(factory)`, `guard([name])`, `stateNotifier`, `manager`, `fake({user})` |
 | `Http` | `network` | `get/post/put/patch/delete`, `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get`), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
 | `Config` | (manager) | `get<T>`, `getOrFail<T>`, `set`, `has`, `all`, `merge`, `prepend`, `push`, `forget`, `flush`, `repository` |
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |

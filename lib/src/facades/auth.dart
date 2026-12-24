@@ -4,6 +4,7 @@ import '../auth/auth_manager.dart';
 import '../auth/authenticatable.dart';
 import '../auth/contracts/guard.dart';
 import '../auth/contracts/refreshes_user.dart';
+import '../auth/contracts/replaces_user.dart';
 import '../database/eloquent/model.dart';
 import '../foundation/magic.dart';
 import '../testing/fake_auth_manager.dart';
@@ -204,6 +205,36 @@ class Auth {
     }
 
     return current.refreshUser<T>();
+  }
+
+  /// Put [user], the account a write answered, in place of the signed-in user
+  /// and in the cache the next start reads, without a second request.
+  ///
+  /// Answers false and changes nothing when nobody is signed in, when another
+  /// account is, or while a sign-in is storing its token or a sign-out is
+  /// running, so an answer that arrives late is dropped. Answers false as well
+  /// when either began before [user] was cached. `stateNotifier` moves once
+  /// and no `AuthRestored` is dispatched; see `BaseGuard.replaceUser` for why.
+  ///
+  /// Throws an [UnsupportedError] when the guard does not implement
+  /// [ReplacesUser], which every guard that extends `BaseGuard` does.
+  ///
+  /// ```dart
+  /// final response = await Http.put('/user/profile', data: form);
+  /// if (response.successful) {
+  ///   await Auth.replaceUser(User.fromMap(response['data']));
+  /// }
+  /// ```
+  static Future<bool> replaceUser(Authenticatable user) async {
+    final Object current = guard();
+    if (current is! ReplacesUser) {
+      throw UnsupportedError(
+        'Auth.replaceUser needs a guard that implements ReplacesUser, and '
+        '${current.runtimeType} does not.',
+      );
+    }
+
+    return current.replaceUser(user);
   }
 
   // ---------------------------------------------------------------------------

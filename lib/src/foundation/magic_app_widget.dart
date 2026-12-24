@@ -55,9 +55,9 @@ class MagicAppWidgetState extends State<MagicAppWidget> {
 /// and wraps the app in WindTheme for Wind widget support.
 ///
 /// Theme preference is automatically persisted to Vault.
-/// When a user manually toggles dark/light mode, the preference is saved
-/// and restored on next app launch. If no preference is saved, the app
-/// follows the system brightness setting.
+/// A chosen dark or light theme is saved and restored on the next launch, and
+/// so is a return to the system setting. With nothing saved the app starts
+/// from [windTheme] as given.
 ///
 /// ## Usage
 ///
@@ -249,11 +249,26 @@ class _MagicApplicationState extends State<MagicApplication>
   /// `null` before that.
   void Function()? _detachTabTitleSync;
 
-  /// Saved brightness preference loaded from Vault.
-  ///
-  /// - `null` means no preference saved (follow system).
-  /// - Non-null means user has a manual preference.
-  Brightness? _savedBrightness;
+  /// What the user chose, loaded from the Vault and updated on every change.
+  /// `null` means nobody has chosen, so [MagicApplication.windTheme] decides.
+  ThemeMode? _themeChoice;
+
+  /// The data last handed to the [WindTheme] below. Kept across builds, so only
+  /// a changed [MagicApplication.windTheme] hands it new data.
+  WindThemeData? _themeData;
+
+  /// Set while a changed [MagicApplication.windTheme] reaches the controller,
+  /// which is not a choice to remember.
+  bool _applyingParentTheme = false;
+
+  /// The controller of the [WindTheme] below, listened to for the changes
+  /// [WindTheme.onThemeChanged] misses.
+  WindThemeController? _themeController;
+
+  /// The data and platform brightness at the last report of
+  /// [_themeController].
+  WindThemeData? _reportedData;
+  Brightness? _reportedPlatformBrightness;
 
   /// The last link the platform sent before the router mounted.
   RouteInformation? _heldLink;
@@ -265,6 +280,15 @@ class _MagicApplicationState extends State<MagicApplication>
     // find no route for it and drop it.
     WidgetsBinding.instance.addObserver(this);
     _initialize();
+  }
+
+  @override
+  void didUpdateWidget(MagicApplication oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Before the first build of the theme there is nothing to carry over.
+    if (_themeController != null && widget.windTheme != oldWidget.windTheme) {
+      _applyParentTheme(oldWidget.windTheme ?? WindThemeData());
+    }
   }
 
   @override
@@ -302,6 +326,7 @@ class _MagicApplicationState extends State<MagicApplication>
       Lang.removeListener(_reapplyTitle);
     }
     _detachTabTitleSync?.call();
+    _themeController?.removeListener(_onThemeControllerChanged);
     super.dispose();
   }
 
@@ -319,7 +344,7 @@ class _MagicApplicationState extends State<MagicApplication>
   Future<void> _initialize() async {
     try {
       // 1. Load saved theme preference from Vault.
-      _savedBrightness = await _loadThemePreference();
+      _themeChoice = await _loadThemePreference();
       if (!mounted) return;
 
       // 2. Configure initial route if different from default.
@@ -384,19 +409,21 @@ class _MagicApplicationState extends State<MagicApplication>
       );
     }
 
-    // 1. Apply saved brightness preference to WindThemeData.
-    final windThemeData = _applyThemePreference(
-      widget.windTheme ?? WindThemeData(),
-    );
+    // 1. Apply the saved preference to WindThemeData, once.
+    _themeData ??= _applyThemePreference(widget.windTheme ?? WindThemeData());
 
     return WindTheme(
-      data: windThemeData,
+      data: _themeData,
       onThemeChanged: _onThemeChanged,
-      builder: (context, controller) => MagicAppWidget(
-        key: MagicAppWidget._appKey,
-        themeMode: widget.themeMode,
-        builder: (context) => _buildLocalizedApp(controller),
-      ),
+      builder: (context, controller) {
+        _watchThemeController(controller);
+
+        return MagicAppWidget(
+          key: MagicAppWidget._appKey,
+          themeMode: widget.themeMode,
+          builder: (context) => _buildLocalizedApp(controller),
+        );
+      },
     );
   }
 
@@ -549,34 +576,119 @@ class _MagicApplicationState extends State<MagicApplication>
   // Theme Persistence
   // ---------------------------------------------------------------------------
 
-  /// Apply saved brightness preference to the theme data.
+  /// Apply the saved preference to the theme data.
   ///
-  /// When a saved preference exists, overrides the brightness and disables
-  /// system sync. Otherwise, returns the original theme data unchanged.
+  /// A pinned choice overrides the brightness and disables system sync, the
+  /// system choice enables it. With nothing saved the data is unchanged.
   WindThemeData _applyThemePreference(WindThemeData data) {
-    if (_savedBrightness == null) {
-      return data;
-    }
-
-    return data.copyWith(brightness: _savedBrightness, syncWithSystem: false);
+    return switch (_themeChoice) {
+      null => data,
+      ThemeMode.system => data.copyWith(syncWithSystem: true),
+      ThemeMode.light => data.copyWith(
+        brightness: Brightness.light,
+        syncWithSystem: false,
+      ),
+      ThemeMode.dark => data.copyWith(
+        brightness: Brightness.dark,
+        syncWithSystem: false,
+      ),
+    };
   }
 
-  /// Handle theme change — persist to Vault and forward to user callback.
+  /// Hand a changed [MagicApplication.windTheme] to the controller without
+  /// losing what is on screen. Its brightness and sync apply only when it
+  /// changed them from [previous] and nobody has chosen.
+  void _applyParentTheme(WindThemeData previous) {
+    final WindThemeData next = widget.windTheme ?? WindThemeData();
+    final WindThemeData current = _themeController!.data;
+    final bool parentDecides =
+        _themeChoice == null &&
+        (next.brightness != previous.brightness ||
+            next.syncWithSystem != previous.syncWithSystem);
+    final WindThemeData data = parentDecides
+        ? next
+        : next.copyWith(
+            brightness: current.brightness,
+            syncWithSystem: current.syncWithSystem,
+          );
+    if (data == _themeData) return;
+
+    // Applied here rather than left to [WindTheme.didUpdateWidget], so the
+    // callbacks it fires can tell this change from a choice.
+    _themeData = data;
+    _applyingParentTheme = true;
+    _themeController!.setTheme(data);
+    _applyingParentTheme = false;
+  }
+
+  /// Listen to [controller] once, however often the theme rebuilds.
+  void _watchThemeController(WindThemeController controller) {
+    if (identical(controller, _themeController)) return;
+
+    _themeController?.removeListener(_onThemeControllerChanged);
+    _themeController = controller..addListener(_onThemeControllerChanged);
+    _reportedData = controller.data;
+    _reportedPlatformBrightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  }
+
+  /// Save what [WindTheme.onThemeChanged] misses because the brightness stays
+  /// the same: a switch between following the system and a pinned brightness,
+  /// and `resetToSystem()` once the platform shows a brightness forced while
+  /// following it.
+  void _onThemeControllerChanged() {
+    final WindThemeData data = _themeController!.data;
+    final Brightness platform =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final bool switched = data.syncWithSystem != _reportedData!.syncWithSystem;
+    // Such a reset changes nothing in the data. A platform change can look the
+    // same, but it moves the platform brightness and is not a choice.
+    final bool reset =
+        data.syncWithSystem &&
+        data == _reportedData &&
+        platform == _reportedPlatformBrightness &&
+        (_themeChoice == ThemeMode.light || _themeChoice == ThemeMode.dark);
+    _reportedData = data;
+    _reportedPlatformBrightness = platform;
+
+    if (switched || reset) _rememberTheme(data);
+  }
+
+  /// Handle theme change: persist to Vault and forward to user callback.
   ///
-  /// Called only on user-initiated theme changes (not system changes).
+  /// Not called for system brightness changes.
   void _onThemeChanged(Brightness brightness) {
     // 1. Persist the preference to Vault.
-    _saveThemePreference(brightness);
+    _rememberTheme(_themeController!.data);
 
     // 2. Forward to user's callback if provided.
     widget.onThemeChanged?.call(brightness);
   }
 
+  /// Keep [data] as the user's choice: the system setting when it follows the
+  /// system and shows its brightness, else the brightness it shows.
+  void _rememberTheme(WindThemeData data) {
+    if (_applyingParentTheme) return;
+
+    final bool isSystem =
+        data.syncWithSystem &&
+        data.brightness ==
+            WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final ThemeMode mode = isSystem
+        ? ThemeMode.system
+        : data.brightness == Brightness.dark
+        ? ThemeMode.dark
+        : ThemeMode.light;
+
+    _themeChoice = mode;
+    _saveThemePreference(mode);
+  }
+
   /// Load theme preference from Vault.
   ///
-  /// Returns the saved [Brightness], or `null` if no preference is stored.
+  /// Returns the stored [ThemeMode], or `null` if nothing is stored.
   /// Gracefully handles missing VaultServiceProvider.
-  Future<Brightness?> _loadThemePreference() async {
+  Future<ThemeMode?> _loadThemePreference() async {
     try {
       if (!Magic.bound('vault')) {
         return null;
@@ -584,17 +696,12 @@ class _MagicApplicationState extends State<MagicApplication>
 
       final saved = await Vault.get(_themeKey);
 
-      if (saved == 'dark') {
-        Log.info('[MagicApplication] Theme preference loaded: dark');
-        return Brightness.dark;
+      final ThemeMode? mode = ThemeMode.values.asNameMap()[saved];
+      if (mode != null) {
+        Log.info('[MagicApplication] Theme preference loaded: ${mode.name}');
       }
 
-      if (saved == 'light') {
-        Log.info('[MagicApplication] Theme preference loaded: light');
-        return Brightness.light;
-      }
-
-      return null;
+      return mode;
     } catch (e) {
       Log.error('[MagicApplication] Failed to load theme preference: $e');
       return null;
@@ -603,16 +710,16 @@ class _MagicApplicationState extends State<MagicApplication>
 
   /// Save theme preference to Vault.
   ///
-  /// Stores 'dark' or 'light' string. Gracefully handles missing Vault.
-  Future<void> _saveThemePreference(Brightness brightness) async {
+  /// Stores the [mode] name. Gracefully handles missing Vault. The Vault runs
+  /// writes in the order they are issued, so the last change is the one kept.
+  Future<void> _saveThemePreference(ThemeMode mode) async {
     try {
       if (!Magic.bound('vault')) {
         return;
       }
 
-      final value = brightness == Brightness.dark ? 'dark' : 'light';
-      await Vault.put(_themeKey, value);
-      Log.info('[MagicApplication] Theme preference saved: $value');
+      await Vault.put(_themeKey, mode.name);
+      Log.info('[MagicApplication] Theme preference saved: ${mode.name}');
     } catch (e) {
       Log.error('[MagicApplication] Failed to save theme preference: $e');
     }

@@ -13,6 +13,7 @@ Magic provides a frontend-focused authentication system with secure token storag
 - [Auto Token Refresh](#auto-token-refresh)
 - [Protecting Routes](#protecting-routes)
 - [Login & Logout](#login--logout)
+    - [Replacing the User](#replacing-the-user)
 - [Auth Events](#auth-events)
 - [Testing](#testing)
 - [Related Documentation](#related-documentation)
@@ -149,6 +150,9 @@ await Auth.restore()
 
 // Read the user again from the backend
 await Auth.refreshUser<User>()  // User?
+
+// Put the user a write answered in place of the signed-in one
+await Auth.replaceUser(user)    // bool
 
 // Manually refresh token
 await Auth.refreshToken()
@@ -465,7 +469,7 @@ If `userFactory` is not set on the guard, the cache load and API sync steps are 
 
 ### Refreshing the User
 
-`Auth.refreshUser()` asks the backend for the signed-in user again. Call it when the server changed the user on its own: a purchase, an accepted invitation, a verified email. Call it too after a write that changes something the user resource carries (a consent, a profile flag), instead of patching the held user by hand: the value comes from the server, and the session checks below are done for you.
+`Auth.refreshUser()` asks the backend for the signed-in user again. Call it when the server changed the user on its own: a purchase, an accepted invitation, a verified email. Call it too after a write that changes something the user resource carries (a consent, a profile flag) but does not answer the user, instead of patching the held user by hand: the value comes from the server, and the session checks below are done for you. A write that answers the user needs no second request: see [Replacing the User](#replacing-the-user).
 
 ```dart
 await Http.post('/purchases', data: receipt);
@@ -486,6 +490,35 @@ It reads the `endpoints.user` route the restore sync reads, sets and caches the 
 | The backend refused the token with a 401 or a 403 | It ends, as it does for a restore. A 401 gets the interceptor's [token refresh](#auto-token-refresh) first, one another request already started included; a 403 does not |
 
 A custom guard has it by extending `BaseGuard`. One that implements `Guard` alone adds the `RefreshesUser` contract; without it the call throws an `UnsupportedError`.
+
+<a name="replacing-the-user"></a>
+### Replacing the User
+
+`Auth.replaceUser(user)` puts the user a write answered in place of the signed-in one and caches it for the next start:
+
+```dart
+final response = await Http.put('/user/profile', data: form);
+
+if (response.successful) {
+  await Auth.replaceUser(User.fromMap(response['data']));
+}
+```
+
+The write can answer late, so the call answers `false` when the user is not the one to show any more:
+
+| What happened | The session |
+|:---|:---|
+| Nobody is signed in, or another account is (ids are compared as strings, and a user without an id matches nobody) | Nothing changes |
+| A sign-in is storing its token, or a sign-out is running | Nothing changes |
+| A restore found another token (another browser tab signed in), and its user is not known yet | Nothing changes |
+| A sign-in or a sign-out began while the user was being cached | Theirs stays, in memory and in the cache. Listeners saw the user before that |
+| `setUser()` set another account while the user was being cached | That one stays in memory. Listeners saw the user before that |
+
+In every other case it answers `true`, also when the cache write failed: that is logged, and the older copy of the same account stays for the next start. Of two calls close together the last one stays, which is the last call and not the last write: when another change may have landed since the write was sent, call `Auth.refreshUser()` instead. A restore's sync or an `Auth.refreshUser()` sent before the call is dropped when it answers, because it may have read the user as it was before the write.
+
+`Auth.stateNotifier` moves once. `AuthRestored` is not dispatched, because a listener may remount the app on it while the page that made the write is still open. When the call drops the sync of a restore, no `AuthRestored` follows that restore until the next `Auth.refreshUser()` or `Auth.restore()`.
+
+A custom guard has it by extending `BaseGuard`; one that implements `Guard` alone adds the `ReplacesUser` contract, or the call throws an `UnsupportedError`.
 
 <a name="auth-events"></a>
 ## Auth Events
@@ -563,6 +596,15 @@ final fake = Auth.fake(user: freeUser)..refreshUserUsing(() => proUser);
 await Auth.refreshUser<User>();
 
 expect(Auth.user<User>(), same(proUser));
+```
+
+`Auth.replaceUser(user)` on the fake drops the answers the real guard drops, so a test can prove that a late one for another account does nothing:
+
+```dart
+Auth.fake(user: alice);
+
+expect(await Auth.replaceUser(bob), isFalse);
+expect(Auth.user<User>(), same(alice));
 ```
 
 Call `Auth.unfake()` in `tearDown()` to restore normal auth resolution after each test.
