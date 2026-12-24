@@ -859,15 +859,21 @@ class MagicRouter {
           ),
       ],
       pageBuilder: (context, state, navigationShell) {
+        bool isInStack() => _router != null && _isInStack(state.pageKey);
         final shell = layout.builder(
-          BranchHost(
-            key: (navigationShell.route as BranchedShellRoute).hostKey,
-            shell: navigationShell,
-            authState: () => _authState ??= _resolveAuthRefreshListenable(),
-            isInStack: () => _router != null && _isInStack(state.pageKey),
-            onMounted: () =>
-                _forgetBranches(navigationShell.route as BranchedShellRoute),
-            onDropped: _forgetBranches,
+          BranchPlace(
+            stackChanges: Listenable.merge([_router?.routerDelegate]),
+            isInStack: isInStack,
+            isOnTop: () => _topRootPageKey == state.pageKey,
+            child: BranchHost(
+              key: (navigationShell.route as BranchedShellRoute).hostKey,
+              shell: navigationShell,
+              authState: () => _authState ??= _resolveAuthRefreshListenable(),
+              isInStack: isInStack,
+              onMounted: () =>
+                  _forgetBranches(navigationShell.route as BranchedShellRoute),
+              onDropped: _forgetBranches,
+            ),
           ),
         );
         if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
@@ -2544,6 +2550,10 @@ class MagicRouter {
   LocalKey? get _topPageKey =>
       _router?.routerDelegate.currentConfiguration.lastOrNull?.pageKey;
 
+  /// The key of the page on top of the root navigator, a shell included.
+  LocalKey? get _topRootPageKey =>
+      _router?.routerDelegate.currentConfiguration.matches.lastOrNull?.pageKey;
+
   /// The key of the page on top of [branch] in [stack].
   LocalKey? _topPageKeyIn(
     RouteMatchList stack,
@@ -2650,6 +2660,12 @@ class MagicRouter {
       }
       final waiting = _branchPlaces[shown];
       titles.setOverride(waiting?.title, owner: waiting?.owner);
+    }
+    // A page that moves over from the layout while it is still leaving stays
+    // mounted too.
+    if (left == null && shown != null) {
+      final kept = _titleOfPageOnTop();
+      if (kept != null) titles.setOverride(kept.value.title, owner: kept.key);
     }
     final place = shown == null ? _branchPlaces[open] : null;
     _branchPlaces[open] = (
