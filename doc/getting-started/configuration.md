@@ -298,18 +298,18 @@ Map<String, dynamic> get networkConfig => {
 <a name="theme-persistence"></a>
 ## Theme Persistence
 
-MagicApplication automatically persists the user's theme preference (dark or light) to secure storage via the Vault. This allows the application to remember the user's theme choice across restarts.
+MagicApplication automatically persists the user's theme preference (dark, light or the system setting) to secure storage via the Vault. This allows the application to remember the user's theme choice across restarts.
 
 ### How It Works
 
 When the application starts, MagicApplication:
 
 1. Loads the saved theme preference from Vault (stored under the `theme_mode` key)
-2. Restores the saved preference (`'dark'` or `'light'`) if available
-3. Falls back to the system brightness if no preference was previously saved
-4. Gracefully defaults to system theme if `VaultServiceProvider` is not registered
+2. Restores a saved `'dark'` or `'light'` with `syncWithSystem: false`
+3. Leaves your `windTheme` as given when `'system'` or nothing is saved, so a theme with `syncWithSystem: true` (the default) follows the platform brightness
+4. Does the same if `VaultServiceProvider` is not registered
 
-When the user manually toggles the theme, the preference is automatically persisted to Vault. The `onThemeChanged` callback fires during theme toggles, allowing you to add extra side-effects like analytics tracking.
+When the user manually toggles the theme, the preference is automatically persisted to Vault. Going back to the system setting with `WindTheme.of(context).resetToSystem()` saves `'system'`, also when the brightness does not change. A platform brightness change while following the system saves nothing. The `onThemeChanged` callback fires when a change other than the platform's alters the brightness, allowing you to add extra side-effects like analytics tracking.
 
 ### Example Usage
 
@@ -340,7 +340,7 @@ void main() async {
 ### Storage Details
 
 - **Storage Key**: `theme_mode`
-- **Storage Values**: `'dark'` or `'light'`
+- **Storage Values**: `'dark'`, `'light'` or `'system'`
 - **Provider**: Requires `VaultServiceProvider` to be registered in your app config
 - **Fallback**: If Vault is unavailable, the application gracefully uses system brightness
 
