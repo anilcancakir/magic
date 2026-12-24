@@ -312,7 +312,7 @@ When the application starts, MagicApplication:
 
 When the user manually toggles the theme, the preference is automatically persisted to Vault. Going back to the system setting with `WindTheme.of(context).resetToSystem()` saves `'system'`, also when the brightness does not change. A platform brightness change while following the system saves nothing. The `onThemeChanged` callback fires when a change other than the platform's alters the brightness, allowing you to add extra side-effects like analytics tracking.
 
-Only `toggleTheme()` or a theme with `syncWithSystem: false` makes a brightness a lasting choice. With sync left on, a forced brightness (`updateTheme(brightness: ...)`) cannot be told apart from following the system, and the next platform brightness change replaces it.
+Only `toggleTheme()` or a theme with `syncWithSystem: false` makes a brightness a lasting choice. With sync left on, a forced brightness (`updateTheme(brightness: ...)`) cannot be told apart from following the system, and the next platform brightness change replaces it. To go back to the system setting, call `resetToSystem()`: turning `syncWithSystem` on through `setTheme` keeps the brightness on screen, and that brightness is saved when it differs from the platform's.
 
 When a parent rebuild passes a new `windTheme`, the brightness and sync on screen are kept and nothing is saved. The new theme's own brightness and sync apply only when it changes them and nobody has chosen.
 
