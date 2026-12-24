@@ -672,6 +672,19 @@ void main() {
       expect(refreshed, isFalse);
     });
 
+    testWidgets('is not waited for when nobody answered: no session ends on '
+        'that', (tester) async {
+      final (_, second) = await twoTabs();
+      offline();
+
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      expect(refreshed, isFalse);
+      expect((second.id(), second.cachedToken), (1, 'token-1'));
+    });
+
     testWidgets('ends nothing by itself: a refused one that is still stored '
         'answers false after one wait', (tester) async {
       final (_, second) = await twoTabs();

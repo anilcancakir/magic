@@ -316,9 +316,26 @@ MagicBuilder(
 1. Original request fails with 401, **having presented the token**
 2. Interceptor calls `Auth.refreshToken()`
 3. If refresh succeeds, original request is retried with new token
-4. If refresh fails, user is logged out (unless the session changed meanwhile, see below)
+4. If the server refuses the refresh, the user is logged out (unless the session changed meanwhile, see below)
+5. If nobody answers the refresh, the session stays and the caller gets the 401
 
 `BaseGuard.refreshToken()` returns `false` unless the guard was built with both `refreshEndpoint` and `refreshTokenKey`. The built-in guards resolved from the `auth` config are built with neither, so for them step 4 follows any 401 on a presented credential. To refresh tokens, register a custom guard that passes both (see [Custom Guards](#custom-guards)). The refresh posts `{'refresh_token': ...}` to `refreshEndpoint` and reads `token` or `access_token` (at the top level or under `data`) and an optional `refresh_token` from the response.
+
+**Only the server ends a session.** What a failed refresh does depends on whether the server judged the refresh token:
+
+| The refresh | The session |
+|:---|:---|
+| Was refused with a 4xx other than a 408 or a 429, or had no refresh token to send | It ends |
+| Got no answer: the connection was lost, it timed out, sending it threw | It stays |
+| Got a 5xx, a 408, a 429 or a redirect | It stays |
+| Got a 2xx without a token, such as the sign-in page of a public Wi-Fi | It stays |
+| Got a token this device could not store | It stays |
+
+So a refresh endpoint has to refuse with a 4xx: a redirect to a login page, or a 200 with an error in its body, ends no session.
+
+When it stays, the user, the stored tokens and `Auth.check()` are as they were, and the caller gets the 401 of its request. The next request that is refused refreshes again. Requests sent before a refresh the interceptor started ended share its outcome and start no other, so a page that loads eight things while the server is down asks for one refresh. `Auth.refreshToken()` returns `false` in every row.
+
+A guard that overrides `refreshToken()` and calls `super.refreshToken()` gets the same treatment. The `false` of an override that does not call it is read as a refusal, because its reason is unknown. When such a guard got no answer it should throw: the interceptor and a user sync log the error and keep the session, and a direct caller of `Auth.refreshToken()` receives it.
 
 **A 401 on a request that carried no auth header, or an older token, is ignored.** The ladder above runs only when the refused request actually presented the header `auth.token.header` names, matched without regard to case, carrying the token the guard holds now. A request dispatched before a sign-in completed goes out anonymous, and its refusal arrives once the session exists; treating that as a rejection would end a session the server was never shown. Only a credential the server actually saw and refused ends a session.
 
@@ -328,9 +345,9 @@ MagicBuilder(
 
 **A refresh does not run for a session another browser tab replaced.** Every tab shares the vault, so by the time a request is refused another session can be stored there. The guard compares the stored token with its own before it asks, and again when the answer arrives. When another session is stored, `refreshToken()` returns `false` and stores nothing, the refused request is handed back with no retry and no logout, and the guard restores the stored session in the background. A token the other tab only refreshed is the same session, and the refresh goes on from it. When the other tab signed out, the refused request ends the session here too.
 
-**Two refreshes of one session at once keep it.** Within one guard they are one: `Auth.refreshToken()`, the interceptor and a user sync share the request in the air and its answer. Browser tabs whose tokens expire together do send the same refresh token, and a server that takes it once refuses the later one. A refresh that fails therefore looks at what is stored: when the session was rotated since the refresh began, the guard goes on with the stored token, `refreshToken()` returns `true` and the refused request is retried with it. In a browser, a vault that still holds the refused refresh token is read once more after one second, because the other tab's answer may still be on its way. Only then does the refresh return `false`, so there the logout that follows a refused refresh comes a second after the refusal; on every other platform it follows at once. An answer that takes longer than that to reach the other tab ends the session in both.
+**Two refreshes of one session at once keep it.** Within one guard they are one: `Auth.refreshToken()`, the interceptor and a user sync share the request in the air and its answer. Browser tabs whose tokens expire together do send the same refresh token, and a server that takes it once refuses the later one. A refresh that fails therefore looks at what is stored: when the session was rotated since the refresh began, the guard goes on with the stored token, `refreshToken()` returns `true` and the refused request is retried with it. In a browser, a vault that still holds the refused refresh token is read once more after one second, because the other tab's answer may still be on its way. Only then does the refresh return `false`, so there the logout that follows a refused refresh comes a second after the refusal; on every other platform it follows at once. A refresh nobody answered does not wait, because no logout follows it. An answer that takes longer than that to reach the other tab ends the session in both.
 
-**A refresh refused for a token another tab rotated earlier tries that token first.** `refreshToken()` returns `false`, since nothing was rotated while it ran, but the guard now holds the stored token, which the server has not refused. The interceptor retries the refused request with it once, and signs out when that gets a 401 too. A refresh that finds no refresh token stored does the same.
+**A refresh refused for a token another tab rotated earlier tries that token first.** `refreshToken()` returns `false`, since nothing was rotated while it ran, but the guard now holds the stored token, which the server has not refused. The interceptor retries the refused request with it once, and signs out when that gets a 401 too. A refresh that finds no refresh token stored does the same. After a refresh nobody answered the token is tried as well, but a 401 to it ends nothing.
 
 **A 401 to the refresh request itself starts no second refresh.** It makes the running one return `false`. The interceptor signs out for a refresh it started; after a direct `Auth.refreshToken()` that is the caller's decision, as in the example below.
 
@@ -342,16 +359,13 @@ MagicBuilder(
 
 **A guard that does not extend `BaseGuard`** keeps no token the interceptor can compare against, so it is judged on presence alone: a 401 ends its session only when the request carried the header `auth.token.header` names. A cookie-based guard, or one that sends its credential under another header, stays signed in while calls return 401; such a guard has to end its own session.
 
-`Auth.refreshToken()` also returns `false` when the session changed before the refresh or while it was in the air, so the example below signs out only when the stored token is still the one this guard held, or none is stored. Comparing the stored token with the one that was refreshed does not detect a sign-in that stores the same token, so the example below can sign out a replacement session in that case. It can also sign out a sign-in that is still writing its tokens, because the second read can still find the previous token on disk. No public session-identity check is available.
+Do not sign out on the `false` of a direct `Auth.refreshToken()`. It is also the answer when nobody answered, and when the session changed before the refresh or while it was in the air. Ask the server instead: `Auth.refreshUser()` signs out when the token is refused and leaves the session alone otherwise. It needs a guard with a `userEndpoint`; without one, the next refused request decides.
 
 ```dart
 // Manual token refresh
-final refreshed = (Auth.guard() as BaseGuard).cachedToken;
-final success = await Auth.refreshToken();
-final stored = await Auth.getToken();
-if (!success && (stored == null || stored == refreshed)) {
-  await Auth.logout();
-  MagicRoute.to('/login');
+if (!await Auth.refreshToken()) {
+  await Auth.refreshUser<User>();
+  if (!Auth.check()) MagicRoute.to('/login');
 }
 ```
 
@@ -521,6 +535,7 @@ It reads the `endpoints.user` route the restore sync reads, sets and caches the 
 | The backend could not be reached, failed, or answered without a user | The user stays as it was |
 | A sign-in, a sign-out, a `setUser()` or a newer refresh landed before it answered | Theirs stays; the late answer is dropped |
 | The backend refused the token with a 401 or a 403 | It ends, as it does for a restore. A 401 gets the interceptor's [token refresh](#auto-token-refresh) first, one another request already started included; a 403 does not. When the interceptor hands the 401 back without a refresh, because it is busy with an earlier session, the sync runs one of its own |
+| The backend refused the token, and nobody answered that refresh | It stays as it was: see [Auto Token Refresh](#auto-token-refresh) |
 | The backend refused the token, and the call was made inside a running token refresh | It stays: that refresh and its caller decide |
 
 A custom guard has it by extending `BaseGuard`. One that implements `Guard` alone adds the `RefreshesUser` contract; without it the call throws an `UnsupportedError`.

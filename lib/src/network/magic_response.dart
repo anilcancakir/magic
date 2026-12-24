@@ -39,8 +39,9 @@ class MagicRequest {
   /// Query parameters.
   Map<String, dynamic>? queryParameters;
 
-  /// The id the driver stamped on this request, unique per process, and the
-  /// same value the [MagicResponse] or [MagicError] it produces carries.
+  /// The id the driver stamped on this request, unique per process and higher
+  /// than that of any request sent before it, and the same value the
+  /// [MagicResponse] or [MagicError] it produces carries.
   /// Pairs concurrent requests with their answers regardless of completion
   /// order. Null for a request no driver has sent (a hand-built one).
   final int? id;

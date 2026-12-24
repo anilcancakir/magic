@@ -23,6 +23,25 @@ BearerTokenGuard _guard() => BearerTokenGuard(
   userFactory: (data) => _User()..setRawAttributes(data, sync: true),
 );
 
+/// A guard that trades its refresh token at `/refresh`.
+class _RefreshingGuard extends BaseGuard {
+  _RefreshingGuard()
+    : super(
+        userEndpoint: '/user',
+        refreshEndpoint: '/refresh',
+        refreshTokenKey: 'refresh_token',
+        userFactory: (data) => _User()..setRawAttributes(data, sync: true),
+      );
+
+  @override
+  Future<void> login(Map<String, dynamic> data, Authenticatable user) =>
+      startSession(
+        user,
+        token: data['token'] as String?,
+        refreshToken: data['refresh_token'] as String?,
+      );
+}
+
 /// A guard written before `RefreshesUser` existed: [Guard] and nothing else.
 class _OldGuard implements Guard {
   @override
@@ -530,6 +549,148 @@ void main() {
       await signingIn;
       expect(guard.user<_User>()?.name, 'Other');
     });
+  });
+
+  // Without an interceptor, so the sync reads the refusal by itself.
+  group('BaseGuard.refreshUser refused, with a refresh of its own', () {
+    final unreachable = Http.failure(MagicNetworkFailure.connection);
+    final refused = Http.response(null, 401);
+    late _RefreshingGuard tab;
+    late List<String> asked;
+
+    /// The answer to each refresh token, and to each access token of a sync.
+    late Map<String, FutureOr<MagicResponse>> answers;
+
+    Future<void> signInAs(int id) => tab.login({
+      'token': 'token-$id',
+      'refresh_token': 'refresh-$id',
+    }, _user(id, 'User $id'));
+
+    setUp(() async {
+      asked = [];
+      answers = {};
+      tab = _RefreshingGuard();
+      await signInAs(1);
+      Http.fake((MagicRequest request) async {
+        final sent = request.url == '/refresh'
+            ? (request.data as Map<String, dynamic>)['refresh_token'] as String
+            : tab.cachedToken!;
+        asked.add(sent);
+
+        return answers[sent] ?? refused;
+      });
+    });
+
+    for (final (String reason, MagicResponse answer) in [
+      ('nobody answers', unreachable),
+      ('the server breaks on', Http.response(null, 503)),
+    ]) {
+      test('keeps the user when $reason that refresh', () async {
+        answers['refresh-1'] = answer;
+
+        expect(await tab.refreshUser<_User>(), isNull);
+
+        expect(asked, ['token-1', 'refresh-1']);
+        expect((tab.id(), tab.cachedToken), (1, 'token-1'));
+        expect(await Vault.get('refresh_token'), 'refresh-1');
+      });
+    }
+
+    test('ends the session when that refresh is refused', () async {
+      expect(await tab.refreshUser<_User>(), isNull);
+
+      expect(tab.check(), isFalse);
+      expect(await Vault.get('auth_token'), isNull);
+    });
+
+    for (final int status in [401, 403]) {
+      for (final bool kept in [true, false]) {
+        test(
+          'with a $status waits for the refresh in the air, and '
+          '${kept ? 'stays when nobody answers it' : 'ends with it'}',
+          () async {
+            final answer = Completer<MagicResponse>();
+            answers['token-1'] = Http.response(null, status);
+            answers['refresh-1'] = answer.future;
+
+            final refreshing = tab.refreshToken();
+            final syncing = tab.refreshUser<_User>();
+            await pumpEventQueue();
+            answer.complete(kept ? unreachable : refused);
+
+            expect(await refreshing, isFalse);
+            expect(await syncing, isNull);
+            expect(asked.where((sent) => sent == 'refresh-1'), hasLength(1));
+            expect(tab.check(), kept);
+            expect(await Vault.get('auth_token'), kept ? 'token-1' : isNull);
+          },
+        );
+      }
+    }
+
+    test('with a 403 and no refresh ends the session', () async {
+      answers['token-1'] = Http.response(null, 403);
+      answers['refresh-1'] = unreachable;
+
+      expect(await tab.refreshUser<_User>(), isNull);
+
+      expect(asked, ['token-1']);
+      expect(tab.check(), isFalse);
+    });
+
+    test('keeps the user when the token another tab rotated is refused too, '
+        'and nobody answered the refresh', () async {
+      final other = _RefreshingGuard();
+      await other.loadTokenToCache();
+      answers['refresh-1'] = Http.response({'token': 'rotated-1'});
+      expect(await other.refreshToken(), isTrue);
+      answers['refresh-1'] = unreachable;
+      asked.clear();
+
+      expect(await tab.refreshUser<_User>(), isNull);
+
+      expect(asked, ['token-1', 'refresh-1', 'rotated-1']);
+      expect((tab.id(), tab.cachedToken), (1, 'rotated-1'));
+    });
+
+    for (final bool firstRefused in [true, false]) {
+      for (final bool firstEndsFirst in [true, false]) {
+        test('reads the refresh of its own session, not the '
+            '${firstRefused ? 'refused' : 'unanswered'} one of the session '
+            'before, which ends '
+            '${firstEndsFirst ? 'before' : 'after'} it', () async {
+          final first = Completer<MagicResponse>();
+          final second = Completer<MagicResponse>();
+          answers['refresh-1'] = first.future;
+          answers['refresh-2'] = second.future;
+
+          final earlier = tab.refreshToken();
+          await pumpEventQueue();
+          await signInAs(2);
+          final syncing = tab.refreshUser<_User>();
+          await pumpEventQueue();
+          expect(asked, ['refresh-1', 'token-2', 'refresh-2']);
+
+          void endFirst() =>
+              first.complete(firstRefused ? refused : unreachable);
+          if (firstEndsFirst) endFirst();
+          await pumpEventQueue();
+          second.complete(firstRefused ? unreachable : refused);
+          if (!firstEndsFirst) {
+            await pumpEventQueue();
+            endFirst();
+          }
+
+          expect(await syncing, isNull);
+          expect(await earlier, isFalse);
+          expect(tab.id(), firstRefused ? 2 : isNull);
+          expect(
+            await Vault.get('auth_token'),
+            firstRefused ? 'token-2' : isNull,
+          );
+        });
+      }
+    }
   });
 
   group('Auth.refreshUser', () {
