@@ -793,7 +793,7 @@ MagicTitle(
 )
 ```
 
-Sets override on mount, updates on rebuild, clears on dispose.
+Sets override on mount, updates on rebuild, clears its own on dispose (never another `MagicTitle`'s). As a page stacked over one closes, the title beneath comes back.
 
 ### Imperative API
 
