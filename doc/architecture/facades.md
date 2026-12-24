@@ -168,6 +168,7 @@ await Auth.login(data, user);    // Login
 await Auth.logout();             // Logout
 await Auth.restore();            // Restore from cache
 await Auth.refreshUser<User>();  // Read the user again from the backend
+await Auth.replaceUser(user);    // Put the user a write answered in place
 await Auth.refreshToken();       // Refresh token
 ```
 
