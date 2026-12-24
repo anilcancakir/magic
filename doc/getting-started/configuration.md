@@ -306,10 +306,15 @@ When the application starts, MagicApplication:
 
 1. Loads the saved theme preference from Vault (stored under the `theme_mode` key)
 2. Restores a saved `'dark'` or `'light'` with `syncWithSystem: false`
-3. Leaves your `windTheme` as given when `'system'` or nothing is saved, so a theme with `syncWithSystem: true` (the default) follows the platform brightness
-4. Does the same if `VaultServiceProvider` is not registered
+3. Restores a saved `'system'` with `syncWithSystem: true`, also when your `windTheme` sets it to `false`
+4. Leaves your `windTheme` as given when nothing is saved, so a theme with `syncWithSystem: true` (the default) follows the platform brightness
+5. Does the same if `VaultServiceProvider` is not registered
 
 When the user manually toggles the theme, the preference is automatically persisted to Vault. Going back to the system setting with `WindTheme.of(context).resetToSystem()` saves `'system'`, also when the brightness does not change. A platform brightness change while following the system saves nothing. The `onThemeChanged` callback fires when a change other than the platform's alters the brightness, allowing you to add extra side-effects like analytics tracking.
+
+Only `toggleTheme()` or a theme with `syncWithSystem: false` makes a brightness a lasting choice. With sync left on, a forced brightness (`updateTheme(brightness: ...)`) cannot be told apart from following the system, and the next platform brightness change replaces it.
+
+When a parent rebuild passes a new `windTheme`, the brightness and sync on screen are kept and nothing is saved. The new theme's own brightness and sync apply only when it changes them and nobody has chosen.
 
 ### Example Usage
 
@@ -342,13 +347,13 @@ void main() async {
 - **Storage Key**: `theme_mode`
 - **Storage Values**: `'dark'`, `'light'` or `'system'`
 - **Provider**: Requires `VaultServiceProvider` to be registered in your app config
-- **Fallback**: If Vault is unavailable, the application gracefully uses system brightness
+- **Fallback**: If Vault is unavailable, the application starts from your `windTheme` as given
 
 > [!NOTE]
 > Theme persistence is automatic and requires no additional setup beyond including `VaultServiceProvider` in your application providers. The `onThemeChanged` callback is optional and is useful for tracking theme changes or triggering related UI updates.
 
 > [!WARNING]
-> If `VaultServiceProvider` is not registered, theme persistence will not work, and the application will always follow system brightness on startup.
+> If `VaultServiceProvider` is not registered, theme persistence will not work, and the application will always start from your `windTheme` as given.
 
 <a name="configuration-caching"></a>
 ## Configuration Caching

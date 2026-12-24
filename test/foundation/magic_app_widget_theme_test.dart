@@ -22,9 +22,13 @@ void main() {
     vault = Vault.fake();
   });
 
-  MagicApplication app(ValueChanged<Brightness>? onThemeChanged) {
+  MagicApplication app({
+    WindThemeData? theme,
+    ValueChanged<Brightness>? onThemeChanged,
+  }) {
     return MagicApplication(
       title: 'App',
+      windTheme: theme,
       onThemeChanged: onThemeChanged,
       onInit: () => MagicRoute.page('/', () => const SizedBox(key: _home)),
     );
@@ -33,11 +37,12 @@ void main() {
   // Unmounts any earlier app first, so this is a cold start on the same vault.
   Future<WindThemeController> start(
     WidgetTester tester, {
+    WindThemeData? theme,
     ValueChanged<Brightness>? onThemeChanged,
   }) async {
     await tester.pumpWidget(const SizedBox());
     MagicRouter.reset();
-    await tester.pumpWidget(app(onThemeChanged));
+    await tester.pumpWidget(app(theme: theme, onThemeChanged: onThemeChanged));
     await tester.pumpAndSettle();
 
     return WindTheme.of(tester.element(find.byKey(_home)));
@@ -55,6 +60,19 @@ void main() {
   }
 
   Future<String?> stored() => vault.get('theme_mode');
+
+  Iterable<Object> writes() =>
+      vault.recorded.where((entry) => entry.operation == 'put');
+
+  // What an app does when its own settings change the theme it passes down.
+  Future<void> rebuild(
+    WidgetTester tester,
+    WindThemeData theme, {
+    ValueChanged<Brightness>? onThemeChanged,
+  }) async {
+    await tester.pumpWidget(app(theme: theme, onThemeChanged: onThemeChanged));
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('a chosen dark theme is restored pinned', (tester) async {
     usePlatform(tester, Brightness.light);
@@ -146,7 +164,137 @@ void main() {
     usePlatform(tester, Brightness.light);
     await tester.pumpAndSettle();
 
-    expect(vault.recorded.where((entry) => entry.operation == 'put'), isEmpty);
+    expect(writes(), isEmpty);
+  });
+
+  testWidgets(
+    'a theme set with its own brightness is stored as that brightness '
+    'while it follows the system',
+    (tester) async {
+      usePlatform(tester, Brightness.light);
+      await vault.put('theme_mode', 'light');
+      final controller = await start(tester);
+
+      controller.setTheme(WindThemeData(brightness: Brightness.dark));
+      await tester.pumpAndSettle();
+
+      expect(await stored(), 'dark');
+      expect((await start(tester)).brightness, Brightness.dark);
+    },
+  );
+
+  testWidgets('a new theme from the parent keeps a pinned choice and writes '
+      'nothing', (tester) async {
+    usePlatform(tester, Brightness.light);
+    final controller = await start(tester);
+    pin(controller, Brightness.light);
+    await tester.pumpAndSettle();
+    final written = writes().length;
+
+    await rebuild(tester, WindThemeData(baseSpacingUnit: 8));
+
+    expect(controller.data.baseSpacingUnit, 8);
+    expect(controller.data.syncWithSystem, isFalse);
+    expect(await stored(), 'light');
+    expect(writes(), hasLength(written));
+  });
+
+  testWidgets(
+    'a new theme from the parent keeps the system choice made after a '
+    'stored one',
+    (tester) async {
+      usePlatform(tester, Brightness.light);
+      await vault.put('theme_mode', 'dark');
+      final controller = await start(tester);
+      controller.resetToSystem();
+      await tester.pumpAndSettle();
+      final written = writes().length;
+
+      await rebuild(tester, WindThemeData(baseSpacingUnit: 8));
+
+      expect(controller.data.baseSpacingUnit, 8);
+      expect(controller.data.syncWithSystem, isTrue);
+      expect(controller.brightness, Brightness.light);
+      expect(writes(), hasLength(written));
+    },
+  );
+
+  testWidgets('a new theme from the parent leaves a following app on the '
+      'platform brightness', (tester) async {
+    usePlatform(tester, Brightness.dark);
+    final controller = await start(tester);
+
+    await rebuild(tester, WindThemeData(baseSpacingUnit: 8));
+
+    expect(controller.data.baseSpacingUnit, 8);
+    expect(controller.brightness, Brightness.dark);
+    expect(writes(), isEmpty);
+  });
+
+  testWidgets('a brightness the parent changes applies when nothing was chosen '
+      'and is not stored', (tester) async {
+    usePlatform(tester, Brightness.light);
+    final changes = <Brightness>[];
+    final controller = await start(tester, onThemeChanged: changes.add);
+
+    await rebuild(
+      tester,
+      WindThemeData(brightness: Brightness.dark, syncWithSystem: false),
+      onThemeChanged: changes.add,
+    );
+
+    expect(controller.brightness, Brightness.dark);
+    expect(controller.data.syncWithSystem, isFalse);
+    expect(changes, [Brightness.dark]);
+    expect(writes(), isEmpty);
+  });
+
+  testWidgets('a brightness the parent changes does not replace a choice', (
+    tester,
+  ) async {
+    usePlatform(tester, Brightness.light);
+    final controller = await start(tester);
+    pin(controller, Brightness.dark);
+    await tester.pumpAndSettle();
+    final written = writes().length;
+
+    await rebuild(tester, WindThemeData(baseSpacingUnit: 8));
+    await rebuild(tester, WindThemeData(syncWithSystem: false));
+
+    expect(controller.brightness, Brightness.dark);
+    expect(controller.data.syncWithSystem, isFalse);
+    expect(writes(), hasLength(written));
+  });
+
+  testWidgets(
+    'a stored system theme follows the platform in an app that starts '
+    'pinned',
+    (tester) async {
+      usePlatform(tester, Brightness.dark);
+      await vault.put('theme_mode', 'system');
+
+      final controller = await start(
+        tester,
+        theme: WindThemeData(syncWithSystem: false),
+      );
+
+      expect(controller.data.syncWithSystem, isTrue);
+      expect(controller.brightness, Brightness.dark);
+    },
+  );
+
+  testWidgets('with nothing stored an app that starts pinned stays pinned', (
+    tester,
+  ) async {
+    usePlatform(tester, Brightness.dark);
+
+    final controller = await start(
+      tester,
+      theme: WindThemeData(syncWithSystem: false),
+    );
+
+    expect(controller.data.syncWithSystem, isFalse);
+    expect(controller.brightness, Brightness.light);
   });
 
   testWidgets('a rebuild of the application keeps following the choice', (
@@ -157,7 +305,7 @@ void main() {
     pin(controller, Brightness.dark);
     await tester.pumpAndSettle();
 
-    await tester.pumpWidget(app(null));
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     expect(controller.brightness, Brightness.dark);
     expect(await stored(), 'dark');
