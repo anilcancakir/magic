@@ -622,6 +622,17 @@ fake.stub('users/*', Http.response({'id': 1}, 200));
 fake.stub('users/99', Http.response({'error': 'Not found'}, 404)); // Takes priority
 ```
 
+### Holding One Response Back
+
+`fake.stubUsing(pattern, handler)` answers a pattern through a `FakeRequestHandler`, so one request stays in flight while the other stubs keep answering. A held request enters `recorded` only once it is answered.
+
+```dart
+final held = Completer<MagicResponse>();
+final fake = Http.fake()
+  ..stub('orders', Http.response({'data': []}))
+  ..stubUsing('orders/*', (request) => held.future);
+```
+
 ### Assertion Methods
 
 ```dart
