@@ -857,15 +857,20 @@ class MagicRouter {
           ),
       ],
       pageBuilder: (context, state, navigationShell) {
+        bool isInStack() => _router != null && _isInStack(state.pageKey);
         final shell = layout.builder(
-          BranchHost(
-            key: (navigationShell.route as BranchedShellRoute).hostKey,
-            shell: navigationShell,
-            authState: () => _authState ??= _resolveAuthRefreshListenable(),
-            isInStack: () => _router != null && _isInStack(state.pageKey),
-            onMounted: () =>
-                _forgetBranches(navigationShell.route as BranchedShellRoute),
-            onDropped: _forgetBranches,
+          BranchPlace(
+            stackChanges: _router!.routerDelegate,
+            isInStack: isInStack,
+            child: BranchHost(
+              key: (navigationShell.route as BranchedShellRoute).hostKey,
+              shell: navigationShell,
+              authState: () => _authState ??= _resolveAuthRefreshListenable(),
+              isInStack: isInStack,
+              onMounted: () =>
+                  _forgetBranches(navigationShell.route as BranchedShellRoute),
+              onDropped: _forgetBranches,
+            ),
           ),
         );
         if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
