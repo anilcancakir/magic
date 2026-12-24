@@ -244,6 +244,10 @@ class MagicRouter {
   /// dropped by any other navigation before the entry is reported.
   RouteInformation? _pendingEntry;
 
+  /// The step back [_landStep] just followed, until it is applied: the entry
+  /// it landed on, and the records and the last [_trail] record from before.
+  ({RouteInformation entry, List<String> history, String? record})? _landedStep;
+
   /// The browser entry a step back left, while the browser has not answered.
   RouteInformation? _stepFrom;
 
@@ -265,6 +269,9 @@ class MagicRouter {
 
   /// Notifies on every change of the auth state, or null without auth.
   Listenable? _authState;
+
+  /// Passes [_authState] on to go_router, or null without auth.
+  _RefreshSignal? _refreshSignal;
 
   /// Whether a layout declares branches; nothing below moves without one.
   bool _hasBranches = false;
@@ -610,6 +617,9 @@ class MagicRouter {
     final String readable = _withReadableQuery(launched);
     final bool isRepaired = readable != launched;
 
+    final Listenable? authState = _authState = _resolveAuthRefreshListenable();
+    _refreshSignal = authState == null ? null : _RefreshSignal(authState);
+
     return GoRouter(
       navigatorKey: navigatorKey,
       initialLocation: isRepaired
@@ -619,7 +629,7 @@ class MagicRouter {
       observers: _observers,
       routes: _buildRoutes(),
       redirect: _handleRedirect,
-      refreshListenable: _authState = _resolveAuthRefreshListenable(),
+      refreshListenable: _refreshSignal,
       // GoRouter sends EVERY exception here, not only a missed match: a throw
       // from the `redirect` callback above lands in this callback too. Saying
       // `Route not found` for all of them named the wrong problem, and was
@@ -634,7 +644,7 @@ class MagicRouter {
         final error = state.error;
         final path = (_failedPage ?? state.uri).path;
         _failedPage = null;
-        _disownUnreported();
+        if (!_isOnEntryBeneathTop()) _disownUnreported();
         final reason = '$error'.replaceAll(RegExp(r'(?<=\S)[?#]\S+'), '');
 
         Log.warning(
@@ -1339,7 +1349,8 @@ class MagicRouter {
   /// Asked before go_router applies the stack, so a refused page never builds.
   /// A redirect is followed as one of the base is. A guard that throws fails
   /// the whole navigation: the stack on screen was never left, and it is
-  /// reported to the browser again.
+  /// reported to the browser again. While a guard keeps changing the auth
+  /// state, the pages are asked [_maxRestorePasses] times at most.
   String? _redirectForRestored(
     RouteDefinition? base,
     GoRouterState state,
@@ -1349,21 +1360,29 @@ class MagicRouter {
     final Listenable? authState = _authState;
     RouteMatchList? above;
     bool isStale = false;
-    void expire() => isStale = true;
+    bool isHandedOver = false;
+    void expire() {
+      isStale = true;
+      asked.clear();
+    }
 
     authState?.addListener(expire);
+    _refreshSignal?.isHeld = true;
     try {
       // 1. An answer given for one person does not hold for the next: a guard
-      //    that ends the session has the pages before it asked again.
+      //    that ends the session has the pages before it asked again. That
+      //    stands in for go_router's refresh, which would start this over from
+      //    within itself. The last pass asks every page, and its answer counts.
       String? target;
-      do {
+      for (int pass = 1; pass <= _maxRestorePasses; pass++) {
         isStale = false;
         asked.clear();
         above = null;
         target = _redirectFor(base, state.uri, state.matchedLocation);
         asked[state.uri.toString()] = target;
         for (final RouteMatchList match in pushed) {
-          if (target != null || isStale) break;
+          if (target != null) break;
+          if (isStale && pass < _maxRestorePasses) break;
           if (match.isError) continue;
 
           above = match;
@@ -1374,20 +1393,32 @@ class MagicRouter {
           );
           asked[match.uri.toString()] = target;
         }
-      } while (target == null && isStale);
+        if (target != null || !isStale) break;
+      }
       if (target == null) return null;
 
       _forgetRefusedByBrowser(above?.uri ?? state.uri);
       if (above == null) return target;
 
+      // go_router takes a redirect to the base for none and does not ask it
+      // again, so an answer from before the change is replaced here.
+      if (isStale && target == state.uri.toString()) {
+        above = null;
+        target = _redirectFor(base, state.uri, state.matchedLocation) ?? target;
+      }
+
       // 2. go_router restores the whole stack when the redirect ends at its
       //    base, which [_dropRefusedPages] undoes, and asks a page of the
-      //    stack the redirect leads to, which has answered already.
+      //    stack the redirect leads to, which has answered already, unless
+      //    the auth state changed or still changes on the way.
+      if (isStale) asked.clear();
       _refusedEntry = _router!.routeInformationProvider.value;
       _askedRedirects = asked;
+      isHandedOver = true;
       scheduleMicrotask(() {
         _refusedEntry = null;
         _askedRedirects = null;
+        authState?.removeListener(expire);
       });
 
       return target;
@@ -1405,9 +1436,14 @@ class MagicRouter {
       }
       rethrow;
     } finally {
-      authState?.removeListener(expire);
+      _refreshSignal?.isHeld = false;
+      if (!isHandedOver) authState?.removeListener(expire);
     }
   }
+
+  /// How often [_redirectForRestored] asks the pages of one stack while their
+  /// guards keep changing the auth state.
+  static const int _maxRestorePasses = 5;
 
   /// Take the pushed pages out of the stack the delegate just took, when the
   /// redirect of one of them ended at the page at its base.
@@ -1516,14 +1552,31 @@ class MagicRouter {
   /// (a push of the location already shown) are told apart. The address is not
   /// compared: a browser may hand it back written differently, with a quote
   /// encoded, and the state names every location anyway.
-  bool _isReportedStack() {
+  bool _isReportedStack() =>
+      _isInCurrentEntry(_router!.routerDelegate.currentConfiguration);
+
+  /// Whether the browser's current entry holds exactly [stack].
+  bool _isInCurrentEntry(RouteMatchList stack) {
     final RouteInformation value = _router!.routeInformationProvider.value;
     if (value.state is RouteInformationState) return false;
 
-    final RouteInformation? stack = _router!.routeInformationParser
-        .restoreRouteInformation(_router!.routerDelegate.currentConfiguration);
+    final RouteInformation? encoded = _router!.routeInformationParser
+        .restoreRouteInformation(stack);
 
-    return stack != null && jsonEncode(stack.state) == jsonEncode(value.state);
+    return encoded != null &&
+        jsonEncode(encoded.state) == jsonEncode(value.state);
+  }
+
+  /// Whether the browser's current entry holds the stack beneath the pushed
+  /// page on top.
+  ///
+  /// When a guard stops a move there, the stack on screen is reported right
+  /// after that entry, so the page on top still owns the one it gets.
+  bool _isOnEntryBeneathTop() {
+    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
+    final RouteMatch? top = stack.lastOrNull;
+
+    return top is ImperativeRouteMatch && _isInCurrentEntry(stack.remove(top));
   }
 
   /// Run [navigate] and note in [_trail] the browser entry it is reported as.
@@ -1598,6 +1651,9 @@ class MagicRouter {
   /// the step) leaves the history alone. The address is not compared: the
   /// state names every location in the stack, and a browser may hand the
   /// address back without its fragment or with a quote encoded.
+  ///
+  /// go_router asks the guards only after this, so [_takeBackFailedStep] undoes
+  /// it when one of them throws.
   void _landStep() {
     final RouteInformation landed = _router!.routeInformationProvider.value;
     final int index = _trail.length - 1 - _stepCount;
@@ -1608,6 +1664,14 @@ class MagicRouter {
       return;
     }
 
+    _landedStep = (
+      entry: landed,
+      history: List.of(_history),
+      record: _trail.last.record,
+    );
+    _isNavigationFailed = false;
+    scheduleMicrotask(_takeBackFailedStep);
+
     for (final entry in _trail.sublist(index + 1).reversed) {
       if (_history.isNotEmpty && _history.last == entry.record) {
         _history.removeLast();
@@ -1617,6 +1681,41 @@ class MagicRouter {
     _trail
       ..removeRange(index, _trail.length)
       ..add((info: landed, record: record));
+  }
+
+  /// Put back what [_landStep] took from the history when a guard that threw
+  /// stopped the step, so the next [back] takes it again.
+  ///
+  /// The stack that stayed is reported as a new entry after the one the browser
+  /// landed on, in place of those stepped over: [_trail] gets that one, with
+  /// the record its page was opened with.
+  void _takeBackFailedStep() {
+    final step = _landedStep;
+    _landedStep = null;
+    if (step == null || !_isNavigationFailed) return;
+
+    final GoRouteInformationProvider? provider =
+        _router?.routeInformationProvider;
+    if (!identical(provider?.value, step.entry)) return;
+
+    _history
+      ..clear()
+      ..addAll(step.history);
+
+    // The `Router` may register its report after this, so the entry is read
+    // once every callback of the frame has run.
+    _pendingEntry = step.entry;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => scheduleMicrotask(() {
+        if (_router == null || !identical(_pendingEntry, step.entry)) return;
+        _pendingEntry = null;
+
+        final RouteInformation reported = provider!.value;
+        if (identical(reported, step.entry) || !_isReportedStack()) return;
+
+        _trail.add((info: reported, record: step.record));
+      }),
+    );
   }
 
   /// Push [location], noting it on the web when it gets an entry of its own.
@@ -1758,6 +1857,10 @@ class MagicRouter {
     // A refresh of the router notifies the value it already holds.
     final RouteInformation value = _router!.routeInformationProvider.value;
     if (!identical(value, _pendingEntry)) _pendingEntry = null;
+
+    // An auth change on the way of a redirect refreshes the router before
+    // [_redirectForRestored] hears of it.
+    if (identical(value, _refusedEntry)) _askedRedirects?.clear();
     if (_stepFrom == null || _isStepInFlight) return;
 
     _landStep();
@@ -2703,7 +2806,9 @@ class MagicRouter {
   /// as well, while the entry before is known to hold the page it was opened
   /// from; a page with a `canDismiss` guard is left through the history. A
   /// second call before the browser has answered does nothing, and when it
-  /// never answers the page stays and the history keeps its record.
+  /// never answers the page stays and the history keeps its record. It keeps it
+  /// too when a middleware's `redirectTarget` throws on the way back, so the
+  /// next call tries again.
   ///
   /// ```dart
   /// MagicRoute.back();
@@ -2747,8 +2852,10 @@ class MagicRouter {
         return;
       }
 
+      _isNavigationFailed = false;
       final previous = _history.removeLast();
       _router!.go(previous);
+      if (_isNavigationFailed) _history.add(previous);
       return;
     }
 
@@ -3186,6 +3293,7 @@ class MagicRouter {
   /// [TitleManager]. Routes without a title clear the route-level title,
   /// allowing [TitleManager] to fall back to the app title.
   void _onRouteChanged() {
+    _landedStep = null;
     _dropRefusedPages();
     _followBranches();
 
@@ -3203,9 +3311,10 @@ class MagicRouter {
   ///
   /// While that entry is one already reported, this is a change the app made
   /// without a push (a pop in the app, or a redirect), or a Back or Forward
-  /// stopped by a guard that threw. The stack is reported as a NEW entry after
-  /// the browser's, so the entry before no longer holds the stack beneath any
-  /// page, and no page may step back into it.
+  /// stopped by a guard that threw, unless [_isOnEntryBeneathTop]. The stack
+  /// is reported as a NEW entry after the browser's, so the entry before no
+  /// longer holds the stack beneath any page, and no page may step back into
+  /// it.
   void _disownUnreported() {
     if (browserBack == null ||
         _router!.routeInformationProvider.value.state
@@ -3247,6 +3356,7 @@ class MagicRouter {
     // would leak that listener on the long-lived notifier, and the orphaned
     // router would keep reacting to auth changes.
     _instance?._router?.dispose();
+    _instance?._refreshSignal?.dispose();
     _instance?._routes.clear();
     _instance?._layouts.clear();
     _instance?._notFoundRoute = null;
@@ -3272,6 +3382,30 @@ class MagicRouter {
     GoRouter.optionURLReflectsImperativeAPIs = false;
     TitleManager.reset();
     _instance = null;
+  }
+}
+
+/// The router's refresh signal: every change of [_source], but for those made
+/// while it is held.
+class _RefreshSignal extends ChangeNotifier {
+  _RefreshSignal(this._source) {
+    _source.addListener(_pass);
+  }
+
+  final Listenable _source;
+
+  /// Whether a change is dropped, because the pages it would ask are being
+  /// asked already.
+  bool isHeld = false;
+
+  void _pass() {
+    if (!isHeld) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _source.removeListener(_pass);
+    super.dispose();
   }
 }
 

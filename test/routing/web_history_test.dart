@@ -2053,6 +2053,309 @@ void main() {
           expect(address(), '/login');
         });
 
+        /// Makes [path] end the session the first time it is asked, and send
+        /// the reader on to [target]; [asBefore] lets only that person through.
+        void signOutAt(
+          String path, {
+          required String target,
+          required String asBefore,
+        }) {
+          bool isSignedIn = true;
+          _Keeper.answers[asBefore] = () => isSignedIn ? null : '/login';
+          _Keeper.answers[path] = () {
+            if (isSignedIn) {
+              isSignedIn = false;
+              Auth.stateNotifier.value++;
+            }
+
+            return target;
+          };
+        }
+
+        testWidgets('a sign-out by a page that redirects to the base asks the '
+            'base again', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          signOutAt('/stock/1', target: '/stock', asBefore: '/stock');
+
+          await browser.pressBack(tester);
+
+          expect(find.text('login'), findsOneWidget);
+          expect(builds, ['login']);
+          expect(address(), '/login');
+        });
+
+        testWidgets('a sign-out by a page that redirects to a pushed one asks '
+            'that one again', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/stock/2', '/plain']);
+          signOutAt('/stock/2', target: '/stock/1', asBefore: '/stock/1');
+
+          await browser.pressBack(tester);
+
+          expect(find.text('login'), findsOneWidget);
+          expect(builds, ['login']);
+          expect(address(), '/login');
+        });
+
+        testWidgets('a sign-out further along a redirect asks the page it ends '
+            'at again', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          _Keeper.answers['/stock/1'] = () => '/';
+          signOutAt('/', target: '/stock', asBefore: '/stock');
+
+          await browser.pressBack(tester);
+
+          expect(find.text('login'), findsOneWidget);
+          expect(builds, ['login']);
+          expect(address(), '/login');
+        });
+
+        testWidgets('a guard that changes the auth state on every call is not '
+            'asked forever', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/stock/2', '/plain']);
+          _Keeper.answers['/stock/1'] = () {
+            if (_Keeper.asked.length > 200) throw StateError('asked forever');
+            Auth.stateNotifier.value++;
+
+            return null;
+          };
+          _Keeper.answers['/stock/2'] = () => '/login';
+
+          await browser.pressBack(tester);
+
+          expect(_Keeper.asked, [
+            for (int pass = 1; pass <= 5; pass++) ...['/stock', '/stock/1'],
+            '/stock/2',
+          ]);
+          expect(find.text('login'), findsOneWidget);
+          expect(builds, ['login']);
+        });
+
+        testWidgets('a guard that throws after it changed the auth state keeps '
+            'the record of back()', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          _Keeper.answers['/stock/1'] = () {
+            Auth.stateNotifier.value++;
+            throw StateError('broken');
+          };
+
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('plain'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 1);
+
+          _Keeper.answers.clear();
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(MagicRouter.instance.topLocation, '/stock/1');
+          expect(MagicRouter.instance.historyDepth, 0);
+        });
+
+        testWidgets('back() asks the page beneath, and follows its redirect', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1']);
+          _Keeper.answers['/stock'] = () => '/login';
+
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+
+          expect(browser.backs, 1);
+          expect(_Keeper.asked, ['/stock']);
+          expect(find.text('login'), findsOneWidget);
+          expect(builds, ['login']);
+        });
+
+        testWidgets('backTo() asks the pages beneath, and follows a redirect', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/stock/2', '/stock/3']);
+          _Keeper.answers['/stock/1'] = () => '/login';
+
+          MagicRoute.backTo('/stock/2');
+          await tester.pumpAndSettle();
+
+          expect(browser.backs, 1);
+          expect(_Keeper.asked, ['/stock', '/stock/1']);
+          expect(find.text('login'), findsOneWidget);
+          expect(builds, ['login']);
+        });
+
+        for (final (String kind, List<String> paths, String broken) in [
+          ('a pushed page', ['/stock/1', '/plain'], '/stock/1'),
+          ('a page at the base', ['/plain'], '/stock'),
+        ]) {
+          testWidgets('back() works again after $kind threw, twice', (
+            tester,
+          ) async {
+            registerKept();
+            await visit(tester, '/stock', paths);
+            final List<String> entries = browser.paths;
+            final int index = browser.index;
+            _Keeper.answers[broken] = () => throw StateError('broken');
+
+            for (int attempt = 1; attempt <= 2; attempt++) {
+              MagicRoute.back();
+              await tester.pumpAndSettle();
+
+              expect(find.text('plain'), findsOneWidget);
+              expect(MagicRouter.instance.historyDepth, 1);
+              expect(browser.backs, attempt);
+              expect(browser.paths, entries);
+              expect(browser.index, index);
+            }
+
+            _Keeper.answers.clear();
+            MagicRoute.back();
+            await tester.pumpAndSettle();
+
+            expect(MagicRouter.instance.topLocation, broken);
+            expect(MagicRouter.instance.historyDepth, 0);
+            expect(browser.backs, 3);
+            expect(browser.paths, entries);
+            expect(browser.index, index - 1);
+          });
+        }
+
+        testWidgets('two back() work after the first one threw', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/', ['/stock', '/plain']);
+          _Keeper.answers['/stock'] = () => throw StateError('broken');
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          _Keeper.answers.clear();
+
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+
+          expect(find.text('home'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 0);
+          expect(browser.backs, 3);
+          expect(browser.paths, ['/', '/stock', '/plain']);
+          expect(browser.index, 0);
+        });
+
+        for (final (String name, VoidCallback close) in [
+          ('back()', () => MagicRoute.back()),
+          ('backTo()', () => MagicRoute.backTo('/stock')),
+        ]) {
+          testWidgets('$name from a pushed page asks again after the page '
+              'beneath threw', (tester) async {
+            registerKept();
+            await visit(tester, '/stock', ['/stock/1']);
+            _Keeper.answers['/stock'] = () => throw StateError('broken');
+
+            for (int attempt = 1; attempt <= 2; attempt++) {
+              close();
+              await tester.pumpAndSettle();
+
+              expect(find.text('item 1'), findsOneWidget);
+              expect(browser.backs, attempt);
+              expect(browser.paths, ['/stock', '/stock/1']);
+              expect(browser.index, 1);
+            }
+
+            _Keeper.answers.clear();
+            close();
+            await tester.pumpAndSettle();
+
+            expect(find.text('stock'), findsOneWidget);
+            expect(browser.paths, ['/stock', '/stock/1']);
+            expect(browser.index, 0);
+          });
+        }
+
+        testWidgets('backTo() over several entries works after a page threw', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/', ['/stock', '/stock/1', '/stock/2']);
+          _Keeper.answers['/stock'] = () => throw StateError('broken');
+
+          MagicRoute.backTo('/stock');
+          await tester.pumpAndSettle();
+          expect(find.text('item 2'), findsOneWidget);
+          expect(browser.paths, ['/', '/stock', '/stock/2']);
+          expect(MagicRouter.instance.historyDepth, 1);
+
+          _Keeper.answers.clear();
+          MagicRoute.backTo('/stock');
+          await tester.pumpAndSettle();
+          expect(find.text('stock'), findsOneWidget);
+
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('home'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 0);
+        });
+
+        testWidgets('back() after the browser went Back to a page that threw '
+            'keeps its record until it lands', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/plain']);
+          _Keeper.answers['/stock'] = () => throw StateError('broken');
+
+          await browser.pressBack(tester);
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('plain'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 1);
+
+          _Keeper.answers.clear();
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('stock'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 0);
+        });
+
+        testWidgets('a refresh that throws after a step adds no record', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/stock', ['/plain']);
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          _Keeper.answers['/stock'] = () => throw StateError('broken');
+
+          Auth.stateNotifier.value++;
+          await tester.pumpAndSettle();
+
+          expect(find.text('stock'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 0);
+        });
+
+        testWidgets('a to() asked for with a back() that throws still opens', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/stock', ['/plain']);
+          _Keeper.answers['/stock'] = () => throw StateError('broken');
+
+          MagicRoute.back();
+          MagicRoute.to('/');
+          await tester.pumpAndSettle();
+          expect(find.text('home'), findsOneWidget);
+
+          _Keeper.answers.clear();
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('plain'), findsOneWidget);
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('stock'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 0);
+        });
+
         testWidgets('an auth change asks the page at the base only', (
           tester,
         ) async {
