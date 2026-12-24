@@ -279,6 +279,32 @@ void main() {
       expect(MagicRoute.currentTitle, 'By hand');
     });
 
+    for (final bool isWeb in [false, true]) {
+      testWidgets('a title set by hand stays when to() is taken back in the '
+          'same frame (web: $isWeb)', (tester) async {
+        if (isWeb) MagicRouter.instance.browserBack = (_) {};
+        await mount(tester);
+        MagicRoute.to('/plain');
+        await tester.pumpAndSettle();
+        MagicRoute.setTitle('By hand');
+        final Element page = tester.element(find.text('plain'));
+
+        MagicRoute.to('/second');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(tester.element(find.text('plain')), same(page));
+        expect(MagicRoute.currentTitle, 'By hand');
+
+        // Once the page is gone, so is the title.
+        MagicRoute.to('/second');
+        await tester.pumpAndSettle();
+        MagicRoute.to('/plain');
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Route plain');
+      });
+    }
+
     testWidgets('a title set by hand and cleared again stays off', (
       tester,
     ) async {

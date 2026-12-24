@@ -3625,7 +3625,11 @@ class MagicRouter {
     final _PageId top = (match.pageKey, match.matchedLocation);
     _noteTitleByHand(_topPage ?? top);
     _topPage = top;
-    _forgetClosedPages();
+    // Once the stack is built: a `back()` in this frame may bring a page back
+    // that never unmounted and so does not set its title again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_router != null) _forgetClosedPages();
+    });
 
     TitleManager.instance.setRouteTitle(_definitionOf(match.route)?.routeTitle);
     _showTitle();
