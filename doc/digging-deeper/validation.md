@@ -170,7 +170,7 @@ Rules are evaluated in order. If any rule fails, validation stops and the error 
 | `Gt(n)` / `Gte(n)` / `Lt(n)` / `Lte(n)` | Size strictly greater/at least/strictly less/at most `n` (numeric, string length, or list length) | `[Gt(0)]` |
 | `Between(min, max)` | Size within an inclusive range | `[Between(8, 64)]` |
 | `Regex(pattern)` | Matches a plain Dart `RegExp` pattern (no delimiters) | `[Regex(r'^[A-Z]{3}-\d{4}$')]` |
-| `Regex(pattern, unicode: true)` | Matches by code point, as Laravel's `u` flag does: an emoji is one character and `\p{L}` works | `[Regex(r'^.{1,10}$', unicode: true)]` |
+| `Regex(pattern, unicode: true)` | Matches by code point, as Laravel's `u` flag does: an emoji is one character and `\p{L}` works. `\w` and `\d` stay ASCII, unlike in PHP: write `[\p{L}\p{N}_]` for `\w` | `[Regex(r'^.{1,10}$', unicode: true)]` |
 | `Date()` | A `DateTime` or a string `DateTime.tryParse` accepts | `[Date()]` |
 | `Nullable()` | Marker rule; always passes | `[Nullable(), Numeric()]` |
 | `RequiredIf(other, value)` | Required only when `other` equals `value` | `[RequiredIf('type', 'company')]` |

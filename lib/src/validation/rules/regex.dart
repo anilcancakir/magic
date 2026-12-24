@@ -22,7 +22,8 @@ class Regex extends Rule {
   ///
   /// Without it `.` and a quantifier count UTF-16 code units, so an emoji is
   /// two, and `\p{L}` is no property class. With it Dart refuses an escape that
-  /// is not needed, such as `\-` outside a character class.
+  /// is not needed, such as `\-` outside a character class. `\w` and `\d` stay
+  /// ASCII, unlike under PHP's flag: write `[\p{L}\p{N}_]` for `\w`.
   final bool unicode;
 
   /// The compiled pattern.
