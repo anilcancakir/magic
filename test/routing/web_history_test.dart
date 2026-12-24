@@ -2742,20 +2742,27 @@ void main() {
   for (final (
         String kind,
         bool isPushed,
-        bool isThrown,
+        String? Function()? answer,
         String shown,
         List<String> asked,
       )
-      in [
-        ('a pushed page', true, false, 'stock', ['/', '/stock']),
+      in <(String, bool, String? Function()?, String, List<String>)>[
+        ('a pushed page', true, null, 'stock', ['/', '/stock']),
+        (
+          'a pushed page whose guard redirects',
+          true,
+          () => '/login',
+          'login',
+          ['/', '/stock'],
+        ),
         (
           'a pushed page whose guard throws',
           true,
-          true,
+          () => throw StateError('broken'),
           'home',
           ['/', '/stock'],
         ),
-        ('a page to() opened', false, false, 'home', ['/', '/']),
+        ('a page to() opened', false, null, 'home', ['/', '/']),
       ]) {
     testWidgets('off the web a pop of $kind and an auth change in one frame', (
       tester,
@@ -2771,6 +2778,7 @@ void main() {
         () => const Text('stock'),
       ).middleware(['keeper']);
       if (isPushed) route.stacked();
+      MagicRoute.page('/login', () => const Text('login'));
       recordReports(tester);
       await tester.pumpWidget(
         MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
@@ -2780,9 +2788,7 @@ void main() {
       await tester.pumpAndSettle();
       _Keeper.asked.clear();
 
-      if (isThrown) {
-        _Keeper.answers['/stock'] = () => throw StateError('broken');
-      }
+      if (answer != null) _Keeper.answers['/stock'] = answer;
 
       if (isPushed) {
         MagicRouter.instance.navigatorKey.currentState!.pop();
@@ -2795,6 +2801,41 @@ void main() {
       expect(find.text(shown), findsOneWidget);
       expect(_Keeper.asked, asked);
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (String name, VoidCallback close, List<String> asked) in [
+    ('back() asks the page at the base only', MagicRoute.back, ['/']),
+    ('backTo() asks nothing', () => MagicRoute.backTo('/stock/1'), <String>[]),
+    (
+      'Navigator.pop asks nothing',
+      () => MagicRouter.instance.navigatorKey.currentState!.pop(),
+      <String>[],
+    ),
+  ]) {
+    testWidgets('off the web $name', (tester) async {
+      _Keeper.answers.clear();
+      Kernel.register('keeper', () => _Keeper());
+      MagicRoute.page('/', () => const Text('home')).middleware(['keeper']);
+      MagicRoute.page(
+        '/stock/:id',
+        (String id) => Text('item $id'),
+      ).middleware(['keeper']).stacked();
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+      MagicRoute.to('/stock/1');
+      await tester.pumpAndSettle();
+      MagicRoute.to('/stock/2');
+      await tester.pumpAndSettle();
+      _Keeper.asked.clear();
+
+      close();
+      await tester.pumpAndSettle();
+
+      expect(find.text('item 1'), findsOneWidget);
+      expect(_Keeper.asked, asked);
     });
   }
 
