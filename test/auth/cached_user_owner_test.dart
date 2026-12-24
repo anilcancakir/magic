@@ -41,6 +41,15 @@ class _Tab extends BaseGuard {
       );
 }
 
+/// A [_Tab] that reads its cached user through [reading].
+class _ReadingTab extends _Tab {
+  Future<Authenticatable?> Function()? reading;
+
+  @override
+  Future<Authenticatable?> loadCachedUser() =>
+      reading?.call() ?? super.loadCachedUser();
+}
+
 /// A guard whose credential never reaches [BaseGuard].
 class _CookieGuard extends BaseGuard {
   _CookieGuard()
@@ -837,6 +846,101 @@ void main() {
       });
     });
 
+    group('whose own read of the user', () {
+      late _ReadingTab first;
+      late Completer<Authenticatable?> read;
+
+      setUp(() async {
+        first = _ReadingTab();
+        await signedIn(1, 'First', tab: first);
+        await signedIn(2, 'Second');
+        read = Completer<Authenticatable?>();
+        first.reading = () => read.future;
+        watch(first);
+      });
+
+      test('is overtaken by a stored token notifies once', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+        expect(pairOf(first), (null, 'token-2'));
+
+        await first.storeToken('token-3');
+        read.complete(null);
+        await restoring;
+
+        expect(seen, [(null, 'token-3')]);
+      });
+
+      test('is overtaken by a user set beside a stored token notifies once, '
+          'with that user', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+
+        final storing = first.storeToken('token-3');
+        first.setUser(_user(3, 'Third'));
+        await storing;
+        read.complete(null);
+        await restoring;
+
+        expect(seen, [('Third', 'token-3')]);
+      });
+
+      test('is overtaken by a token loaded alone notifies once', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+        await signedIn(3, 'Third');
+
+        await first.loadTokenToCache();
+        read.complete(null);
+        await restoring;
+
+        expect(seen, [(null, 'token-3')]);
+      });
+
+      test('is not announced early by loading the same token', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+
+        await first.loadTokenToCache();
+        expect(seen, isEmpty);
+        read.complete(_user(2, 'Second'));
+        await restoring;
+
+        expect(seen, [('Second', 'token-2')]);
+      });
+
+      test('throws notifies once, and the error reaches the caller', () async {
+        first.reading = () async => throw StateError('unreadable');
+
+        await expectLater(first.restore(), throwsStateError);
+
+        expect(seen, [(null, 'token-2')]);
+      });
+
+      test('throws after a sign-in began leaves the telling to it', () async {
+        final restoring = expectLater(first.restore(), throwsStateError);
+        await pumpEventQueue();
+        final signingIn = signedIn(3, 'Third', tab: first);
+        read.completeError(StateError('unreadable'));
+        await Future.wait([restoring, signingIn]);
+
+        expect(seen, [('Third', 'token-3')]);
+      });
+
+      test('is overtaken by a sign-out and a restore during it notifies '
+          'once', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+
+        final signingOut = first.logout();
+        final again = first.restore();
+        read.complete(null);
+        await Future.wait([restoring, signingOut, again]);
+
+        expect(seen, [(null, null)]);
+      });
+    });
+
     test('notifies once when the token is gone before the user is '
         'known', () async {
       final first = await signedIn(1, 'First');
@@ -966,6 +1070,76 @@ void main() {
 
       expect(first.cachedToken, 'rotated-1');
       expect(first.check(), isFalse);
+    });
+  });
+
+  group('a sign-in that fails before it writes its token', () {
+    test('leaves the session another tab stored', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      disk.throwOnRemove(StateError('locked'));
+
+      await expectLater(signedIn(3, 'Third', tab: first), throwsStateError);
+
+      expect((first.cachedToken, first.id()), ('token-1', 1));
+      expect(await Vault.get('auth_token'), 'token-2');
+      expect(await Vault.get('refresh_token'), 'refresh-of-2');
+    });
+
+    test('does so too after an earlier one was put back', () async {
+      final first = await signedIn(1, 'First');
+      disk.refuseKey = 'auth_token';
+      await expectLater(signedIn(2, 'Second', tab: first), throwsStateError);
+      disk.refuseKey = null;
+      await signedIn(1, 'First', tab: first);
+      disk.refuseKey = 'refresh_token';
+      await expectLater(signedIn(2, 'Second', tab: first), throwsStateError);
+      expect(await Vault.get('auth_token'), 'token-1');
+      disk.refuseKey = null;
+      await signedIn(4, 'Fourth');
+      disk.throwOnRemove(StateError('locked'));
+
+      await expectLater(signedIn(3, 'Third', tab: first), throwsStateError);
+
+      expect(await Vault.get('auth_token'), 'token-4');
+    });
+
+    test('does so too after a sign-out ended an earlier one', () async {
+      final vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+      final first = await signedIn(1, 'First');
+      vault.holdPut = 'auth_token';
+      final second = signedIn(2, 'Second', tab: first);
+      await vault.started.future;
+      final signingOut = first.logout();
+      vault.release.complete();
+      await Future.wait([second, signingOut]);
+      await signedIn(4, 'Fourth');
+      vault.refuseRemove = 'refresh_token';
+
+      await expectLater(signedIn(3, 'Third', tab: first), throwsStateError);
+
+      expect(await Vault.get('auth_token'), 'token-4');
+    });
+
+    test('puts back what one it overtook had written over', () async {
+      final vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+      final tab = await signedIn(1, 'First');
+      vault.holdPut = 'auth_token';
+
+      final second = signedIn(2, 'Second', tab: tab);
+      await vault.started.future;
+      vault.throwOnRemove(StateError('locked'));
+      final third = expectLater(
+        signedIn(3, 'Third', tab: tab),
+        throwsStateError,
+      );
+      vault.release.complete();
+      await Future.wait([second, third]);
+
+      expect((tab.cachedToken, tab.id()), ('token-1', 1));
+      expect(await Vault.get('auth_token'), 'token-1');
     });
   });
 

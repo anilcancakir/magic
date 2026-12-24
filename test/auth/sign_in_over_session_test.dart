@@ -288,6 +288,35 @@ void main() {
     expect(guard.cachedToken, isNull);
   });
 
+  group('tokens cleared during a sign-in to another account', () {
+    test('notify once that nobody is held', () async {
+      await signIn();
+      vault.holdPut = 'auth_token';
+
+      final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Second'));
+      await vault.started.future;
+      final cleared = guard.clearTokens();
+      vault.release.complete();
+      await Future.wait([signingIn, cleared]);
+
+      expect(seen, [(null, null)]);
+    });
+
+    test('notify once too when a sign-out ends the rest', () async {
+      await signIn();
+      vault.holdPut = 'auth_token';
+
+      final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Second'));
+      await vault.started.future;
+      final cleared = guard.clearTokens();
+      final signingOut = guard.logout();
+      vault.release.complete();
+      await Future.wait([signingIn, cleared, signingOut]);
+
+      expect(seen, [(null, null)]);
+    });
+  });
+
   test('a sign-out during it names the account it ended', () async {
     await signIn();
     vault.holdPut = 'auth_token';

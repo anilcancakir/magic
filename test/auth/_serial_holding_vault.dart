@@ -15,6 +15,9 @@ class SerialHoldingVault extends FakeVaultService {
   /// The value whose write fails as a locked keychain's does, or null.
   String? refuseValue;
 
+  /// The key whose delete fails, or null.
+  String? refuseRemove;
+
   /// Completes when the held operation has started and is waiting.
   final Completer<void> started = Completer<void>();
   final Completer<void> release = Completer<void>();
@@ -40,6 +43,7 @@ class SerialHoldingVault extends FakeVaultService {
   @override
   Future<void> remove(String key) => _inOrder(() async {
     if (key == holdRemove) await _hold();
+    if (key == refuseRemove) throw StateError('locked');
 
     await super.remove(key);
   });
