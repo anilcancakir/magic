@@ -203,7 +203,9 @@ class MagicFeedback {
 
     if (isLoadingInFront) {
       closeLoading();
-      if (_frontOf(navigator)?.settings is Page) return;
+      // A page of the router, or one pushed through the Navigator itself.
+      final Route<dynamic>? front = _frontOf(navigator);
+      if (front is PageRoute || front?.settings is Page) return;
     }
     navigator.pop<T>(result);
   }

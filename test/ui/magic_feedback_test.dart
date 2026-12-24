@@ -571,6 +571,26 @@ void main() {
       expect(find.text('saving'), findsNothing);
       expect(find.text('edit'), findsOneWidget);
     });
+
+    testWidgets('leaves a page pushed through the Navigator itself', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness());
+      unawaited(
+        MagicRouter.instance.navigatorKey.currentState!.push(
+          MaterialPageRoute<void>(builder: (_) => const Text('edit')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      MagicFeedback.showLoading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('edit'), findsOneWidget);
+    });
   });
 
   group('closeLoading', () {
