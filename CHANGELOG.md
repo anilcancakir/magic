@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### BREAKING
 
-- **`MagicRoute.back()` closes a dialog by itself on the web too, and leaves the page under a loading overlay.** A web handler that calls `back()` and then `Magic.closeDialog()` for one dialog now closes the page as well, as it did on a phone: drop the `closeDialog()`. On a phone `back()` under `Magic.loading()` closed the overlay alone; it now takes the overlay and the page, so close an overlay with `Magic.closeLoading()`. (`lib/src/routing/magic_router.dart`, `lib/src/ui/magic_feedback.dart`, `doc/basics/ui-helpers.md`) [#481](https://github.com/anilcancakir/magic/issues/481), [#487](https://github.com/anilcancakir/magic/pull/487)
+- **`MagicRoute.back()` closes an open dialog before the page on the web too, and closes the page together with a loading overlay.** On the web `back()` closed a pushed page under its dialog; it now closes the dialog and the page stays. A handler that calls `back()` and then `Magic.closeDialog()` closes more than the dialog, and inside a layout it can take the whole layout away: call `back()` alone to close the dialog, or `Magic.closeDialog()` and then `back()` to close the page too. `back()` under `Magic.loading()` closed the overlay alone on a phone, and on the web over a page opened with `to()`; it now takes the overlay and the page, so close an overlay with `Magic.closeLoading()`. (`lib/src/routing/magic_router.dart`, `lib/src/ui/magic_feedback.dart`, `doc/basics/ui-helpers.md`) [#481](https://github.com/anilcancakir/magic/issues/481), [#487](https://github.com/anilcancakir/magic/pull/487)
 
 ### Fixed
 
