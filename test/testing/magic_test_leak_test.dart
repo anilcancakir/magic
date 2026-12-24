@@ -24,9 +24,11 @@ class _User extends Model with Authenticatable {
       _User()..setRawAttributes(map, sync: true);
 }
 
-/// A disposed notifier refuses a new listener, which is the only way to ask it.
-void _expectReleased(Listenable notifier) {
-  expect(() => notifier.addListener(() {}), throwsFlutterError);
+void _expectReleased(ChangeNotifier notifier) {
+  expect(
+    () => ChangeNotifier.debugAssertNotDisposed(notifier),
+    throwsFlutterError,
+  );
 }
 
 /// Binds a real auth manager whose default guard is [guard].
@@ -116,6 +118,39 @@ void main() {
       _expectReleased(notifier);
     });
 
+    testWidgets('lets an app with branches navigate after it was replaced', (
+      tester,
+    ) async {
+      Auth.fake();
+      MagicRoute.group(
+        layoutId: 'shell',
+        layout: (child) => child,
+        branches: ['/', '/orders'],
+        routes: () {
+          MagicRoute.page('/', () => const Text('home'));
+          MagicRoute.page('/orders', () => const Text('orders'));
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+
+      Auth.fake(user: _User.fromMap({'id': 1}));
+      MagicRoute.to('/orders');
+      await tester.pumpAndSettle();
+      expect(find.text('orders'), findsOneWidget);
+
+      Auth.unfake();
+      MagicRoute.to('/');
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+
+      MagicRouter.reset();
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('signs in quietly after it was released', (tester) async {
       Auth.fake();
       final guard = Auth.guard();
@@ -152,6 +187,19 @@ void main() {
       Auth.manager.forgetGuards();
 
       _expectReleased(notifier);
+    });
+
+    testWidgets('is released when a listener of it forgets it', (tester) async {
+      Magic.singleton('auth', AuthManager.new);
+      final guard = Auth.guard();
+      final notifier = guard.stateNotifier;
+      notifier.addListener(Auth.manager.forgetGuards);
+
+      guard.setUser(_User.fromMap({'id': 1}));
+
+      expect(tester.takeException(), isNull);
+      _expectReleased(notifier);
+      expect(Auth.guard(), isNot(same(guard)));
     });
 
     testWidgets('survives a fake that comes and goes', (tester) async {

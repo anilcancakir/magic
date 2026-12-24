@@ -157,7 +157,7 @@ class AuthManager {
   /// Register a custom guard driver.
   ///
   /// [factory] builds a new guard on each call: the manager disposes a
-  /// [BaseGuard] it drops, which can then take no new listener.
+  /// [BaseGuard] it drops, which then notifies nobody.
   ///
   /// ```dart
   /// Auth.manager.extend('firebase', (config) => FirebaseGuard());
