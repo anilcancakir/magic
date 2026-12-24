@@ -306,6 +306,9 @@ class MagicRouter {
   /// can be one around the layout, which no page sets again.
   String? _outerTitle;
 
+  /// The [TitleManager.overrideOwner] of [_outerTitle], the State that set it.
+  Object? _outerOwner;
+
   /// The page on top while no branch shows, by page key and location, or null.
   (LocalKey, String)? _topPage;
 
@@ -672,6 +675,15 @@ class MagicRouter {
         // What the failed pages answered says nothing about the stack that
         // stays, and a pop or a push applies that one next.
         _askedChanges = _shownChanges;
+
+        // The page beneath a failed push or replace stays, and no refresh asks
+        // it for a change that came on the way.
+        if (browserBack != null &&
+            _isAskingPushedPage() &&
+            _refreshSignal?.isHeld == false &&
+            _refreshSignal?.changes != _shownChanges) {
+          scheduleMicrotask(_followAuthChange);
+        }
 
         final error = state.error;
         final path = (_failedPage ?? state.uri).path;
@@ -1287,9 +1299,28 @@ class MagicRouter {
     final location = state.matchedLocation;
     final route = _resolveRoute(state);
     final List<RouteMatchList>? pushed = _pushedInBrowserEntry(state.uri);
-    final String? target = pushed == null
-        ? _redirectFor(route, state.uri, location)
-        : _redirectForRestored(route, state, pushed);
+    final String? target;
+    bool isAnswered = false;
+    try {
+      target = pushed == null
+          ? _redirectFor(route, state.uri, location)
+          : _redirectForRestored(route, state, pushed);
+      isAnswered = true;
+    } finally {
+      // The page on screen stays when the guard throws or redirects to no page,
+      // while a refresh for a changed auth state asks the entry that failed, so
+      // that page is asked here. After a throw it is asked for any change it has
+      // not seen, after an answer only for a change the guard made. A push says
+      // nothing about the page at the base, and `onException` follows a failed
+      // one.
+      if (pushed == null &&
+          browserBack != null &&
+          _refreshSignal?.isHeld == false &&
+          _refreshSignal?.changes != (isAnswered ? changes : _shownChanges) &&
+          !_isAskingPushedPage()) {
+        scheduleMicrotask(_followAuthChange);
+      }
+    }
 
     // A guard that changes the auth state has the router refreshed, and other
     // pages asked, before go_router applies this answer from before it.
@@ -2385,8 +2416,6 @@ class MagicRouter {
     required Object owner,
   }) {
     if (branch == null) {
-      _outerTitle = title;
-
       // The title of a covered page changes where it waits, not on screen. One
       // that goes takes only its own away: another may have mounted in its
       // place first.
@@ -2401,14 +2430,31 @@ class MagicRouter {
       });
       if (isWaiting) return;
 
+      // A page that mounts while a branch shows over it, as when that branch
+      // opens again with its whole stack, has no title waiting yet.
+      if (title != null && _shownBranch != null) {
+        final (LocalKey, String)? covered = _pageKeysOf(
+          _router!.routerDelegate.currentConfiguration,
+        ).where((candidate) => candidate.$1 == page).firstOrNull;
+        if (covered != null) {
+          _coveredTitles[covered] = (title: title, owner: owner);
+          return;
+        }
+      }
+
       // A page above the shell disposes after its close animation, when the
       // open branch, or a page the layout covered, already has its title back.
       if (title == null &&
           (_shownBranch != null ||
               (_restoredPage != null && _restoredPage == _topPage)) &&
           TitleManager.instance.overrideOwner != owner) {
+        // Its own title goes with it all the same, or a tab with an equal one
+        // would keep that for the next person.
+        if (_outerOwner == owner) _outerTitle = null;
         return;
       }
+      _outerTitle = title;
+      _outerOwner = title == null ? null : owner;
     }
     if (branch == null || branch == _shownBranch) {
       TitleManager.instance.setOverride(title, owner: owner);
@@ -2507,10 +2553,7 @@ class MagicRouter {
     RouteMatchList stack, {
     required GlobalKey<NavigatorState>? shown,
   }) {
-    final List<(LocalKey, String)> pages = [
-      for (final (RouteMatch match, _) in _pagesOf(stack))
-        (match.pageKey, match.matchedLocation),
-    ];
+    final List<(LocalKey, String)> pages = _pageKeysOf(stack);
     final (LocalKey, String)? under = _topPage;
     _topPage = shown == null ? pages.lastOrNull : null;
     if (_topPage != under) _restoredPage = null;
@@ -2525,6 +2568,12 @@ class MagicRouter {
 
     return true;
   }
+
+  /// Every page of [stack], bottom first, as [_coveredTitles] names it.
+  static List<(LocalKey, String)> _pageKeysOf(RouteMatchList stack) => [
+    for (final (RouteMatch match, _) in _pagesOf(stack))
+      (match.pageKey, match.matchedLocation),
+  ];
 
   /// Give the page on top the title it had when a branch showed over it.
   void _restoreCoveredTitle() {

@@ -380,12 +380,21 @@ void main() {
   });
 
   group('a second layout with branches', () {
-    /// Another layout with tabs, whose pages open over the first.
-    void registerShop() => MagicRoute.group(
-      layout: (child) => _TabLayout(tabs: 2, child: child),
+    /// Another layout with tabs, whose pages open over the first, with
+    /// [layoutTitle] on a `MagicTitle` around it when given.
+    void registerShop({String? layoutTitle}) => MagicRoute.group(
+      layout: (child) => layoutTitle == null
+          ? _TabLayout(tabs: 2, child: child)
+          : MagicTitle(
+              title: layoutTitle,
+              child: _TabLayout(tabs: 2, child: child),
+            ),
       branches: ['/shop', '/shop/cart'],
       routes: () {
-        MagicRoute.page('/shop', () => const _Scrolling('shop')).stacked();
+        MagicRoute.page(
+          '/shop',
+          () => const _Scrolling('shop'),
+        ).title('Shop').stacked();
         MagicRoute.page('/shop/cart', () => const _Scrolling('cart'));
         MagicRoute.page(
           '/shop/cart/:id',
@@ -793,6 +802,65 @@ void main() {
         expect(MagicRoute.currentTitle, 'Cover of Bob');
       });
     }
+
+    /// Opens the shop over `/cover`, then its other tab and the shop again,
+    /// which mounts `/cover` anew beneath it.
+    Future<void> remountCover(WidgetTester tester) async {
+      registerCover('cover', title: 'Cover');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      MagicRoute.setTitle('Shop of Ann');
+      await tab(tester, 1);
+      expect(find.text('cover', skipOffstage: false), findsNothing);
+      await tab(tester, 0);
+      expect(find.text('cover', skipOffstage: false), findsOneWidget);
+    }
+
+    testWidgets('a page that mounts again under an open tab keeps its title '
+        'until the tab closes', (tester) async {
+      await remountCover(tester);
+      expect(MagicRoute.currentTitle, 'Shop of Ann');
+
+      await back(tester);
+
+      expect(find.text('cover'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Cover');
+    });
+
+    testWidgets('a page that mounts again under an open tab leaves the title '
+        'of the layout to a later sign-in', (tester) async {
+      registerCover('cover', title: 'Cover');
+      register();
+      registerShop(layoutTitle: 'Main layout');
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await tab(tester, 1);
+      await tab(tester, 0);
+      expect(MagicRoute.currentTitle, 'Main layout');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Main layout');
+    });
+
+    testWidgets('a page opened again over the tab it mounted under takes its '
+        'title along as it closes', (tester) async {
+      await remountCover(tester);
+
+      await go(tester, '/cover');
+      expect(MagicRoute.currentTitle, 'Cover');
+      await back(tester);
+
+      expect(page('shop'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Shop of Ann');
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Cover');
+    });
 
     testWidgets('closes for a page of the first, over its place', (
       tester,
@@ -1428,6 +1496,31 @@ void main() {
 
         expect(MagicRoute.currentTitle, title);
       }
+    });
+
+    testWidgets('a title a tab shares with a page that closed over it goes '
+        'with the person', (tester) async {
+      MagicRoute.page(
+        '/cover',
+        () => const MagicTitle(title: 'Order of Ann', child: Text('cover')),
+      ).stacked();
+      MagicRoute.group(
+        layout: (child) => _TabLayout(tabs: 1, child: child),
+        branches: ['/'],
+        routes: () =>
+            MagicRoute.page('/', () => const _Scrolling('home')).title('Home'),
+      );
+      await mount(tester);
+      MagicRoute.setTitle('Order of Ann');
+      await go(tester, '/cover');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Order of Ann');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Home');
     });
 
     testWidgets('the title of a layout comes back from under a page', (

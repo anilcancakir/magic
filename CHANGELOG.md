@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A covered page that mounts again under an open tab waits with its title.** Another tab of a layout with `branches:` takes the pages beneath the layout away, and the first tab brings them back. A `MagicTitle` on such a page then put its title on the browser tab while the layout was still on screen, and closing the layout showed the route's title. Its title now waits until the page is on top again, also when the same page is opened once more over the layout and closed, and a later sign-in keeps the layout's own title. (`lib/src/routing/magic_router.dart`) [#456](https://github.com/anilcancakir/magic/issues/456), [#473](https://github.com/anilcancakir/magic/pull/473)
+- **The page left showing is asked when the signed-in user changes during a navigation that fails, for a browser entry without a stack too.** An address typed over the app has no stack in its entry. When the browser's Back led to one whose guard threw, a change of the auth state meanwhile asked only the entry that failed, so a page the new user may not see stayed on screen. That page is now asked, on the web, also after a `to()` or `replace()` whose page throws or redirects to no page, stacked or not, and after a `to()` to a page that is not stacked, whose guard itself changes the signed-in user and lets the page through. (`lib/src/routing/magic_router.dart`) Follows [#450](https://github.com/anilcancakir/magic/pull/450)
+
 ## [1.17.0] - 2026-12-24
 
 ### BREAKING
