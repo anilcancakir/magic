@@ -1115,7 +1115,7 @@ class ProjectPage extends StatelessWidget {
 }
 ```
 
-`MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own. A page with its own `MagicTitle` stacked over another gives that one's the title back as it closes, and a title that changes on the page beneath waits until then.
+`MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own. A page with its own `MagicTitle` stacked over another gives that one's the title back as it closes, and a title that changes on the page beneath waits until then. A `MagicTitle` on a page of a nested `Navigator` does not replace the one of the routed page around it: leave the outer one off when the steps of a wizard name the tab.
 
 ### Imperative Title API
 
