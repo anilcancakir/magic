@@ -713,6 +713,7 @@ tearDown(() {
 | `preventStrayRequests()` | Throw `StrayRequestException` for unmatched requests. |
 | `stub(String pattern, MagicResponse)` | Add a URL pattern stub after construction. |
 | `stubSequence(String pattern, List<MagicResponse>)` | Answer in order, then keep repeating the last one. |
+| `stubUsing(String pattern, FakeRequestHandler)` | Answer a pattern through a handler, so one response can be held back; recorded when it answers. |
 | `reset()` | Clear recorded requests and stubs without restoring real driver. |
 | `recorded` | `List<(MagicRequest, MagicResponse)>` of all request/response pairs. |
 

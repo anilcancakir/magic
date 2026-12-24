@@ -258,6 +258,8 @@ cooldowns.cancel(monitorId);     // or cancelAll()
 
 A key's countdown stops and forgets its own state the moment it reaches zero; it never ticks into negative numbers or keeps a finished timer running.
 
+The seconds left are the smaller of two counts: one less per tick, and the whole seconds until the end fixed at `start` (`Carbon.now()` plus the seconds, rounded up). A suspended app gets no ticks, so the first tick after it resumes reports the real time left, or 0 once if the end has passed. `remaining` follows the clock between ticks too, so it can read 0 for a key that is still running until that tick. A clock set back never lengthens the wait, and a widget test that pumps fake timers still counts down while the clock stands still. `Carbon.setTestNow` moves the clock in a test.
+
 <a name="debouncer"></a>
 ## Debouncer
 
