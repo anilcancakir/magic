@@ -2403,8 +2403,6 @@ class MagicRouter {
     required Object owner,
   }) {
     if (branch == null) {
-      _outerTitle = title;
-
       // The title of a covered page changes where it waits, not on screen. One
       // that goes takes only its own away: another may have mounted in its
       // place first.
@@ -2439,6 +2437,7 @@ class MagicRouter {
           TitleManager.instance.overrideOwner != owner) {
         return;
       }
+      _outerTitle = title;
     }
     if (branch == null || branch == _shownBranch) {
       TitleManager.instance.setOverride(title, owner: owner);

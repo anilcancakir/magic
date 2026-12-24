@@ -380,12 +380,21 @@ void main() {
   });
 
   group('a second layout with branches', () {
-    /// Another layout with tabs, whose pages open over the first.
-    void registerShop() => MagicRoute.group(
-      layout: (child) => _TabLayout(tabs: 2, child: child),
+    /// Another layout with tabs, whose pages open over the first, with
+    /// [layoutTitle] on a `MagicTitle` around it when given.
+    void registerShop({String? layoutTitle}) => MagicRoute.group(
+      layout: (child) => layoutTitle == null
+          ? _TabLayout(tabs: 2, child: child)
+          : MagicTitle(
+              title: layoutTitle,
+              child: _TabLayout(tabs: 2, child: child),
+            ),
       branches: ['/shop', '/shop/cart'],
       routes: () {
-        MagicRoute.page('/shop', () => const _Scrolling('shop')).stacked();
+        MagicRoute.page(
+          '/shop',
+          () => const _Scrolling('shop'),
+        ).title('Shop').stacked();
         MagicRoute.page('/shop/cart', () => const _Scrolling('cart'));
         MagicRoute.page(
           '/shop/cart/:id',
@@ -819,6 +828,24 @@ void main() {
 
       expect(find.text('cover'), findsOneWidget);
       expect(MagicRoute.currentTitle, 'Cover');
+    });
+
+    testWidgets('a page that mounts again under an open tab leaves the title '
+        'of the layout to a later sign-in', (tester) async {
+      registerCover('cover', title: 'Cover');
+      register();
+      registerShop(layoutTitle: 'Main layout');
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await tab(tester, 1);
+      await tab(tester, 0);
+      expect(MagicRoute.currentTitle, 'Main layout');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Main layout');
     });
 
     testWidgets('a page opened again over the tab it mounted under takes its '
