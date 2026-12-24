@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../http/kernel.dart';
 import '../http/middleware/magic_middleware.dart';
+import '../auth/settled_auth_state.dart';
 import '../facades/auth.dart';
 import '../facades/log.dart';
 import 'branched_shell_route.dart';
@@ -633,6 +634,11 @@ class MagicRouter {
   /// user from a protected screen to the login route, with no explicit
   /// navigation call.
   ///
+  /// A sign-in to another account holds nobody while its token is stored. That
+  /// moment does not notify ([SettledAuthState]), or a protected page would
+  /// leave for the login route and come back. A navigation made during it does
+  /// ask the middleware, which finds a guest.
+  ///
   /// This only adds a re-evaluation trigger: it does not force any redirect.
   /// The middleware chain still decides the target, returning `null` (allow)
   /// once the user is on the correct side, so a logged-out user resting on the
@@ -645,7 +651,7 @@ class MagicRouter {
   /// in [AuthServiceProvider.boot].
   Listenable? _resolveAuthRefreshListenable() {
     try {
-      return Auth.stateNotifier;
+      return SettledAuthState(Auth.guard());
     } catch (e, stackTrace) {
       // Use debugPrint, not the Log facade: this runs at router-build time,
       // which can precede the container binding of the log service (and of

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' hide EventDispatcher;
 import 'package:magic/magic.dart';
 
+import '_serial_holding_vault.dart';
+
 class _User extends Model with Authenticatable {
   @override
   String get table => 'users';
@@ -69,51 +71,6 @@ class _RecordingListener<T extends MagicEvent> extends MagicListener<T> {
   Future<void> handle(T event) async => received.add(event);
 }
 
-/// A vault whose operations land one at a time in the order they were issued,
-/// as `MagicVaultService`'s do (the `_SerialHoldingVault` of
-/// `auth_interceptor_test.dart`), and which holds the next write of [holdPut]
-/// or the next delete of [holdRemove] until [release] completes.
-class _SerialHoldingVault extends FakeVaultService {
-  String? holdPut;
-  String? holdRemove;
-
-  /// Completes when the held operation has started and is waiting.
-  final Completer<void> started = Completer<void>();
-  final Completer<void> release = Completer<void>();
-
-  Future<void> _tail = Future<void>.value();
-
-  @override
-  Future<void> put(String key, String value) => _inOrder(() async {
-    if (key == holdPut) await _hold();
-
-    await super.put(key, value);
-  });
-
-  @override
-  Future<String?> get(String key) => _inOrder(() => super.get(key));
-
-  @override
-  Future<void> remove(String key) => _inOrder(() async {
-    if (key == holdRemove) await _hold();
-
-    await super.remove(key);
-  });
-
-  Future<void> _hold() {
-    if (!started.isCompleted) started.complete();
-
-    return release.future;
-  }
-
-  Future<T> _inOrder<T>(Future<T> Function() operation) {
-    final result = _tail.then((_) => operation());
-    _tail = result.then<void>((_) {}, onError: (Object _) {});
-
-    return result;
-  }
-}
-
 /// A driver that answers each GET when the test completes it.
 class _ManualDriver extends FakeNetworkDriver {
   final List<Completer<MagicResponse>> requests = <Completer<MagicResponse>>[];
@@ -152,8 +109,8 @@ void main() {
     guard.stateNotifier.addListener(() => notifications++);
   }
 
-  _SerialHoldingVault holdingVault() {
-    final vault = _SerialHoldingVault();
+  SerialHoldingVault holdingVault() {
+    final vault = SerialHoldingVault();
     Magic.app.setInstance('vault', vault);
 
     return vault;
@@ -255,7 +212,9 @@ void main() {
       await signIn();
       vault.holdPut = 'auth_token';
 
-      final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Other'));
+      // The same account, whose user stays held during its sign-in: only the
+      // sign-in itself says that the answer comes too late.
+      final signingIn = guard.login({'token': 'token-2'}, _user(1, 'Again'));
       await vault.started.future;
 
       expect(await guard.replaceUser(_user(1, 'After')), isFalse);
@@ -264,8 +223,8 @@ void main() {
 
       vault.release.complete();
       await signingIn;
-      expect(guard.user<_User>()?.name, 'Other');
-      expect(await cachedName(), 'Other');
+      expect(guard.user<_User>()?.name, 'Again');
+      expect(await cachedName(), 'Again');
     });
 
     test('drops the answer at every step of another sign-in', () async {
@@ -291,7 +250,7 @@ void main() {
       await signingIn;
 
       expect(await Future.wait(answers), everyElement(isFalse));
-      expect(seen, ['Other']);
+      expect(seen, [null, 'Other']);
       expect(await cachedName(), 'Other');
     });
 
