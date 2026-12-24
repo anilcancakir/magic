@@ -259,6 +259,8 @@ The builder gets the whole screen, under a `WindTheme` made from `windTheme`, so
 
 The saved theme is not known yet, so the boot screen follows `windTheme` as given: its brightness, or the platform's when it follows the system (`syncWithSystem`, the default). Someone who chose another theme than the platform's sees the platform's ground for these frames, and their own theme from the first page on.
 
+The locale, and with it the text direction, is resolved as the running app's is: the `locale` you pass to `MagicApplication`, else the translator's loaded locale, else `localization.locale`. So an Arabic app lays the screen out right to left, and `uppercase` follows Turkish casing. Only material_ui's localizations are available there, not `Lang.delegate` or your `localizationsDelegates`; `trans()` still reads the translator, which `Magic.init()` has already loaded.
+
 <a name="wind-ui-plugin"></a>
 ## Wind UI Plugin
 
