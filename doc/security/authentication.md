@@ -324,19 +324,22 @@ MagicBuilder(
 
 **A refresh belongs to the session it started in.** When a sign-in, a sign-out or a restore of another account's token lands while a refresh is in the air, the refreshed token is discarded and the refused request is handed back with no retry and no logout, so the new session keeps its own token and stays signed in. A retry already on its way is sent with the refreshed token, never the new session's, and its answer is handed back as the 401. A sign-in without a `token` or a `refresh_token` deletes the stored one, so it never inherits the previous account's. `storeToken` counts as a sign-in too, and drops a stored refresh token it is not given; a custom guard that rotates its own token through it gets no retry and loses an in-flight boot sync, so rotate through `refreshToken()` with a `refreshEndpoint` instead.
 
+**A refresh does not run for a session another browser tab replaced.** Every tab shares the vault, so by the time a request is refused another session can be stored there. The guard compares the stored token with its own before it asks, and again when the answer arrives. When another session is stored, `refreshToken()` returns `false` and stores nothing, the refused request is handed back with no retry and no logout, and the guard restores the stored session in the background. A token the other tab only refreshed is the same session, and the refresh goes on from it. When the other tab signed out, the refused request ends the session here too.
+
 **A request sent through `Http.withoutSession` stays out of all this.** It carries no token of the session, and its 401 neither refreshes nor signs out, whatever auth header the caller gave it. See [A Request Without the Session](../basics/http-client.md#a-request-without-the-session).
 
 **A request keeps the credential it was made with.** The driver notes the credential as the request is made, so a session that starts right after the call does not change it. A request made without a credential takes the token held when it is sent, and an interceptor of yours, registered before the auth one, can sign in or rotate the token for the request it holds. A guard that rotates its token through `storeToken()` starts a new session: a request made just before goes out with the old token, and its 401 is handed back without a retry, so rotate through `refreshToken()`.
 
 **A guard that does not extend `BaseGuard`** keeps no token the interceptor can compare against, so it is judged on presence alone: a 401 ends its session only when the request carried the header `auth.token.header` names. A cookie-based guard, or one that sends its credential under another header, stays signed in while calls return 401; such a guard has to end its own session.
 
-`Auth.refreshToken()` also returns `false` when the session changed while the refresh was in the air, so the example below signs out only when the stored token is still the one it refreshed. Comparing the stored token with the one that was refreshed does not detect a sign-in that stores the same token, so the example below can sign out a replacement session in that case. It can also sign out a sign-in that is still writing its tokens, because the second read can still find the previous token on disk. No public session-identity check is available.
+`Auth.refreshToken()` also returns `false` when the session changed before the refresh or while it was in the air, so the example below signs out only when the stored token is still the one this guard held, or none is stored. Comparing the stored token with the one that was refreshed does not detect a sign-in that stores the same token, so the example below can sign out a replacement session in that case. It can also sign out a sign-in that is still writing its tokens, because the second read can still find the previous token on disk. No public session-identity check is available.
 
 ```dart
 // Manual token refresh
-final refreshed = await Auth.getToken();
+final refreshed = (Auth.guard() as BaseGuard).cachedToken;
 final success = await Auth.refreshToken();
-if (!success && await Auth.getToken() == refreshed) {
+final stored = await Auth.getToken();
+if (!success && (stored == null || stored == refreshed)) {
   await Auth.logout();
   MagicRoute.to('/login');
 }
@@ -479,6 +482,10 @@ void main() async {
 
 A restore loads the cached user for a fast startup, then syncs with the API in the background. The cache holds the user's `toMap()` with an enum as its name, so `userFactory` reads the name back. An enum with a `toJson()` of its own is stored in that form instead, which `EnumCast` cannot read back unless it is the name. A user that cannot be cached leaves no other user behind, while an older copy of the same one stays.
 
+In a browser every tab shares the vault, while each tab holds its own user and token. A tab of one account can therefore cache its user after another tab signed in to a second account. The stored user carries a SHA-256 of the token it was cached under (`_magic_session` in the JSON), and a restore ignores one from another session: it waits for the sync, as it does when nothing is cached, and offline it shows nobody rather than the wrong person. A tab that already holds a user drops that user in the turn the restored token replaces its own: until the user of the stored session is read, `Auth.check()` is `false` and `Auth.user()` and `Auth.id()` are `null`, as during a sign-in to another account. `Auth.stateNotifier` does not move for the drop. It moves once, when that user is set, or when none is cached for the session or the copy cannot be read. A token the other tab only refreshed keeps the held user, also when no copy is cached. `loadTokenToCache()` alone keeps the held user, because it reads none to replace them. A token refresh keeps the cached user, also when another tab made it or the app is killed during it. For that the guard stores the hashes of a session's tokens under the cache key plus `_tokens`, and a sign-out deletes them. A user stored by an earlier version has no hash and is restored as before.
+
+`cacheUser()` and `loadCachedUser()` do this for a custom guard too, with the token `BaseGuard` holds. A guard that keeps its credential elsewhere stores no hash, and neither does an override of `cacheUser()` that writes the entry itself: their user is always read. A token rotated through `storeToken()` keeps the cached user, until `cacheUser()` is given another account. Do not sign in through it: an app killed before `cacheUser()` restores the earlier user beside the new token until a sync answers. `startSession()` names the account and leaves no such gap.
+
 A sign-in or a sign-out that completes while the sync is in the air wins: a late 401 about the restored token does not log out the new session, and a late 200 does not put the previous account back. A token refresh is not a new session, so a 200 that arrives under a refreshed token is still applied, and a 401 or 403 about a token that has since been refreshed is re-checked once under the current token, whose answer decides.
 
 If `userFactory` is not set on the guard, the cache load and API sync steps are skipped gracefully (no error is thrown). Set `userFactory` via `Auth.manager.setUserFactory()` (or pass it to `BaseGuard`'s constructor) during the boot phase to enable full session restore.
@@ -526,7 +533,7 @@ The write can answer late, so the call answers `false` when the user is not the 
 |:---|:---|
 | Nobody is signed in, or another account is (ids are compared as strings, and a user without an id matches nobody) | Nothing changes |
 | A sign-in is storing its token, or a sign-out is running | Nothing changes |
-| A restore found another token (another browser tab signed in), and its user is not known yet | Nothing changes |
+| A restore or a token refresh found another token (another browser tab signed in), and its user is not known yet | Nothing changes |
 | A sign-in or a sign-out began while the user was being cached | Theirs stays, in memory and in the cache. Listeners saw the user before that |
 | `setUser()` set another account while the user was being cached | That one stays in memory. Listeners saw the user before that |
 

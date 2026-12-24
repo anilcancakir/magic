@@ -14,6 +14,7 @@ import '../contracts/guard.dart';
 import '../contracts/refreshes_user.dart';
 import '../contracts/replaces_user.dart';
 import '../events/auth_events.dart';
+import 'token_lineage.dart';
 
 /// Base Guard.
 ///
@@ -73,11 +74,22 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// still storing its token, who comes back when it fails.
   Authenticatable? _droppedUser;
 
-  /// Whether the held user was signed in before the token now held, which a
-  /// restore read from the vault (another browser tab signed in there). The
+  /// Whether the held user was signed in before the token a restore read from
+  /// the vault, or is about to (another browser tab signed in there). The
   /// token's account is unknown until a user is set, so [replaceUser] cannot
   /// tell whether [_user] is it.
+  ///
+  /// Stays set once [restore] has dropped that user, whom no listener has
+  /// heard of yet: see [_announceDrop].
   bool _userPredatesToken = false;
+
+  /// Ties the cached user to the token it was cached under.
+  late final TokenLineage _lineage = TokenLineage('${userCacheKey}_tokens');
+
+  /// The id held when [storeToken] put its token in the session's place, until
+  /// a user is cached. The call names no account, so the token is taken for a
+  /// rotation until [cacheUser] shows that another account signed in.
+  ({Object? id})? _storedOver;
 
   /// The user the last [replaceUser] put in place, see [_newestOf].
   Authenticatable? _replacement;
@@ -152,6 +164,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     stateNotifier.value++;
   }
 
+  /// Tell listeners that nobody is held, when a [restore] dropped the user in
+  /// silence and no user is coming to be announced in their place.
+  void _announceDrop() {
+    if (_user != null || !_userPredatesToken) return;
+
+    _userPredatesToken = false;
+    stateNotifier.value++;
+  }
+
   /// Whether [user] is the account held, by id. One without an id is nobody's.
   bool _isHeld(Authenticatable user) {
     final held = id();
@@ -201,14 +222,23 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   ///
   /// The held user stays: this names no account, so it cannot tell whether the
   /// token is another one's. Until the caller's [setUser], requests carry the
-  /// new token beside the old user, which [startSession] avoids.
-  Future<void> storeToken(String token, [String? refreshToken]) =>
-      _holdThenPersist(
-        token,
-        refreshToken,
-        epoch: ++_sessionEpoch,
-        newSession: true,
-      );
+  /// new token beside the old user, which [startSession] avoids. The cached
+  /// user stays with it, until [cacheUser] is given one of another account.
+  /// An app killed before that call therefore restores the earlier user beside
+  /// the new token, until a sync answers. A sign-in goes through
+  /// [startSession], which names the account.
+  Future<void> storeToken(String token, [String? refreshToken]) {
+    final previous = _cachedToken;
+    if (previous != null) _storedOver ??= (id: id());
+
+    return _holdThenPersist(
+      token,
+      refreshToken,
+      epoch: ++_sessionEpoch,
+      newSession: true,
+      takesOver: previous,
+    );
+  }
 
   /// Open a session: mark it opened and move the in-memory token, persist
   /// [token] and its [refreshToken] (deleting the stored one of each that is
@@ -247,15 +277,24 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     String? token,
     String? refreshToken,
   }) async {
+    final sameAccount = _isHeld(user);
+    final previous = sameAccount && !_userPredatesToken ? _cachedToken : null;
     final held = _user;
-    if (held != null && !_isHeld(user)) {
+    if (held != null && !sameAccount) {
       _droppedUser = held;
       _user = null;
     }
+    _storedOver = null;
 
     final epoch = ++_sessionEpoch;
 
-    await _holdThenPersist(token, refreshToken, epoch: epoch, newSession: true);
+    await _holdThenPersist(
+      token,
+      refreshToken,
+      epoch: epoch,
+      newSession: true,
+      takesOver: previous,
+    );
 
     // A newer sign-in or a sign-out began during the writes, and the user is
     // theirs to set.
@@ -351,11 +390,17 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// The refresh token is written only while the session is still [epoch]: a
   /// session opened during the access-token write may have no refresh token
   /// of its own, and must not inherit this one.
+  ///
+  /// [takesOver] is the token a sign-in replaces without a change of account,
+  /// so the user cached under it stays valid beside [token]. That is recorded
+  /// just before [token] is written, while [_signingIn] keeps a restore from
+  /// taking the older one.
   Future<void> _holdThenPersist(
     String? token,
     String? refreshToken, {
     required int epoch,
     bool newSession = false,
+    String? takesOver,
   }) async {
     final previous = _cachedToken;
     _cachedToken = token;
@@ -369,6 +414,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
         // A sign-out or a newer sign-in queued its own writes during the
         // delete; this one's access-token write would land after them.
+        if (_sessionEpoch != epoch) return;
+      }
+
+      if (takesOver != null && token != null) {
+        await _lineage.extend(takesOver, token);
         if (_sessionEpoch != epoch) return;
       }
 
@@ -419,6 +469,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
         _user = dropped;
         _droppedUser = null;
         stateNotifier.value++;
+      } else if (reverted) {
+        // The restore this sign-in stopped had dropped the user already.
+        _announceDrop();
       }
     }
   }
@@ -456,6 +509,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// moved (a refresh) while the read was in the air, memory is newer than
   /// what the read saw, so nothing changes: putting the read back would undo
   /// a refresh the server already rotated.
+  ///
+  /// The held user stays, whoever the token belongs to: this reads no user to
+  /// put in their place. [restore] does, and drops them.
   Future<void> loadTokenToCache() async {
     await _loadTokenToCache();
   }
@@ -463,28 +519,42 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// [loadTokenToCache], answering false when the session changed while the
   /// read was in the air, so [restore] stops rather than apply what it reads
   /// next to a session that is no longer the one it began under.
-  Future<bool> _loadTokenToCache() async {
+  ///
+  /// With [dropsUser], a held user the token is not known to belong to goes in
+  /// the turn the token changes, so no request pairs the two. As in
+  /// [startSession], [stateNotifier] does not move for it: the caller has to
+  /// set a user or [_announceDrop]. A token another tab rotated within the
+  /// session keeps its user.
+  Future<bool> _loadTokenToCache({bool dropsUser = false}) async {
     final held = _cachedToken;
     final epoch = _sessionEpoch;
     final token = await Vault.get(tokenKey);
+    final rotated =
+        held != null &&
+        token != null &&
+        token != held &&
+        await _lineage.joins(held, token);
 
     if (_sessionEpoch != epoch || _signingIn != null) return false;
-    if (_cachedToken != held) return true;
 
-    if (token != held) {
-      _sessionEpoch++;
-      _userPredatesToken = check();
+    if (_cachedToken == held) {
+      if (token != held) {
+        _sessionEpoch++;
+        if (!rotated) _userPredatesToken = _userPredatesToken || check();
+      }
+      _cachedToken = token;
+      _committedToken = token;
     }
-    _cachedToken = token;
-    _committedToken = token;
+
+    if (dropsUser && _cachedToken != null && _userPredatesToken) _user = null;
 
     return true;
   }
 
-  /// Clear all tokens.
+  /// Clear all tokens, and last the record of which were of one session.
   ///
-  /// Both deletes are attempted even when the first one fails, and the first
-  /// failure is rethrown once both have been tried. A vault delete throws
+  /// Every delete is attempted even when an earlier one fails, and the first
+  /// failure is rethrown once all have been tried. A vault delete throws
   /// [MagicVaultException] on a platform error (a locked keychain, a lost
   /// entitlement), and stopping at the first would leave the refresh token
   /// behind, which is a live session on the next launch.
@@ -516,6 +586,16 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
       }
     }
 
+    try {
+      await _lineage.forget();
+    } catch (e, stack) {
+      failure ??= e;
+      failureStack ??= stack;
+    }
+
+    // A [logout] announces the end itself.
+    if (_signingOut == 0) _announceDrop();
+
     if (failure != null) Error.throwWithStackTrace(failure, failureStack!);
   }
 
@@ -523,18 +603,52 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   // User Caching
   // ---------------------------------------------------------------------------
 
-  /// Cache user data to Vault.
+  /// Cache user data to Vault, stamped with the session of the token held.
+  ///
+  /// The stamp is a hash of the token and goes in the same write as the user.
+  /// Another browser tab may have signed in without this one knowing, and
+  /// [loadCachedUser] ignores a copy whose session is not the stored token's.
+  /// A guard that holds no token writes no stamp, and its copy is always read.
   ///
   /// A failure is logged, not thrown. The copy cached before stays when it is
-  /// of the same user, and is removed otherwise: a restore would pair another
-  /// account's user with the token now stored.
+  /// of the same user, and is removed otherwise.
   Future<void> cacheUser(Authenticatable user) async {
+    // Issued with the write below, before any await: what a sign-out or a
+    // sign-in stores or deletes during the write has to come last.
+    final forgetting = _forgetReplacedAccount(user);
+
     try {
+      final token = _cachedToken;
       final data = Model.encodable(user, user.toMap());
-      await Vault.put(userCacheKey, jsonEncode(data));
+      await Vault.put(
+        userCacheKey,
+        jsonEncode({
+          ...data,
+          if (token != null) TokenLineage.stampKey: _lineage.stampFor(token),
+        }),
+      );
     } catch (e) {
       Log.warning('Auth: Failed to cache user: $e');
       await _dropOtherCachedUser(user);
+    }
+
+    await forgetting;
+  }
+
+  /// Part the token [storeToken] stored from the one before it when [user] is
+  /// not the account held then: it was a sign-in, not a rotation.
+  Future<void> _forgetReplacedAccount(Authenticatable user) async {
+    final storedOver = _storedOver;
+    if (storedOver == null) return;
+
+    _storedOver = null;
+    final replaced = storedOver.id;
+    if (replaced != null && '$replaced' == '${user.authIdentifier}') return;
+
+    try {
+      await _lineage.forget();
+    } catch (e) {
+      Log.warning('Auth: Failed to remove the record of older tokens: $e');
     }
   }
 
@@ -569,14 +683,31 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   }
 
   /// Load user from cache.
+  ///
+  /// Null as well when the copy was cached under a token of another session
+  /// than the one held, or than the stored one while none is held. A copy
+  /// without a stamp, which an earlier version wrote, is taken as it is; the
+  /// next copy is still stamped with the session the vault records.
   Future<Authenticatable?> loadCachedUser() async {
     if (userFactory == null) return null;
+
+    final held = _cachedToken;
 
     try {
       final cached = await Vault.get(userCacheKey);
       if (cached == null || cached.isEmpty) return null;
 
       final data = jsonDecode(cached) as Map<String, dynamic>;
+      final stamp = data.remove(TokenLineage.stampKey) as List<dynamic>?;
+      final token = held ?? await Vault.get(tokenKey);
+      if (token != null &&
+          !await _lineage.covers([...?stamp], token) &&
+          stamp != null) {
+        Log.debug('Auth: Cached user is of another session; ignoring it');
+
+        return null;
+      }
+
       return userFactory!(data);
     } catch (e) {
       Log.warning('Auth: Failed to load cached user: $e');
@@ -601,14 +732,28 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// returns false: storing it would hand the session now held the previous
   /// account's token. The same holds for a change during the access-token
   /// write, which also skips the refresh-token write.
+  ///
+  /// Nor does a refresh run, or store its answer, for a session another
+  /// browser tab replaced in the vault. It returns false and the guard goes on
+  /// as the stored session, restored in the background, so the caller must not
+  /// sign out for it. A token that tab rotated within the session is no such
+  /// change: the new one takes over from it, and the cached user stays valid.
   @override
   Future<bool> refreshToken() async {
     if (refreshEndpoint == null || refreshTokenKey == null) {
       return false;
     }
 
+    // The epoch moved when the sign-out began, so nothing below would see it.
+    if (_signingOut > 0) return false;
+
     final epoch = _sessionEpoch;
     final refreshTokenValue = await getRefreshToken();
+
+    // Read after the refresh token: a sign-in writes its own last, so a token
+    // of the held session here proves the refresh token is of it as well.
+    if (await _storedInSession(epoch) == null) return false;
+
     if (refreshTokenValue == null) {
       Log.warning('Auth: No refresh token available');
       return false;
@@ -619,6 +764,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
         refreshEndpoint!,
         data: {'refresh_token': refreshTokenValue},
       );
+
+      // Again, for a tab that signed in while the request was in the air. A
+      // refusal of the older session's refresh token is no verdict on that one.
+      final current = await _storedInSession(epoch);
+      if (current == null) {
+        Log.debug('Auth: refresh answered for an ended session; discarded');
+
+        return false;
+      }
 
       if (!response.successful) {
         Log.warning('Auth: Token refresh failed');
@@ -637,10 +791,12 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
       if (newToken is! String) return false;
 
-      if (_sessionEpoch != epoch) {
-        Log.debug('Auth: refresh answered for an ended session; discarded');
-
-        return false;
+      // Before the token moves in memory: a restore that read the vault in
+      // between would take the older token there for another session.
+      final stored = current.token;
+      if (stored != null) {
+        await _lineage.extend(stored, newToken);
+        if (_sessionEpoch != epoch) return false;
       }
 
       await _holdThenPersist(
@@ -657,6 +813,41 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
       Log.error('Auth: Token refresh error: $e');
       return false;
     }
+  }
+
+  /// The stored token while it is of the session [epoch] names, or null when
+  /// that session is over. Holds a null token when none is stored nor held.
+  ///
+  /// A session another tab stored in its place ends the one held here:
+  /// [_sessionEpoch] moves, so what is in the air for it is discarded, and the
+  /// stored one is restored. No token stored is a sign-out in another tab, and
+  /// is left to the caller.
+  Future<({String? token})?> _storedInSession(int epoch) async {
+    final held = _cachedToken;
+    final stored = await Vault.get(tokenKey);
+    if (_sessionEpoch != epoch) return null;
+    if (held == null || stored == held) return (token: stored);
+
+    // This tab's own sign-in has not written its token yet.
+    if (stored == null || _signingIn != null) return null;
+
+    final rotated = await _lineage.joins(held, stored);
+    if (_sessionEpoch != epoch) return null;
+    if (rotated) return (token: stored);
+
+    Log.debug('Auth: another session is stored; restoring it');
+    _sessionEpoch++;
+    _userPredatesToken = _userPredatesToken || check();
+
+    // Not awaited: its user sync may wait for the refresh this runs in. A
+    // vault that fails it leaves the held pair, and the next refresh retries.
+    unawaited(
+      restore().catchError((Object e) {
+        Log.error('Auth: Could not restore the stored session: $e');
+      }),
+    );
+
+    return null;
   }
 
   /// Run [refreshToken] for the interceptor, which refreshes for one refused
@@ -730,6 +921,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     _droppedUser = null;
     _replacement = null;
     _userPredatesToken = false;
+    _storedOver = null;
     _signingOut--;
     stateNotifier.value++;
 
@@ -738,6 +930,17 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     if (failure != null) Error.throwWithStackTrace(failure, failureStack!);
   }
 
+  /// Load the stored token and the user cached for it, then sync that user
+  /// from [userEndpoint].
+  ///
+  /// When the token is of another session than the held one (another browser
+  /// tab signed in), the held user is dropped in the turn the token changes:
+  /// until the cached user is read, [check] is false and [id] null.
+  /// [stateNotifier] moves once, with that user, or with nobody when none can
+  /// be read. A token another tab refreshed keeps the held user.
+  ///
+  /// Throws when the vault fails the token or the record of the session's
+  /// tokens, with the held user and token as they were.
   @override
   Future<void> restore() async {
     Log.debug(
@@ -749,10 +952,12 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     // (it loaded another token) is the session this restore continues under.
     // A refresh moves the token without changing the session, so a token
     // read that yielded to one still restores.
-    if (!await _loadTokenToCache()) return;
+    if (!await _loadTokenToCache(dropsUser: true)) return;
 
     if (cachedToken == null) {
       Log.debug('Auth: No token found in storage');
+      _announceDrop();
+
       return;
     }
 
@@ -779,6 +984,8 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
       Log.debug('Auth: Cached user restored');
     } else {
       Log.debug('Auth: No cached user found');
+
+      _announceDrop();
     }
 
     // 2. Sync from API (fresh data).
@@ -840,10 +1047,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   ///   strings, and a user without an id is nobody's account.
   /// - A sign-in is still storing its token, or a sign-out is still deleting
   ///   what is stored. The session [user] belongs to is ending.
-  /// - A [restore] loaded another token than the one [user] was signed in
-  ///   with, and no user has been set for it yet: the token may be another
-  ///   account's. A restore that could not reach the server leaves it so until
-  ///   a later [restore], [refreshUser] or sign-in sets one.
+  /// - A [restore] or a [refreshToken] found another token stored than the one
+  ///   [user] was signed in with, and no user has been set for it yet: the
+  ///   token may be another account's. A restore that could not reach the
+  ///   server leaves it so until a later [restore], [refreshUser] or sign-in
+  ///   sets one.
   ///
   /// Answers true when the session and the account were still the same once
   /// the cache write finished, whether or not the write succeeded: a failed one
