@@ -498,7 +498,12 @@ void main() {
           return null;
         },
       );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        WindTheme(
+          data: WindThemeData(),
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -1516,13 +1521,217 @@ void main() {
       await tester.pumpAndSettle();
 
       MagicRoute.to('/detail/5');
-      MagicRoute.back();
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
       expect(browser.backs, 1);
       expect(find.text('sheet'), findsNothing);
       expect(find.text('detail 5'), findsOneWidget);
     });
+
+    group('back() in the frame of several navigations', () {
+      for (final (String name, VoidCallback act) in [
+        (
+          'two pushes and two back()',
+          () {
+            MagicRoute.push('/detail/1');
+            MagicRoute.push('/detail/2');
+            MagicRoute.back();
+            MagicRoute.back();
+          },
+        ),
+        (
+          'a push, a replace() and a back()',
+          () {
+            MagicRoute.push('/detail/1');
+            MagicRoute.replace('/detail/2');
+            MagicRoute.back();
+          },
+        ),
+        (
+          'a push, a sign-out and a back()',
+          () {
+            MagicRoute.push('/detail/1');
+            Auth.stateNotifier.value++;
+            MagicRoute.back();
+          },
+        ),
+        (
+          'a to() that replaces the stack and a back()',
+          () {
+            MagicRoute.to('/stock');
+            MagicRoute.back();
+          },
+        ),
+      ]) {
+        testWidgets('$name leave the browser history alone', (tester) async {
+          Auth.fake();
+          addTearDown(Auth.unfake);
+          register();
+          await pumpBrowser(tester, initial: '/stock');
+          MagicRoute.to('/plain');
+          await tester.pumpAndSettle();
+
+          act();
+          await tester.pumpAndSettle();
+
+          expect(find.text('plain'), findsOneWidget);
+          expect(find.textContaining('detail'), findsNothing);
+          expect(browser.paths, ['/stock', '/plain']);
+          expect(browser.index, 1);
+
+          // The record of `/stock` still names the entry before.
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('stock'), findsOneWidget);
+          expect(browser.paths, ['/stock', '/plain']);
+          expect(browser.index, 0);
+        });
+      }
+
+      testWidgets('an entry the browser has left since is not taken for its '
+          'own', (tester) async {
+        register();
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/plain');
+        await tester.pumpAndSettle();
+        final GoRouter router = MagicRouter.instance.routerConfig;
+        router.go('/stock');
+        await tester.pumpAndSettle();
+
+        router.go('/plain');
+        MagicRoute.push('/detail/1');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(find.text('plain'), findsOneWidget);
+        expect(browser.paths, ['/stock', '/plain', '/stock', '/plain']);
+      });
+
+      testWidgets('to() the page beneath and back() stay on the pushed page', (
+        tester,
+      ) async {
+        register();
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.push('/plain');
+        await tester.pumpAndSettle();
+
+        MagicRoute.to('/stock');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(find.text('plain'), findsOneWidget);
+        expect(MagicRouter.instance.historyDepth, 0);
+        expect(browser.paths, ['/stock', '/plain']);
+        expect(browser.index, 1);
+
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(find.text('stock'), findsOneWidget);
+        expect(browser.index, 0);
+      });
+
+      testWidgets('to() and back() on a guarded sheet stay on the sheet', (
+        tester,
+      ) async {
+        register(canDismiss: () => true);
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/stock/sheet');
+        await tester.pumpAndSettle();
+
+        MagicRoute.to('/plain');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(find.text('sheet'), findsOneWidget);
+        expect(find.text('plain'), findsNothing);
+        expect(browser.backs, 0);
+        expect(browser.paths, ['/stock', '/stock/sheet']);
+
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(find.text('sheet'), findsNothing);
+        expect(find.text('stock'), findsOneWidget);
+      });
+
+      testWidgets('back(), to() and back() leave the page the first one goes '
+          'to', (tester) async {
+        register();
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/detail/1');
+        await tester.pumpAndSettle();
+
+        MagicRoute.back();
+        MagicRoute.to('/plain');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(find.text('stock'), findsOneWidget);
+        expect(browser.backs, 1);
+        expect(browser.paths, ['/stock', '/detail/1']);
+      });
+    });
+
+    testWidgets('back() closes a dialog over a page that owns its entry', (
+      tester,
+    ) async {
+      register();
+      await pumpBrowser(tester, initial: '/stock');
+      MagicRoute.to('/detail/1');
+      await tester.pumpAndSettle();
+      unawaited(
+        showDialog<void>(
+          context: rootNavigator().context,
+          builder: (_) => const Text('dialog'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('dialog'), findsNothing);
+      expect(find.text('detail 1'), findsOneWidget);
+      expect(browser.backs, 0);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(browser.backs, 1);
+      expect(find.text('stock'), findsOneWidget);
+    });
+
+    for (final bool isInLayout in [true, false]) {
+      testWidgets('back() under a loading overlay leaves the page '
+          '${isInLayout ? 'in' : 'outside'} a layout, and closeLoading() after '
+          'it closes nothing else', (tester) async {
+        void pages() {
+          MagicRoute.page('/stock', () => const Text('stock'));
+          MagicRoute.page('/detail/:id', (String id) => Text('detail $id'));
+        }
+
+        if (isInLayout) {
+          MagicRoute.group(layout: (Widget child) => child, routes: pages);
+        } else {
+          pages();
+        }
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.push('/detail/1');
+        await tester.pumpAndSettle();
+        MagicFeedback.showLoading(message: 'saving');
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('saving'), findsOneWidget);
+
+        MagicRoute.back();
+        MagicFeedback.closeLoading();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('saving'), findsNothing);
+        expect(MagicFeedback.isLoading, isFalse);
+        expect(find.text('detail 1'), findsNothing);
+        expect(find.text('stock'), findsOneWidget);
+        expect(browser.paths, ['/stock', '/detail/1']);
+        expect(browser.index, 0);
+      });
+    }
 
     testWidgets('a step given up leaves the page; a late answer closes it', (
       tester,
@@ -1854,6 +2063,25 @@ void main() {
           expect(browser.index, 0);
           expect(browser.paths, entries);
           expect(find.text('stock'), findsOneWidget);
+        });
+
+        testWidgets('to() and back() in one frame keep the record when the '
+            'page left throws', (tester) async {
+          registerKept();
+          await visit(tester, '/stock');
+          _Keeper.answers['/stock'] = () => throw StateError('broken');
+
+          MagicRoute.to('/plain');
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('plain'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 1);
+
+          _Keeper.answers.clear();
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+          expect(find.text('stock'), findsOneWidget);
+          expect(MagicRouter.instance.historyDepth, 0);
         });
 
         testWidgets('a pushed page that redirects sends Forward on', (

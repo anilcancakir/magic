@@ -20,6 +20,7 @@ import 'magic_shell.dart';
 import 'not_found_route.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
+import '../ui/magic_feedback.dart';
 
 /// The Magic Router.
 ///
@@ -241,8 +242,9 @@ class MagicRouter {
   /// stack.
   final List<({RouteInformation info, String? record})> _trail = [];
 
-  /// The provider's value for the navigation whose entry [_trail] waits for,
-  /// dropped by any other navigation before the entry is reported.
+  /// The provider's value for the last navigation of [_navigateOnTrail], or the
+  /// entry [_takeBackFailedStep] waits after; dropped by any other navigation
+  /// before the entry is reported.
   RouteInformation? _pendingEntry;
 
   /// The step back [_landStep] just followed, until it is applied: the entry
@@ -255,9 +257,9 @@ class MagicRouter {
   /// How many entries the step back in flight goes over.
   int _stepCount = 0;
 
-  /// Navigations asked for while a step back was in flight, run once the
-  /// browser has answered so the restored stack does not replace them.
-  final List<VoidCallback> _afterStep = [];
+  /// Navigations [_whenSettled] put off, in the order they were asked for.
+  /// [back] takes the last one away before it runs.
+  final List<VoidCallback> _putOff = [];
 
   /// Runs when a step back is given up, set by the close that started it.
   VoidCallback? _onStepGivenUp;
@@ -1674,15 +1676,33 @@ class MagicRouter {
       _isInCurrentEntry(_router!.routerDelegate.currentConfiguration);
 
   /// Whether the browser's current entry holds exactly [stack].
-  bool _isInCurrentEntry(RouteMatchList stack) {
-    final RouteInformation value = _router!.routeInformationProvider.value;
-    if (value.state is RouteInformationState) return false;
+  bool _isInCurrentEntry(RouteMatchList stack) =>
+      !_isNavigationUnreported &&
+      _isInEntry(stack, _router!.routeInformationProvider.value);
 
+  /// Whether [entry], one the browser holds, is exactly [stack].
+  bool _isInEntry(RouteMatchList stack, RouteInformation entry) {
     final RouteInformation? encoded = _router!.routeInformationParser
         .restoreRouteInformation(stack);
 
     return encoded != null &&
-        jsonEncode(encoded.state) == jsonEncode(value.state);
+        jsonEncode(encoded.state) == jsonEncode(entry.state);
+  }
+
+  /// Whether a navigation was applied that the `Router` has not reported yet,
+  /// as it does at the end of the frame that builds it.
+  bool get _isNavigationUnreported =>
+      _router!.routeInformationProvider.value.state is RouteInformationState;
+
+  /// The entry the browser is still on while navigations of this router wait
+  /// to be reported, or null when there is none or another one came between.
+  RouteInformation? get _entryBeforeReport {
+    final RouteInformation value = _router!.routeInformationProvider.value;
+    if (!_isNavigationUnreported || !identical(value, _pendingEntry)) {
+      return null;
+    }
+
+    return _trail.lastOrNull?.info;
   }
 
   /// Whether the browser's current entry holds the stack beneath the pushed
@@ -1705,7 +1725,8 @@ class MagicRouter {
   ///
   /// Nothing is noted when the browser's current entry is not the stack being
   /// left (two navigations in one frame share one report), or when anything
-  /// else moves the router or the browser before the report.
+  /// else moves the router or the browser before the report. [_trail] then
+  /// still ends at the entry the browser is on, for [_entryBeforeReport].
   void _navigateOnTrail(
     VoidCallback navigate, {
     String? record,
@@ -1716,25 +1737,25 @@ class MagicRouter {
       return;
     }
 
-    if (!_isReportedStack()) {
-      _trail.clear();
-      navigate();
-      return;
-    }
-
-    // 1. Start over when the browser is on an entry the trail does not end at.
+    // 1. Start over when the browser is on an entry the trail does not end at,
+    //    or may be: a navigation that did not come through here left it.
     final RouteInformation from = _router!.routeInformationProvider.value;
-    if (!identical(_trail.lastOrNull?.info, from)) {
+    if (_isNavigationUnreported) {
+      if (!identical(from, _pendingEntry)) _trail.clear();
+    } else if (!identical(_trail.lastOrNull?.info, from)) {
       _trail
         ..clear()
         ..add((info: from, record: null));
     }
+    final bool isLeavingEntry = _isReportedStack();
 
     // 2. go_router applies the navigation here and the `Router` registers its
     //    report for the end of the frame, so the callback below runs after it.
     navigate();
     final RouteInformation pending = _router!.routeInformationProvider.value;
     _pendingEntry = pending;
+    if (!isLeavingEntry) return;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_router == null || !identical(_pendingEntry, pending)) return;
       _pendingEntry = null;
@@ -2019,16 +2040,19 @@ class MagicRouter {
     _onStepGivenUp = null;
     _stepTimer?.cancel();
     _stepTimer = null;
-    if (_afterStep.isEmpty) return;
+    if (_putOff.isEmpty) return;
 
-    final List<VoidCallback> pending = List.of(_afterStep);
-    _afterStep.clear();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      for (final VoidCallback navigate in pending) {
-        navigate();
-      }
-    });
+    final List<VoidCallback> pending = List.of(_putOff);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => pending.forEach(_runPutOff),
+    );
     WidgetsBinding.instance.scheduleFrame();
+  }
+
+  /// Run [navigate], unless it ran already, [back] took it away or [reset]
+  /// dropped the router it was asked of.
+  void _runPutOff(VoidCallback navigate) {
+    if (_putOff.remove(navigate) && _router != null) navigate();
   }
 
   /// Run [navigate] once nothing that closes the top page is still pending.
@@ -2039,26 +2063,21 @@ class MagicRouter {
   /// every page above the closed one, so ANY navigation asked for while a
   /// guarded page is on top runs in the next event, after any pop issued
   /// just before it, and still waits for a step back started meanwhile.
-  ///
-  /// A navigation that runs late does nothing once [reset] has dropped the
-  /// router it was asked of.
   void _whenSettled(VoidCallback navigate) {
     _linkedFrom = null;
 
-    void run() {
-      if (_router == null) return;
-      navigate();
-    }
-
     if (_isStepInFlight) {
-      _afterStep.add(run);
+      _putOff.add(navigate);
       return;
     }
 
     final RouteMatch? top =
         _router?.routerDelegate.currentConfiguration.lastOrNull;
     if (top != null && _exitGuards.containsKey(top.route)) {
-      Timer.run(() => _isStepInFlight ? _afterStep.add(run) : run());
+      _putOff.add(navigate);
+      Timer.run(() {
+        if (!_isStepInFlight) _runPutOff(navigate);
+      });
       return;
     }
 
@@ -2916,7 +2935,12 @@ class MagicRouter {
   /// too when a middleware's `redirectTarget` throws on the way back, so the
   /// next call tries again.
   ///
-  /// A page pushed earlier in the same frame is taken back before it builds.
+  /// It goes back from the page the router is about to show, not from the one
+  /// still on screen. A page asked for earlier in the same frame is taken back
+  /// before it builds, and the browser gets no entry for it. A navigation that
+  /// waits for the browser or for a guarded page never runs. A dialog, sheet or
+  /// menu without a route of its own is closed before the page under it, and a
+  /// `Magic.loading()` overlay together with it.
   ///
   /// ```dart
   /// MagicRoute.back();
@@ -2931,10 +2955,27 @@ class MagicRouter {
 
     _linkedFrom = null;
 
-    // 1. On the web, close through the browser when the top page owns its
-    //    entry, and not twice while it has not answered. The guard is asked
-    //    first, so a refusal never moves the browser.
+    // 1. A navigation still put off was asked for last, so it is the one to
+    //    take back.
+    if (_putOff.isNotEmpty) {
+      _putOff.removeLast();
+      return;
+    }
     if (_isStepInFlight) return;
+
+    // 2. The loading overlay only blocks the page, so it goes with it. What
+    //    else lies over the page on top is closed instead of the page, through
+    //    its own navigator: go_router looks for it in the layouts beneath,
+    //    which may not be mounted.
+    if (MagicFeedback.isLoadingInFront) MagicFeedback.closeLoading();
+    final (:bool isTopBuilt, :NavigatorState? covered) = _front();
+    if (covered != null) {
+      covered.pop();
+      return;
+    }
+
+    // 3. On the web, close through the browser when the top page owns its
+    //    entry. The guard is asked first, so a refusal never moves the browser.
     final RouteMatch? top =
         _router!.routerDelegate.currentConfiguration.lastOrNull;
     if (top != null &&
@@ -2944,26 +2985,29 @@ class MagicRouter {
       return;
     }
 
-    // 2. A page asked for earlier in this frame is in the stack and not in its
+    // 4. A page asked for earlier in this frame is in the stack and not in its
     //    navigator yet, so a pop would close the page beneath it, or throw
-    //    inside a layout that is not mounted either. A pushed page always has
-    //    one beneath it, whatever the navigators and the history hold.
-    final bool isBuilt = _isTopBuilt();
-    if (top is ImperativeRouteMatch && !isBuilt) {
+    //    inside a layout that is not mounted either. One that replaced a page
+    //    has the key of that page, whose pop go_router would not find in the
+    //    stack. A pushed page always has one beneath it, whatever the
+    //    navigators and the history hold.
+    if (top is ImperativeRouteMatch &&
+        (!isTopBuilt || _isNavigationUnreported)) {
       _takeBackPush(top);
       return;
     }
 
-    // 3. Prefer GoRouter pop when available (syncs state + preserves
+    // 5. Prefer GoRouter pop when available (syncs state + preserves
     //    custom page transitions on reverse animation).
-    if (isBuilt && _router!.canPop()) {
+    if (isTopBuilt && _router!.canPop()) {
       _router!.pop();
       return;
     }
 
-    // 4. Fall back to history stack, through the browser when the entry
+    // 6. Fall back to history stack, through the browser when the entry
     //    before is the page recorded last. The step consumes the record once
-    //    the browser has answered it.
+    //    the browser has answered it. A browser that was not told of the page
+    //    being left is on the entry of the one before it already.
     if (_history.isNotEmpty) {
       if (_canStepToRecord(top)) {
         _stepBrowserBack();
@@ -2972,62 +3016,97 @@ class MagicRouter {
 
       _isNavigationFailed = false;
       final previous = _history.removeLast();
-      _router!.go(previous);
+      final RouteInformation? entry = _entryBeforeReport;
+      if (entry != null && entry.uri.toString() == previous) {
+        _handBack(entry);
+      } else {
+        _router!.go(previous);
+      }
       if (_isNavigationFailed) _history.add(previous);
       return;
     }
 
-    // 5. Use explicit fallback if provided.
+    // 7. Use explicit fallback if provided.
     if (fallback != null) {
       _router!.go(_withReadableQuery(fallback));
     }
   }
 
-  /// Whether the navigator of the page on top of the stack holds that page.
-  bool _isTopBuilt() {
+  /// How far the navigators have followed the stack.
+  ///
+  /// `isTopBuilt` says whether the page on top is the one in front, and
+  /// `covered` is the navigator where a route without a page (a dialog, a
+  /// sheet, a menu) lies over it or over its layout.
+  ({bool isTopBuilt, NavigatorState? covered}) _front() {
     NavigatorState? navigator = navigatorKey.currentState;
     RouteMatchBase? match =
         _router!.routerDelegate.currentConfiguration.matches.lastOrNull;
-    while (match is ShellRouteMatch) {
+    while (navigator != null && match != null) {
+      final RouteSettings? front = _frontOf(navigator)?.settings;
+      if (front is! Page) {
+        // Such a route goes with the page it was opened on, which is neither
+        // the one on top while that one is not built, nor when a `go()` of this
+        // frame led to a page further down.
+        final LocalKey key = match.pageKey;
+        final bool isOverTop =
+            navigator.widget.pages.any((page) => page.key == key) &&
+            (navigator.widget.pages.last.key == key ||
+                !_isReplacingNavigation());
+
+        return (isTopBuilt: false, covered: isOverTop ? navigator : null);
+      }
+      if (front.key != match.pageKey) break;
+      if (match is! ShellRouteMatch) return (isTopBuilt: true, covered: null);
+
       navigator = match.navigatorKey.currentState;
       match = match.matches.last;
     }
 
-    return navigator?.widget.pages.any((page) => page.key == match?.pageKey) ??
-        false;
+    return (isTopBuilt: false, covered: null);
   }
+
+  /// The route in front in [navigator], leaving out those being closed.
+  static Route<dynamic>? _frontOf(NavigatorState navigator) {
+    Route<dynamic>? front;
+    navigator.popUntil((route) {
+      front = route;
+
+      return true;
+    });
+
+    return front;
+  }
+
+  /// Give the provider the [entry] the browser is on, so the navigations since
+  /// are never reported.
+  void _handBack(RouteInformation entry) => unawaited(
+    _router!.routeInformationProvider.didPushRouteInformation(entry),
+  );
 
   /// Take [pushed], the page on top, out of the stack before it is built,
   /// unless its exit guard refuses.
   void _takeBackPush(ImperativeRouteMatch pushed) {
     final GoRouterDelegate delegate = _router!.routerDelegate;
-    final GoRouteInformationProvider provider =
-        _router!.routeInformationProvider;
     final RouteMatchList stack = delegate.currentConfiguration;
 
-    // 1. The push was not reported, so the browser is still on the entry the
-    //    page was opened from, when nothing else moved in between.
-    final RouteInformation? current =
-        _lastOwnedPush == pushed.pageKey &&
-            identical(_pendingEntry, provider.value)
-        ? _trail.last.info
-        : null;
-
-    // 2. Applied before the call returns: an exit guard answers synchronously.
+    // 1. Applied before the call returns: an exit guard answers synchronously.
     unawaited(delegate.setNewRoutePath(stack.remove(pushed)));
     if (identical(delegate.currentConfiguration, stack)) return;
+    pushed.complete();
 
-    // 3. The page beneath was never left, so it does not build again to record
+    // 2. The page beneath was never left, so it does not build again to record
     //    itself as the open one.
     _currentState = delegate.state;
     _currentRoute = _definitionOf(delegate.currentConfiguration.last.route);
 
-    // 4. The provider still holds the push, which a refresh would run again.
-    //    Handed the browser's own entry it reports none, or it would add one.
-    if (current == null) {
-      _router!.restore(delegate.currentConfiguration);
+    // 3. The provider still holds the push, which a refresh would run again.
+    //    Handed the entry the browser is on it reports none, or it would add
+    //    one for a stack the browser holds already.
+    final RouteInformation? entry = _entryBeforeReport;
+    if (entry != null && _isInEntry(delegate.currentConfiguration, entry)) {
+      _handBack(entry);
     } else {
-      unawaited(provider.didPushRouteInformation(current));
+      _navigateOnTrail(() => _router!.restore(delegate.currentConfiguration));
     }
   }
 

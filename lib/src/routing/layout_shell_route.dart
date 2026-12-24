@@ -32,13 +32,23 @@ class LayoutShellRoute extends ShellRoute {
   GlobalKey<NavigatorState> navigatorKeyForSubRoute(RouteBase subRoute) {
     assert(routes.contains(subRoute));
     final BuildContext? mounted = _open.key.currentContext;
-    if (mounted != null &&
-        !isInStack(_open.key) &&
-        !(ModalRoute.of(mounted)?.isActive ?? false)) {
+    if (mounted != null && !isInStack(_open.key) && _isLeaving(mounted)) {
       _open.key = GlobalKey<NavigatorState>();
     }
 
     return _open.key;
+  }
+
+  /// Whether the page around [navigator] is on its way out.
+  ///
+  /// `Magic.reload()` takes the whole app out of the tree and matches the
+  /// location again within the same build. The old navigator is detached by
+  /// then, and Flutter forbids looking up its page.
+  static bool _isLeaving(BuildContext navigator) {
+    final RenderObject? drawn = (navigator as Element).renderObject;
+    if (drawn != null && !drawn.attached) return true;
+
+    return !(ModalRoute.of(navigator)?.isActive ?? false);
   }
 }
 

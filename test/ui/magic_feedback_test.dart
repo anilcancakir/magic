@@ -531,6 +531,128 @@ void main() {
     });
   });
 
+  group('closeDialog under a loading overlay', () {
+    testWidgets('closes the overlay and answers the dialog', (tester) async {
+      await tester.pumpWidget(harness());
+      final Future<String?> answer = Magic.dialog<String>(const Text('form'));
+      await tester.pumpAndSettle();
+      MagicFeedback.showLoading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Magic.closeDialog('saved');
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('form'), findsNothing);
+      expect(await answer, 'saved');
+    });
+
+    testWidgets('leaves the page when no dialog is open', (tester) async {
+      MagicRoute.page('/', () => const Text('home'));
+      MagicRoute.page('/edit', () => const Text('edit'));
+      addTearDown(MagicRouter.reset);
+      await tester.pumpWidget(
+        WindTheme(
+          data: WindThemeData(),
+          child: MaterialApp.router(
+            routerConfig: MagicRouter.instance.routerConfig,
+          ),
+        ),
+      );
+      MagicRoute.push('/edit');
+      await tester.pumpAndSettle();
+      MagicFeedback.showLoading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('edit'), findsOneWidget);
+    });
+
+    testWidgets('leaves a page pushed through the Navigator itself', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness());
+      unawaited(
+        MagicRouter.instance.navigatorKey.currentState!.push(
+          MaterialPageRoute<void>(builder: (_) => const Text('edit')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      MagicFeedback.showLoading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('edit'), findsOneWidget);
+    });
+  });
+
+  group('closeLoading', () {
+    Future<void> settle(WidgetTester tester) =>
+        tester.pump(const Duration(milliseconds: 500));
+
+    testWidgets('leaves a dialog opened over the overlay', (tester) async {
+      await tester.pumpWidget(harness());
+      MagicFeedback.showLoading(message: 'saving');
+      await settle(tester);
+      unawaited(Magic.dialog<void>(const Text('failed')));
+      await settle(tester);
+
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('failed'), findsOneWidget);
+      expect(MagicFeedback.isLoading, isFalse);
+
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+      expect(find.text('failed'), findsNothing);
+    });
+
+    testWidgets('closes an overlay that was never drawn', (tester) async {
+      await tester.pumpWidget(harness());
+
+      MagicFeedback.showLoading(message: 'saving');
+      expect(MagicFeedback.isLoading, isTrue);
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(MagicFeedback.isLoading, isFalse);
+    });
+
+    testWidgets('closes nothing once the overlay is gone, and it opens again', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness());
+      unawaited(Magic.dialog<void>(const Text('form')));
+      await settle(tester);
+      MagicFeedback.showLoading(message: 'saving');
+      await settle(tester);
+
+      Navigator.of(tester.element(find.text('saving'))).pop();
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('form'), findsOneWidget);
+
+      MagicFeedback.showLoading(message: 'again');
+      await settle(tester);
+      expect(find.text('again'), findsOneWidget);
+
+      MagicFeedback.closeLoading();
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+    });
+  });
+
   group('default styles in dark mode', () {
     testWidgets('the confirm container and title resolve dark colours', (
       tester,
