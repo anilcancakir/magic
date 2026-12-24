@@ -312,8 +312,9 @@ class MagicRouter {
   (LocalKey, String)? _restoredPage;
 
   /// Counts the times another branch opened, for the middleware guard of the
-  /// page that shows again.
-  final ValueNotifier<int> _branchOpenings = ValueNotifier<int>(0);
+  /// page that shows again. Late, so a router nothing navigated owns no
+  /// notifier a test would have to release with [reset].
+  late final ValueNotifier<int> _branchOpenings = ValueNotifier<int>(0);
 
   /// active route collector stack for group layouts.
   final List<List<RouteDefinition>> _collectionStack = [];
@@ -3436,6 +3437,7 @@ class MagicRouter {
     // router would keep reacting to auth changes.
     _instance?._router?.dispose();
     _instance?._refreshSignal?.dispose();
+    _instance?._branchOpenings.dispose();
     _instance?._routes.clear();
     _instance?._layouts.clear();
     _instance?._notFoundRoute = null;

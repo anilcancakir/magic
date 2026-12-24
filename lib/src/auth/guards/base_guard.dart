@@ -14,6 +14,7 @@ import '../contracts/guard.dart';
 import '../contracts/refreshes_user.dart';
 import '../contracts/replaces_user.dart';
 import '../events/auth_events.dart';
+import 'auth_state_notifier.dart';
 import 'token_lineage.dart';
 
 /// Base Guard.
@@ -114,7 +115,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// Bumped on every auth state change (setUser, logout, restore).
   /// Allows UI to reactively rebuild when auth state transitions.
   @override
-  final ValueNotifier<int> stateNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> stateNotifier = AuthStateNotifier();
+
+  /// Release [stateNotifier]. `AuthManager` calls this on a guard it drops.
+  @mustCallSuper
+  void dispose() => stateNotifier.dispose();
 
   /// Vault keys.
   final String tokenKey;
