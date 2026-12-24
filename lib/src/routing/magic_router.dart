@@ -3093,8 +3093,7 @@ class MagicRouter {
   /// too when a middleware's `redirectTarget` throws on the way back, so the
   /// next call tries again.
   ///
-  /// A page pushed earlier in the same frame is taken back before it builds,
-  /// unless the page beneath is the only one and the history is empty.
+  /// A page pushed earlier in the same frame is taken back before it builds.
   ///
   /// ```dart
   /// MagicRoute.back();
@@ -3124,12 +3123,10 @@ class MagicRouter {
 
     // 2. A page asked for earlier in this frame is in the stack and not in its
     //    navigator yet, so a pop would close the page beneath it, or throw
-    //    inside a layout that is not mounted either. On the only page, with
-    //    nothing recorded, there is nothing to go back to and it opens.
+    //    inside a layout that is not mounted either. A pushed page always has
+    //    one beneath it, whatever the navigators and the history hold.
     final bool isBuilt = _isTopBuilt();
-    if (top is ImperativeRouteMatch &&
-        !isBuilt &&
-        (_router!.canPop() || _history.isNotEmpty)) {
+    if (top is ImperativeRouteMatch && !isBuilt) {
       _takeBackPush(top);
       return;
     }

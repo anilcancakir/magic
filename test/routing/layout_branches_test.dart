@@ -1066,6 +1066,57 @@ void main() {
       expect(page('home'), findsOneWidget);
     });
 
+    testWidgets('to() and back() in one frame stay on the launch page, also '
+        'with a fallback', (tester) async {
+      registerCover('plain');
+      register();
+      registerShop();
+      await mount(tester);
+
+      for (final String? fallback in [null, '/plain']) {
+        MagicRoute.to('/shop');
+        MagicRoute.back(fallback: fallback);
+        await tester.pumpAndSettle();
+
+        expect(page('home'), findsOneWidget);
+        expect(path(), '/');
+        expect(page('shop', skipOffstage: false), findsNothing);
+      }
+    });
+
+    testWidgets('to() and back() in one frame stay on a page stacked in a '
+        'branch', (tester) async {
+      registerCover('cover');
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+
+      MagicRoute.to('/cover');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('order 7'), findsOneWidget);
+      expect(path(), '/orders/7');
+      expect(find.text('cover', skipOffstage: false), findsNothing);
+
+      await back(tester);
+      expect(page('orders'), findsOneWidget);
+    });
+
+    testWidgets('back() one frame after a sign-in closes the page stacked in a '
+        'branch', (tester) async {
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pump();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(page('orders'), findsOneWidget);
+      expect(path(), '/orders');
+    });
+
     testWidgets('to() and back() in one frame open nothing at a later sign-in '
         'either', (tester) async {
       registerCover('cover');
