@@ -136,6 +136,7 @@ export 'src/testing/fake_auth_manager.dart';
 export 'src/testing/fake_cache_manager.dart';
 export 'src/testing/fake_vault_service.dart';
 export 'src/testing/fake_log_manager.dart';
+export 'src/testing/fake_launch_service.dart';
 
 // Database
 export 'src/database/contracts/local_model_store.dart';
@@ -258,6 +259,7 @@ export 'package:url_launcher/url_launcher.dart' show LaunchMode;
 export 'src/launch/launch_adapter.dart';
 export 'src/launch/launch_service.dart';
 export 'src/launch/launch_service_provider.dart';
+export 'src/launch/launch_settings.dart';
 export 'src/facades/launch.dart';
 
 // CLI integrations (dowel dev-tooling ecosystem). Magic-aware dowel
