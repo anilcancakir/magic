@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart' hide EventDispatcher;
@@ -64,6 +65,9 @@ class _Disk extends FakeVaultService {
   /// Runs once, between the next read of the refresh token and its answer.
   Future<void> Function()? onRefreshTokenRead;
 
+  /// How many reads of the access token answer before one fails, or null.
+  int? tokenReadsLeft;
+
   bool get _lands {
     final left = landing;
     if (left == null) return true;
@@ -77,6 +81,11 @@ class _Disk extends FakeVaultService {
   @override
   Future<String?> get(String key) async {
     reads.add(key);
+    final left = tokenReadsLeft;
+    if (key == 'auth_token' && left != null) {
+      tokenReadsLeft = left == 0 ? null : left - 1;
+      if (left == 0) throw StateError('locked');
+    }
     final value = await super.get(key);
 
     if (key == 'refresh_token') {
@@ -201,34 +210,183 @@ void main() {
       expect(await nameAfterRestart(), 'Synced');
     });
 
-    test('a refresh the first tab makes keeps the second account', () async {
-      // The refresh token in the vault is the second account's by now, so the
-      // token it answers is as well, beside a held user who is not.
+    test('a restore offline holds nobody when the copy is ignored', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      await first.replaceUser(_user(1, 'Edited'));
+      var notifications = 0;
+      first.stateNotifier.addListener(() => notifications++);
+
+      await first.restore();
+
+      expect(first.cachedToken, 'token-2');
+      expect(first.check(), isFalse);
+      expect(notifications, 1);
+
+      online({'id': 2, 'name': 'Synced'});
+      expect((await first.refreshUser<_User>())?.name, 'Synced');
+      expect(await first.replaceUser(_user(2, 'Edited')), isTrue);
+    });
+  });
+
+  group('a refresh of a session another tab replaced', () {
+    /// The first tab holds the second account, and so does the vault.
+    Future<void> expectSecondEverywhere(_Tab first) async {
+      await pumpEventQueue();
+      expect(first.cachedToken, 'token-2');
+      expect(first.user<_User>()?.name, 'Second');
+      expect(await Vault.get('auth_token'), 'token-2');
+      expect(await Vault.get('refresh_token'), 'refresh-of-2');
+      expect(await nameAfterRestart(), 'Second');
+    }
+
+    test('does not run, and the stored session is restored', () async {
       final first = await signedIn(1, 'First');
       await signedIn(2, 'Second');
       online();
 
-      expect(await first.refreshToken(), isTrue);
-      expect(await first.replaceUser(_user(1, 'Edited')), isFalse);
+      expect(await first.refreshToken(), isFalse);
 
-      final restarted = await restart();
-      expect(restarted.cachedToken, 'rotated-1');
-      expect(restarted.user<_User>()?.name, 'Second');
+      expect(rotations, 0);
+      expect(await first.replaceUser(_user(1, 'Edited')), isFalse);
+      await expectSecondEverywhere(first);
     });
 
-    test('a sign-in there as a refresh starts is not tied to it', () async {
-      // The refresh sends the first account's refresh token, and finds the
-      // second account's access token stored when it looks.
+    test('does not run when the sign-in lands as it starts', () async {
       final first = await signedIn(1, 'First');
       online();
       disk.onRefreshTokenRead = () => signedIn(2, 'Second');
 
-      expect(await first.refreshToken(), isTrue);
+      expect(await first.refreshToken(), isFalse);
 
-      final restarted = await restart();
-      expect(restarted.cachedToken, 'rotated-1');
-      expect(restarted.check(), isFalse);
+      expect(rotations, 0);
+      await expectSecondEverywhere(first);
     });
+
+    test('drops a user sync sent before it', () async {
+      final first = await signedIn(1, 'First');
+      final answer = Completer<MagicResponse>();
+      var syncs = 0;
+      Http.fake((MagicRequest request) async {
+        if (request.url == '/user' && syncs++ == 0) return answer.future;
+
+        return Http.failure(MagicNetworkFailure.connection);
+      });
+      final syncing = first.refreshUser<_User>();
+      await signedIn(2, 'Second');
+
+      expect(await first.refreshToken(), isFalse);
+      await pumpEventQueue();
+      answer.complete(Http.response({'id': 1, 'name': 'Late'}));
+
+      expect(await syncing, isNull);
+      await expectSecondEverywhere(first);
+    });
+
+    test('stores nothing when the sign-in lands during its request', () async {
+      // The answer carries no refresh token, so storing its access token would
+      // leave it beside the refresh token of the other session.
+      final first = await signedIn(1, 'First');
+      final requested = Completer<void>();
+      final answer = Completer<MagicResponse>();
+      Http.fake((MagicRequest request) async {
+        if (request.url != '/refresh') {
+          return Http.failure(MagicNetworkFailure.connection);
+        }
+        requested.complete();
+
+        return answer.future;
+      });
+
+      final refreshing = first.refreshToken();
+      await requested.future;
+      await signedIn(2, 'Second');
+      answer.complete(Http.response({'token': 'rotated'}));
+
+      expect(await refreshing, isFalse);
+      await expectSecondEverywhere(first);
+    });
+
+    test('does not run twice either', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      online();
+
+      final refreshed = await Future.wait([
+        first.refreshToken(),
+        first.refreshToken(),
+      ]);
+
+      expect(refreshed, [isFalse, isFalse]);
+      expect(rotations, 0);
+      await expectSecondEverywhere(first);
+    });
+
+    test('loses to a sign-out that begins as it ends', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      online();
+
+      await first.refreshToken();
+      await first.logout();
+      await pumpEventQueue();
+
+      expect(first.check(), isFalse);
+      expect(first.cachedToken, isNull);
+    });
+
+    test('is tried again after the vault failed the restore', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      online();
+      disk.tokenReadsLeft = 1;
+
+      expect(await first.refreshToken(), isFalse);
+      await pumpEventQueue();
+      expect(first.cachedToken, 'token-1');
+      expect(first.user<_User>()?.name, 'First');
+
+      expect(await first.refreshToken(), isFalse);
+      expect(rotations, 0);
+      await expectSecondEverywhere(first);
+    });
+  });
+
+  test('a refresh during a sign-in in the same tab does not undo it', () async {
+    final vault = SerialHoldingVault();
+    Magic.app.setInstance('vault', vault);
+    final tab = await signedIn(1, 'First');
+    online();
+    vault.holdRemove = 'refresh_token';
+
+    final signingIn = signedIn(2, 'Second', tab: tab);
+    await vault.started.future;
+    final refreshing = tab.refreshToken();
+    vault.release.complete();
+
+    expect(await refreshing, isFalse);
+    await signingIn;
+    expect(tab.cachedToken, 'token-2');
+    expect(tab.user<_User>()?.name, 'Second');
+  });
+
+  test('a refresh during a sign-out stores nothing after it', () async {
+    final vault = SerialHoldingVault();
+    Magic.app.setInstance('vault', vault);
+    final tab = await signedIn(1, 'First');
+    online();
+    vault.holdRemove = 'auth_token';
+
+    final signingOut = tab.logout();
+    await vault.started.future;
+    final refreshing = tab.refreshToken();
+    vault.release.complete();
+
+    expect(await refreshing, isFalse);
+    await signingOut;
+    expect(tab.cachedToken, isNull);
+    expect(await Vault.get('auth_token'), isNull);
+    expect(await Vault.get('refresh_token'), isNull);
   });
 
   test('a sign-in killed at any write never shows the first account', () async {
@@ -493,6 +651,25 @@ void main() {
       online();
       await tab.refreshToken();
       expect(await nameAfterRestart(), 'Old');
+    });
+
+    test('of an earlier version leaves the next copy its session', () async {
+      await Vault.put('auth_token', 'token-1');
+      await Vault.put('refresh_token', 'refresh-of-1');
+      await Vault.put('auth_user', jsonEncode({'id': 1, 'name': 'Old'}));
+      final upgraded = await restart();
+      online();
+      await upgraded.refreshToken();
+
+      // The first copy with a stamp is cached under the rotated token.
+      final tab = await restart();
+      online({'id': 1, 'name': 'Synced'});
+      await tab.refreshUser<_User>();
+      for (var i = 0; i < 8; i++) {
+        expect(await tab.refreshToken(), isTrue);
+      }
+
+      expect(await nameAfterRestart(), 'Synced');
     });
 
     test('still reads as the user for an earlier version', () async {
