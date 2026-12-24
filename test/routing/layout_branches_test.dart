@@ -1117,6 +1117,50 @@ void main() {
       expect(path(), '/orders');
     });
 
+    for (final (String kind, String location, String label) in [
+      ('stacked', '/orders/7', 'order 7'),
+      ('unstacked', '/orders', 'orders'),
+    ]) {
+      testWidgets('back() one frame after a sign-in closes the dialog over the '
+          '$kind page', (tester) async {
+        register();
+        await mount(tester);
+        await go(tester, '/orders');
+        await go(tester, location);
+        unawaited(
+          showDialog<void>(
+            context: MagicRouter.instance.navigatorKey.currentContext!,
+            builder: (_) => const Text('dialog'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await Auth.login(const {'token': 't'}, _User(2));
+        await tester.pump();
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(find.text('dialog'), findsNothing);
+        expect(page(label), findsOneWidget);
+        expect(path(), location);
+      });
+    }
+
+    testWidgets('to() the page beneath and back() in one frame stay on the '
+        'page stacked in a branch', (tester) async {
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+
+      MagicRoute.to('/orders');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(page('order 7'), findsOneWidget);
+      expect(path(), '/orders/7');
+      expect(MagicRouter.instance.historyDepth, 0);
+    });
+
     testWidgets('to() and back() in one frame open nothing at a later sign-in '
         'either', (tester) async {
       registerCover('cover');

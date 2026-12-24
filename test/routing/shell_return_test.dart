@@ -26,7 +26,7 @@ void main() {
 
   tearDown(MagicRouter.reset);
 
-  Future<void> pumpApp(WidgetTester tester) async {
+  Future<void> pumpApp(WidgetTester tester, {Widget? app}) async {
     MagicRoute.group(
       layoutId: 'guest',
       layout: (Widget child) => Material(child: child),
@@ -43,7 +43,8 @@ void main() {
     MagicRouter.instance.setInitialLocation('/guest?code=a');
 
     await tester.pumpWidget(
-      MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      app ??
+          MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
     );
     await tester.pumpAndSettle();
     expect(find.text('at /guest?code=a'), findsOneWidget);
@@ -129,6 +130,25 @@ void main() {
       );
     },
   );
+
+  testWidgets('the app reloads in the frame a layout is left', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, app: const MagicApplication(title: 'test'));
+
+    // What a sign-in does: the guard sends the visitor on, and the app is
+    // built again for the user.
+    MagicRoute.to('/app');
+    Magic.reload();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('at /app'), findsOneWidget);
+
+    MagicRoute.to('/guest?code=b');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('at /guest?code=b'), findsOneWidget);
+  });
 
   testWidgets('a pushed layout opens again while it is still closing', (
     WidgetTester tester,
