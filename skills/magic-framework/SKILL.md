@@ -1,7 +1,7 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.36
+version: 0.4.37
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
@@ -317,7 +317,7 @@ SessionScope.identity = () => Auth.check() ? '${Auth.id()}:$teamId' : null;
 SessionScope.attach();
 ```
 
-`Repository` registers itself with `SessionScope` in its own constructor (never `Magic.put` or `findOrPut` it). Its write paths (`upsertFromList`, `upsertFromShow`, `patch`, `evict`) notify only when the cache actually changed, so a controller that must repaint after a read to clear its own loading flag calls its own `refreshUI()`. A controller implementing `SessionScoped` needs no registration: `SessionScope.sync()` finds it through `Magic.controllers.whereType<SessionScoped>()`. `OwnsTimers.own(cancellable)` accepts a `PollHandle`, `Countdown`, `Debouncer`, `Timer` or `StreamSubscription` and cancels each from `onClose`. `MagicFormObject` (one per `State`, disposed from `onClose`, never registered in the container) composes `MagicFormData`, `ValidatesRequests` and `RunsActions`; see `doc/basics/forms.md#magicformobject`.
+`Repository` registers itself with `SessionScope` in its own constructor (never `Magic.put` or `findOrPut` it). Its write paths (`upsertFromList`, `upsertFromShow`, `patch`, `evict`) notify only when the cache actually changed, so a controller that must repaint after a read to clear its own loading flag calls its own `refreshUI()`. A controller implementing `SessionScoped` needs no registration: `SessionScope.sync()` finds it through `Magic.controllers.whereType<SessionScoped>()`. `OwnsTimers.own(cancellable)` accepts a `PollHandle`, `Countdown`, `Debouncer`, `Timer` or `StreamSubscription` and cancels each from `onClose`. A `Countdown` follows the clock as well as its ticks, so time spent suspended counts, and `Carbon.setTestNow` drives that half in a test. `MagicFormObject` (one per `State`, disposed from `onClose`, never registered in the container) composes `MagicFormData`, `ValidatesRequests` and `RunsActions`; see `doc/basics/forms.md#magicformobject`.
 
 ### Support helpers
 
