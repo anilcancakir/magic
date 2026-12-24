@@ -71,6 +71,8 @@ void main() {
 
 `Gate` is a process static that `Magic.flush()` does not clear on its own, so without the extra call an ability defined in one test leaks into every later test in the same file.
 
+`Magic.flush()` also releases auth: it disposes and drops the guards, fake or real, and detaches `SessionScope`, so a leak tracker stays quiet and the next test builds its own guard. A router built before the flush keeps listening to the dropped guard; `MagicRouter.reset()` releases the router.
+
 For integration tests that need a full `Magic.init()` lifecycle, use `MagicTest.boot()` instead:
 
 ```dart
