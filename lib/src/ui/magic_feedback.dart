@@ -203,9 +203,13 @@ class MagicFeedback {
 
     if (isLoadingInFront) {
       closeLoading();
-      // A page of the router, or one pushed through the Navigator itself.
+      // A page of the router, or one pushed through the Navigator itself. A
+      // full-screen dialog and a Cupertino sheet are a PageRoute too, and close.
       final Route<dynamic>? front = _frontOf(navigator);
-      if (front is PageRoute || front?.settings is Page) return;
+      final bool isPage =
+          front?.settings is Page ||
+          (front is PageRoute && front.opaque && !front.fullscreenDialog);
+      if (isPage) return;
     }
     navigator.pop<T>(result);
   }
