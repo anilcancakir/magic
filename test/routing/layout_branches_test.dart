@@ -862,6 +862,278 @@ void main() {
       expect(MagicRoute.currentTitle, 'Cover');
     });
 
+    /// A first layout inside a `MagicTitle` that shows [title], or in none
+    /// while that is null, with a title of its own on `/orders`.
+    ValueNotifier<String?> registerTitled() {
+      final ValueNotifier<String?> title = ValueNotifier('Main layout');
+      addTearDown(title.dispose);
+      MagicRoute.group(
+        layout: (child) => ValueListenableBuilder<String?>(
+          valueListenable: title,
+          child: _TabLayout(tabs: 2, child: child),
+          builder: (_, String? text, Widget? tabs) =>
+              text == null ? tabs! : MagicTitle(title: text, child: tabs!),
+        ),
+        branches: ['/', '/orders'],
+        routes: () {
+          MagicRoute.page('/', () => const _Scrolling('home')).title('Home');
+          MagicRoute.page(
+            '/orders',
+            () => const MagicTitle(
+              title: 'Orders of Ann',
+              child: _Scrolling('orders'),
+            ),
+          ).title('Orders');
+        },
+      );
+
+      return title;
+    }
+
+    /// Opens the shop over the first layout at [location], then its other tab
+    /// and the shop again, which mounts the first layout anew beneath it.
+    Future<void> remountFirst(
+      WidgetTester tester, {
+      String location = '/',
+      String label = 'home',
+    }) async {
+      await mount(tester, location);
+      await go(tester, '/shop');
+      await tab(tester, 1);
+      expect(page(label, skipOffstage: false), findsNothing);
+      await tab(tester, 0);
+      expect(page(label, skipOffstage: false), findsOneWidget);
+    }
+
+    testWidgets('keeps its title as the first mounts again beneath it', (
+      tester,
+    ) async {
+      registerTitled();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/shop');
+      MagicRoute.setTitle('Shop of Ann');
+
+      await tab(tester, 1);
+      await tab(tester, 0);
+      expect(page('home', skipOffstage: false), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Shop of Ann');
+      await back(tester);
+
+      expect(page('home'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Main layout');
+    });
+
+    testWidgets('gives a page of the first its title back after it mounted '
+        'again', (tester) async {
+      registerTitled();
+      registerShop();
+      await remountFirst(tester, location: '/orders', label: 'orders');
+      expect(MagicRoute.currentTitle, 'Shop');
+
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Orders of Ann');
+    });
+
+    for (final (String how, bool isCovered) in [
+      ('while it covers it', true),
+      ('after it closed', false),
+    ]) {
+      testWidgets('a sign-in $how leaves the title of a first layout that '
+          'mounted again', (tester) async {
+        registerTitled();
+        registerShop(layoutTitle: 'Shop layout');
+        await remountFirst(tester);
+        expect(MagicRoute.currentTitle, 'Shop layout');
+
+        if (!isCovered) await back(tester);
+        await Auth.login(const {'token': 't'}, _User(2));
+        await tester.pumpAndSettle();
+        if (isCovered) {
+          expect(MagicRoute.currentTitle, 'Shop layout');
+          await back(tester);
+        }
+
+        expect(page('home'), findsOneWidget);
+        expect(MagicRoute.currentTitle, 'Main layout');
+      });
+    }
+
+    testWidgets('a sign-in drops a title set by hand in a first layout that '
+        'mounted again', (tester) async {
+      registerTitled();
+      registerShop();
+      await remountFirst(tester);
+      await back(tester);
+      MagicRoute.setTitle('Home of Ann');
+      await go(tester, '/shop');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, isNot('Home of Ann'));
+    });
+
+    for (final (String how, String? text, String kept) in [
+      ('changes waits', 'Second name', 'Second name'),
+      ('goes does not come back', null, 'Home'),
+    ]) {
+      testWidgets('the title of a first layout that $how while it covers it', (
+        tester,
+      ) async {
+        final ValueNotifier<String?> title = registerTitled();
+        registerShop();
+        await mount(tester);
+        await go(tester, '/shop');
+
+        title.value = text;
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Shop');
+        await back(tester);
+
+        expect(MagicRoute.currentTitle, kept);
+      });
+    }
+
+    for (final String location in ['/shop', '/shop/cart']) {
+      testWidgets(
+        'to() to $location and back() in one frame stay on the page',
+        (tester) async {
+          registerCover('cover', title: 'Cover');
+          register();
+          registerShop();
+          await mount(tester);
+          await go(tester, '/cover');
+
+          MagicRoute.to(location);
+          MagicRoute.back();
+          await tester.pumpAndSettle();
+
+          expect(find.text('cover'), findsOneWidget);
+          expect(path(), '/cover');
+          expect(page('shop', skipOffstage: false), findsNothing);
+          expect(page('cart', skipOffstage: false), findsNothing);
+
+          await go(tester, '/shop');
+          expect(page('shop'), findsOneWidget);
+          await back(tester);
+          expect(find.text('cover'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('to() and back() in one frame keep the title of the page', (
+      tester,
+    ) async {
+      registerCover('cover', title: 'Cover');
+      registerCover('plain');
+      register();
+      registerShop();
+      await mount(tester);
+
+      for (final (String cover, String title) in [
+        ('/cover', 'Cover'),
+        ('/plain', 'Route plain'),
+      ]) {
+        await go(tester, cover);
+        MagicRoute.to('/shop');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(MagicRoute.currentTitle, title);
+        await back(tester);
+        expect(page('home'), findsOneWidget);
+      }
+    });
+
+    testWidgets('to() and back() in one frame stay on a page that replaced '
+        'the stack', (tester) async {
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/login');
+
+      MagicRoute.to('/shop');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('login'), findsOneWidget);
+      expect(page('shop', skipOffstage: false), findsNothing);
+
+      // The page it was opened from is still recorded.
+      await back(tester);
+      expect(page('home'), findsOneWidget);
+    });
+
+    testWidgets('to() and back() in one frame stay on the launch page, also '
+        'with a fallback', (tester) async {
+      registerCover('plain');
+      register();
+      registerShop();
+      await mount(tester);
+
+      for (final String? fallback in [null, '/plain']) {
+        MagicRoute.to('/shop');
+        MagicRoute.back(fallback: fallback);
+        await tester.pumpAndSettle();
+
+        expect(page('home'), findsOneWidget);
+        expect(path(), '/');
+        expect(page('shop', skipOffstage: false), findsNothing);
+      }
+    });
+
+    testWidgets('to() and back() in one frame stay on a page stacked in a '
+        'branch', (tester) async {
+      registerCover('cover');
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+
+      MagicRoute.to('/cover');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('order 7'), findsOneWidget);
+      expect(path(), '/orders/7');
+      expect(find.text('cover', skipOffstage: false), findsNothing);
+
+      await back(tester);
+      expect(page('orders'), findsOneWidget);
+    });
+
+    testWidgets('back() one frame after a sign-in closes the page stacked in a '
+        'branch', (tester) async {
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pump();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(page('orders'), findsOneWidget);
+      expect(path(), '/orders');
+    });
+
+    testWidgets('to() and back() in one frame open nothing at a later sign-in '
+        'either', (tester) async {
+      registerCover('cover');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+
+      MagicRoute.to('/shop');
+      MagicRoute.back();
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+
+      expect(find.text('cover'), findsOneWidget);
+      expect(page('shop', skipOffstage: false), findsNothing);
+    });
+
     testWidgets('closes for a page of the first, over its place', (
       tester,
     ) async {

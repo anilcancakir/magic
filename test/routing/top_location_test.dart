@@ -168,7 +168,7 @@ void main() {
       expect(MagicRoute.topLocation, '/a');
     });
 
-    testWidgets('two pushes in one frame, and a back() that closes nothing', (
+    testWidgets('two pushes in one frame, and a back() that closes the last', (
       tester,
     ) async {
       await mount(tester, '/a');
@@ -177,12 +177,12 @@ void main() {
       MagicRoute.push('/c');
       expect(MagicRoute.topLocation, '/c');
 
-      // The navigator has no page to pop before the frame that builds it.
+      // Taken back before it is built, with nothing recorded to go back to.
       MagicRoute.back();
-      expect(MagicRoute.topLocation, '/c');
+      expect(MagicRoute.topLocation, '/b');
       await tester.pumpAndSettle();
-      expect(find.text('c'), findsOneWidget);
-      expect(MagicRoute.topLocation, '/c');
+      expect(find.text('b'), findsOneWidget);
+      expect(MagicRoute.topLocation, '/b');
     });
   });
 

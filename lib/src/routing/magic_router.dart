@@ -302,12 +302,10 @@ class MagicRouter {
   >
   _branchPlaces = {};
 
-  /// The title of the `MagicTitle` mounted outside every branch, or null. That
-  /// can be one around the layout, which no page sets again.
-  String? _outerTitle;
-
-  /// The [TitleManager.overrideOwner] of [_outerTitle], the State that set it.
-  Object? _outerOwner;
+  /// Every `MagicTitle` mounted outside the branches, as a
+  /// [TitleManager.overrideOwner]. One around a layout keeps its title at a
+  /// sign-in, since it stays mounted and no page sets it again.
+  final Set<Object> _outerOwners = {};
 
   /// The page on top while no branch shows, by page key and location, or null.
   (LocalKey, String)? _topPage;
@@ -1020,9 +1018,12 @@ class MagicRouter {
         // beneath it after, so the page would otherwise overwrite the sheet:
         // the title, `currentPath` and the same-path check in `to()` would
         // all answer for the page, and a second `to()` would stack a second
-        // sheet. Only an overlay on top is special-cased; a page pushed over
-        // another shell keeps the documented last-built answer.
-        if (route.isOverlay || !_isOverlayOnTop()) {
+        // sheet. The same goes for a page under an open branch, which mounts
+        // again with the stack of its tab, while [_followBranches] recorded
+        // the page on top. Any other page pushed over a shell keeps the
+        // documented last-built answer.
+        if (route.isOverlay ||
+            !(_isOverlayOnTop() || _isUnderOpenBranch(state.pageKey))) {
           _currentState = state;
           _currentRoute = route;
 
@@ -1076,6 +1077,11 @@ class MagicRouter {
 
     return top != null && _overlayGoRoutes.contains(top.route);
   }
+
+  /// Whether the page keyed [key] lies beneath the one the open branch shows.
+  bool _isUnderOpenBranch(LocalKey key) =>
+      _shownBranch != null &&
+      _router!.routerDelegate.currentConfiguration.last.pageKey != key;
 
   /// Build the page with appropriate transition.
   ///
@@ -2415,7 +2421,10 @@ class MagicRouter {
     required LocalKey? page,
     required Object owner,
   }) {
+    GlobalKey<NavigatorState>? place = branch;
     if (branch == null) {
+      title == null ? _outerOwners.remove(owner) : _outerOwners.add(owner);
+
       // The title of a covered page changes where it waits, not on screen. One
       // that goes takes only its own away: another may have mounted in its
       // place first.
@@ -2442,33 +2451,55 @@ class MagicRouter {
         }
       }
 
+      // The title of a covered layout waits with the branch it shows. One that
+      // goes leaves a title a page of that branch set since.
+      place = _coveredBranchOf(page);
+      if (title == null &&
+          place != null &&
+          _branchPlaces[place]?.owner != owner) {
+        return;
+      }
+
       // A page above the shell disposes after its close animation, when the
       // open branch, or a page the layout covered, already has its title back.
       if (title == null &&
+          place == null &&
           (_shownBranch != null ||
               (_restoredPage != null && _restoredPage == _topPage)) &&
           TitleManager.instance.overrideOwner != owner) {
-        // Its own title goes with it all the same, or a tab with an equal one
-        // would keep that for the next person.
-        if (_outerOwner == owner) _outerTitle = null;
         return;
       }
-      _outerTitle = title;
-      _outerOwner = title == null ? null : owner;
     }
-    if (branch == null || branch == _shownBranch) {
+    if (place == null || place == _shownBranch) {
       TitleManager.instance.setOverride(title, owner: owner);
       return;
     }
 
-    final place = _branchPlaces[branch];
-    if (place != null) {
-      _branchPlaces[branch] = (
-        stack: place.stack,
+    final waiting = _branchPlaces[place];
+    if (waiting != null) {
+      _branchPlaces[place] = (
+        stack: waiting.stack,
         title: title,
         owner: title == null ? null : owner,
       );
     }
+  }
+
+  /// The branch of the layout whose page is keyed [page], when something shows
+  /// over that layout.
+  GlobalKey<NavigatorState>? _coveredBranchOf(LocalKey? page) {
+    if (!_hasBranches) return null;
+
+    return _router!.routerDelegate.currentConfiguration.matches
+        .whereType<ShellRouteMatch>()
+        .where(
+          (shell) =>
+              shell.route is BranchedShellRoute &&
+              shell.pageKey == page &&
+              shell.navigatorKey != _shownBranch,
+        )
+        .firstOrNull
+        ?.navigatorKey;
   }
 
   /// Follow the stack the delegate just took, in an app with branches.
@@ -2531,6 +2562,15 @@ class MagicRouter {
       title: place?.title,
       owner: place?.owner,
     );
+
+    // A shell beneath that mounts with this stack sets its titles while it is
+    // covered, and they need a place to wait in.
+    for (final GlobalKey<NavigatorState> branch in _branchesInStack()) {
+      _branchPlaces.putIfAbsent(
+        branch,
+        () => (stack: stack, title: null, owner: null),
+      );
+    }
     _restoreCoveredTitle();
     if (open == left) return;
 
@@ -2603,7 +2643,7 @@ class MagicRouter {
 
       final place = _branchPlaces.remove(branch)!;
       if (shown.contains(branch)) {
-        final bool isOuter = place.title == _outerTitle;
+        final bool isOuter = _outerOwners.contains(place.owner);
         _branchPlaces[branch] = (
           stack: place.stack,
           title: isOuter ? place.title : null,
@@ -2623,15 +2663,16 @@ class MagicRouter {
     if (_shownBranch == null) return;
 
     final TitleManager titles = TitleManager.instance;
-    if (titles.overrideTitle != _outerTitle) titles.setOverride(null);
+    if (!_outerOwners.contains(titles.overrideOwner)) titles.setOverride(null);
   }
 
-  /// The branch each shell in the stack on screen shows, covered shells
-  /// included. A shell never sits inside another one.
+  /// The branch each shell with branches in the stack on screen shows, covered
+  /// shells included. A shell never sits inside another one.
   Set<GlobalKey<NavigatorState>> _branchesInStack() => {
     for (final RouteMatchBase match
         in _router!.routerDelegate.currentConfiguration.matches)
-      if (match is ShellRouteMatch) match.navigatorKey,
+      if (match is ShellRouteMatch && match.route is BranchedShellRoute)
+        match.navigatorKey,
   };
 
   /// The pages a guard refused to the browser while the stack on screen may
@@ -3052,6 +3093,8 @@ class MagicRouter {
   /// too when a middleware's `redirectTarget` throws on the way back, so the
   /// next call tries again.
   ///
+  /// A page pushed earlier in the same frame is taken back before it builds.
+  ///
   /// ```dart
   /// MagicRoute.back();
   /// MagicRoute.back(fallback: '/home');
@@ -3078,14 +3121,24 @@ class MagicRouter {
       return;
     }
 
-    // 2. Prefer GoRouter pop when available (syncs state + preserves
+    // 2. A page asked for earlier in this frame is in the stack and not in its
+    //    navigator yet, so a pop would close the page beneath it, or throw
+    //    inside a layout that is not mounted either. A pushed page always has
+    //    one beneath it, whatever the navigators and the history hold.
+    final bool isBuilt = _isTopBuilt();
+    if (top is ImperativeRouteMatch && !isBuilt) {
+      _takeBackPush(top);
+      return;
+    }
+
+    // 3. Prefer GoRouter pop when available (syncs state + preserves
     //    custom page transitions on reverse animation).
-    if (_router!.canPop()) {
+    if (isBuilt && _router!.canPop()) {
       _router!.pop();
       return;
     }
 
-    // 3. Fall back to history stack, through the browser when the entry
+    // 4. Fall back to history stack, through the browser when the entry
     //    before is the page recorded last. The step consumes the record once
     //    the browser has answered it.
     if (_history.isNotEmpty) {
@@ -3101,9 +3154,58 @@ class MagicRouter {
       return;
     }
 
-    // 4. Use explicit fallback if provided.
+    // 5. Use explicit fallback if provided.
     if (fallback != null) {
       _router!.go(_withReadableQuery(fallback));
+    }
+  }
+
+  /// Whether the navigator of the page on top of the stack holds that page.
+  bool _isTopBuilt() {
+    NavigatorState? navigator = navigatorKey.currentState;
+    RouteMatchBase? match =
+        _router!.routerDelegate.currentConfiguration.matches.lastOrNull;
+    while (match is ShellRouteMatch) {
+      navigator = match.navigatorKey.currentState;
+      match = match.matches.last;
+    }
+
+    return navigator?.widget.pages.any((page) => page.key == match?.pageKey) ??
+        false;
+  }
+
+  /// Take [pushed], the page on top, out of the stack before it is built,
+  /// unless its exit guard refuses.
+  void _takeBackPush(ImperativeRouteMatch pushed) {
+    final GoRouterDelegate delegate = _router!.routerDelegate;
+    final GoRouteInformationProvider provider =
+        _router!.routeInformationProvider;
+    final RouteMatchList stack = delegate.currentConfiguration;
+
+    // 1. The push was not reported, so the browser is still on the entry the
+    //    page was opened from, when nothing else moved in between.
+    final RouteInformation? current =
+        _lastOwnedPush == pushed.pageKey &&
+            identical(_pendingEntry, provider.value)
+        ? _trail.last.info
+        : null;
+
+    // 2. Applied before the call returns: an exit guard answers synchronously.
+    unawaited(delegate.setNewRoutePath(stack.remove(pushed)));
+    if (identical(delegate.currentConfiguration, stack)) return;
+
+    // 3. The page beneath was never left, so it does not build again to record
+    //    itself as the open one.
+    _currentState = delegate.state;
+    _currentRoute = _definitionOf(delegate.currentConfiguration.last.route);
+    TitleManager.instance.setRouteTitle(_currentRoute?.routeTitle);
+
+    // 4. The provider still holds the push, which a refresh would run again.
+    //    Handed the browser's own entry it reports none, or it would add one.
+    if (current == null) {
+      _router!.restore(delegate.currentConfiguration);
+    } else {
+      unawaited(provider.didPushRouteInformation(current));
     }
   }
 
