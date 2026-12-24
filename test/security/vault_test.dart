@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
+import 'package:magic/src/security/tester_vault_file_io.dart';
 
 void main() {
   setUp(() {
@@ -63,6 +66,98 @@ void main() {
 
       await Vault.delete('facade_key');
       expect(await Vault.get('facade_key'), isNull);
+    });
+  });
+
+  group('on the Flutter tester', () {
+    late Directory directory;
+
+    setUp(() {
+      directory = Directory.systemTemp.createTempSync('magic_vault_test.');
+      TesterVaultFile.debugDirectory = directory.path;
+      MagicPlatform.debugFlutterTesterOverride = true;
+    });
+
+    tearDown(() {
+      MagicPlatform.debugFlutterTesterOverride = null;
+      TesterVaultFile.debugDirectory = null;
+      directory.deleteSync(recursive: true);
+      Magic.flush();
+    });
+
+    test('a new service reads what an earlier one stored', () async {
+      // A hot restart loses every Dart object and keeps the process.
+      await MagicVaultService().put('api_token', 'secret_abc');
+
+      expect(await MagicVaultService().get('api_token'), 'secret_abc');
+      expect(await const FlutterSecureStorage().readAll(), isEmpty);
+    });
+
+    test('removes one item and flushes them all', () async {
+      final vault = MagicVaultService();
+      await vault.put('one', '1');
+      await vault.put('two', '2');
+
+      await vault.remove('one');
+      expect(await vault.get('one'), isNull);
+      expect(await vault.get('two'), '2');
+
+      await vault.flush();
+      expect(await vault.get('two'), isNull);
+    });
+
+    test('keeps the operations in issue order', () async {
+      final vault = MagicVaultService();
+      final List<String> finished = <String>[];
+
+      await Future.wait(<Future<void>>[
+        vault.put('token', 'old').then((_) => finished.add('put')),
+        vault.remove('token').then((_) => finished.add('remove')),
+        vault.get('token').then((value) => finished.add('get $value')),
+      ]);
+
+      expect(finished, <String>['put', 'remove', 'get null']);
+    });
+
+    test(
+      'a failed write is a MagicVaultException that names no item',
+      () async {
+        final vault = MagicVaultService();
+        TesterVaultFile.debugDirectory = '${directory.path}/gone';
+
+        await expectLater(
+          vault.put('api_token', 'secret_abc'),
+          throwsA(
+            isA<MagicVaultException>()
+                .having((e) => e.originalError, 'originalError', isNotNull)
+                .having((e) => '$e', 'text', isNot(contains('api_token')))
+                .having((e) => '$e', 'text', isNot(contains('secret_abc'))),
+          ),
+        );
+
+        TesterVaultFile.debugDirectory = directory.path;
+        await vault.put('api_token', 'secret_abc');
+        expect(await vault.get('api_token'), 'secret_abc');
+      },
+    );
+
+    test('Vault.fake wins over the file', () async {
+      Magic.app.singleton('vault', () => MagicVaultService());
+      Vault.fake();
+      addTearDown(Vault.unfake);
+
+      await Vault.put('api_token', 'secret_abc');
+
+      expect(await Vault.get('api_token'), 'secret_abc');
+      expect(directory.listSync(), isEmpty);
+    });
+
+    test('writes no file anywhere else', () async {
+      MagicPlatform.debugFlutterTesterOverride = null;
+
+      await MagicVaultService().put('api_token', 'secret_abc');
+
+      expect(directory.listSync(), isEmpty);
     });
   });
 

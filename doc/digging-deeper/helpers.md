@@ -297,6 +297,8 @@ if (MagicPlatform.isTvOS) {
 }
 ```
 
+`MagicPlatform.isFlutterTester` is true for a debug app that `flutter run -d flutter-tester` runs, where no native plugin exists. It is always `false` in profile and release builds, on the web and under `flutter test`, and it is `false` until the app has a binding (`WidgetsFlutterBinding.ensureInitialized()` or one of its own). Magic asks it in two places: the vault keeps its items [in a temporary file](../security/vault.md#on-the-flutter-tester), and timezone detection is skipped, so the configured `localization.timezone` applies. Ask it before you call a plugin that needs a native side. Tests fake it with `MagicPlatform.debugFlutterTesterOverride` and restore it in the same way.
+
 `MagicPaths.appData()` answers the directory an app keeps its own files in, created when missing on every platform with a file system. It is the documents directory everywhere except tvOS, where only `Library/Caches` and `tmp` are writable: there it is `app_data` under the cache directory. On tvOS the system may purge that directory when storage runs low and never backs it up, so keep only data the app can rebuild.
 
 flutter-tvos loads only the native plugins that declare a tvOS platform, and `path_provider` declares none. A tvOS app adds `path_provider_tvos` to its own `pubspec.yaml` (and `flutter_secure_storage_tvos` when it uses the vault or any other secure storage), or `MagicPaths.appData()` throws a `MissingPluginException`. `MagicPaths.appData()` is not available on the web and throws an `UnsupportedError` there; the web drivers use `localStorage`.

@@ -229,9 +229,9 @@ class DateManager {
   /// synchronous [detectTimezone].
   ///
   /// Returns the identifier, or null when the platform reports nothing usable.
-  /// On tvOS it is always null and the platform is not asked: there is no
-  /// timezone plugin there, so the configured zone stays in place (see
-  /// [detectTimezone]).
+  /// On tvOS and under `flutter run -d flutter-tester` it is always null and
+  /// the platform is not asked: there is no timezone plugin there, so the
+  /// configured zone stays in place (see [detectTimezone]).
   /// Never throws: a missing plugin registration or a platform channel failure
   /// degrades to null so the configured timezone stays in place.
   ///
@@ -249,9 +249,9 @@ class DateManager {
     // is the opposite of the "degrades to null" contract in the docblock above.
     _platformTimezone = null;
 
-    // tvOS has no flutter_timezone plugin: answer before the native call, and
-    // leave the configured zone in place without logging an error every boot.
-    if (MagicPlatform.isTvOS) return null;
+    // No flutter_timezone plugin: answer before the native call, and leave the
+    // configured zone in place without logging an error every boot.
+    if (_hasNoTimezonePlugin) return null;
 
     try {
       final TimezoneInfo info = await FlutterTimezone.getLocalTimezone();
@@ -286,16 +286,16 @@ class DateManager {
   /// deliberately plays no part: many zones share an offset while differing in
   /// DST rules, so an offset match resolves to a plausible but wrong city.
   ///
-  /// Always null on tvOS: detection is bypassed there, so the configured
-  /// `localization.timezone` applies even when the device clock reports a
-  /// valid-looking name such as `UTC`.
+  /// Always null on tvOS and under `flutter run -d flutter-tester`: detection
+  /// is bypassed there, so the configured `localization.timezone` applies even
+  /// when the device clock reports a valid-looking name such as `UTC`.
   ///
   /// ```dart
   /// final tz = DateManager.instance.detectTimezone();
   /// print(tz); // "Europe/Istanbul"
   /// ```
   String? detectTimezone() {
-    if (MagicPlatform.isTvOS) return null;
+    if (_hasNoTimezonePlugin) return null;
 
     final String? platformTimezone = _platformTimezone;
     if (platformTimezone != null) {
@@ -309,6 +309,9 @@ class DateManager {
 
     return null;
   }
+
+  bool get _hasNoTimezonePlugin =>
+      MagicPlatform.isTvOS || MagicPlatform.isFlutterTester;
 
   /// Get all available timezones from the IANA database.
   ///
