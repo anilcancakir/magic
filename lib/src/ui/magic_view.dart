@@ -311,6 +311,9 @@ abstract class MagicStatefulViewState<
   /// Whether a [_checkCover] already waits for the end of this frame.
   bool _coverCheckScheduled = false;
 
+  /// The top route whose end schedules a [_checkCover], null when none does.
+  Route<Object?>? _watchedTop;
+
   void _onRouteChanged(ModalRoute<Object?>? route) {
     _route = route;
     _scheduleCoverCheck();
@@ -358,14 +361,33 @@ abstract class MagicStatefulViewState<
 
       return true;
     });
-    if (top case TransitionRoute<Object?>(opaque: true)) return true;
+    _watchEnd(top);
 
-    // A dialog that closes as it opens a page leaves [route] not current
-    // throughout, so its own end is the only word of that page before the
-    // transition is over.
-    unawaited(top.popped.whenComplete(_scheduleCoverCheck));
+    return switch (top) {
+      TransitionRoute<Object?>(:final bool opaque) => opaque,
+      _ => false,
+    };
+  }
 
-    return false;
+  /// Checks the cover again when [top] closes.
+  ///
+  /// With a dialog between the view and [top], the view's route is not current
+  /// before and after, so nothing else reports the change in time. A dialog
+  /// that closes as it opens a page would cover the view only after the
+  /// transition. A page swiped back over a dialog would never uncover it: the
+  /// tickers return when the drag starts, while that page is still on top.
+  void _watchEnd(Route<Object?> top) {
+    // Every cancelled drag checks again under the same page, and a listener on
+    // a future cannot be removed: one per route is enough.
+    if (identical(top, _watchedTop)) return;
+
+    _watchedTop = top;
+    unawaited(
+      top.popped.whenComplete(() {
+        if (identical(top, _watchedTop)) _watchedTop = null;
+        _scheduleCoverCheck();
+      }),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -437,16 +459,23 @@ abstract class MagicStatefulViewState<
   /// built already covered (an offstage branch, the lower page of a deep link)
   /// gets this after its first frame, since [onInit] may have opened the
   /// resource. A painted view inside `TickerMode(enabled: false)` counts as
-  /// covered.
+  /// covered, and so does a view inside a `Hero` while the hero flies, because
+  /// Flutter turns its tickers off for the flight.
   ///
   /// The view's own page closing, or being replaced, is no cover: only
-  /// [onClose] runs, once the transition has ended.
+  /// [onClose] runs, once the transition has ended. When an outer page replaces
+  /// a whole layout with no transition, this may run before [onClose].
   void onCovered() {}
 
   /// Called when the view shows again after [onCovered].
   ///
   /// It runs as the covering page starts to leave, not when its transition has
-  /// ended. A view disposed while covered gets [onClose] and never this.
+  /// ended. A back gesture on the view's own navigator counts at the release,
+  /// so a cancelled drag calls nothing. On an outer navigator it counts from
+  /// the start of the drag, and a cancelled one calls this and then [onCovered]
+  /// again.
+  ///
+  /// A view disposed while covered gets [onClose] and never this.
   void onUncovered() {}
 
   /// Called when view is disposed.

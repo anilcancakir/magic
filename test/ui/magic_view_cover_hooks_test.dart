@@ -59,6 +59,20 @@ class _RecorderViewState
   }
 }
 
+/// A page that counts how often its [popped] future is asked for.
+class _CountingRoute extends MaterialPageRoute<void> {
+  _CountingRoute() : super(builder: (BuildContext _) => const Text('detail'));
+
+  int poppedReads = 0;
+
+  @override
+  Future<void> get popped {
+    poppedReads++;
+
+    return super.popped;
+  }
+}
+
 /// A layout with its own navigator around [child], as an app writes it.
 class _Layout extends StatelessWidget {
   const _Layout({required this.child});
@@ -188,6 +202,119 @@ void main() {
       expect(controller.calls, ['init', 'covered', 'uncovered']);
     });
   });
+
+  group('a page over an open dialog', () {
+    /// Opens a dialog over the view and [page] over the dialog.
+    Future<void> coverOverDialog(WidgetTester tester, Route<void> page) async {
+      await pumpApp(tester);
+      showDialog<void>(
+        context: navigator.currentContext!,
+        builder: (BuildContext context) => const Text('dialog'),
+      );
+      await tester.pumpAndSettle();
+      navigator.currentState!.push(page);
+      await tester.pumpAndSettle();
+      expect(controller.calls, ['init', 'covered']);
+    }
+
+    /// Drags the page from the left edge and stops with the finger down.
+    Future<TestGesture> dragBack(WidgetTester tester, double distance) async {
+      final TestGesture gesture = await tester.startGesture(
+        const Offset(5, 300),
+      );
+      await gesture.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await gesture.moveBy(Offset(distance, 0));
+      await tester.pump();
+      expect(navigator.currentState!.userGestureInProgress, isTrue);
+      expect(TickerMode.valuesOf(viewContext(tester)).enabled, isTrue);
+      expect(controller.calls, ['init', 'covered']);
+
+      return gesture;
+    }
+
+    testWidgets('uncovers it once when swiped back', (
+      WidgetTester tester,
+    ) async {
+      await coverOverDialog(tester, page('detail'));
+
+      final TestGesture gesture = await dragBack(tester, 600);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('detail'), findsNothing);
+      expect(find.text('dialog'), findsOneWidget);
+      expect(controller.calls, ['init', 'covered', 'uncovered']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('keeps it covered when the swipe is cancelled', (
+      WidgetTester tester,
+    ) async {
+      final _CountingRoute detail = _CountingRoute();
+      await coverOverDialog(tester, detail);
+      detail.poppedReads = 0;
+
+      for (int i = 0; i < 3; i++) {
+        final TestGesture gesture = await dragBack(tester, 60);
+        await tester.pump(const Duration(seconds: 1));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(find.text('detail'), findsOneWidget);
+        expect(controller.calls, ['init', 'covered']);
+      }
+      // A listener on a future stays, so each drag must not add one.
+      expect(detail.poppedReads, 1);
+
+      await pop(tester);
+      expect(controller.calls, ['init', 'covered', 'uncovered']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('uncovers it when removed in mid-transition', (
+      WidgetTester tester,
+    ) async {
+      final Route<void> second = page('second');
+      await coverOverDialog(tester, page('detail'));
+      navigator.currentState!.pop();
+      navigator.currentState!.push(second);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(TickerMode.valuesOf(viewContext(tester)).enabled, isTrue);
+      expect(controller.calls, ['init', 'covered']);
+
+      navigator.currentState!.removeRoute(second);
+      await tester.pumpAndSettle();
+
+      expect(find.text('dialog'), findsOneWidget);
+      expect(controller.calls, ['init', 'covered', 'uncovered']);
+    });
+  });
+
+  testWidgets('a cancelled swipe on an outer navigator uncovers the view and '
+      'covers it again', (WidgetTester tester) async {
+    await pumpApp(
+      tester,
+      home: Navigator(
+        onGenerateRoute: (RouteSettings settings) => MaterialPageRoute<void>(
+          builder: (BuildContext context) => const RecorderView(),
+        ),
+      ),
+    );
+    await cover(tester);
+    expect(controller.calls, ['init', 'covered']);
+
+    final TestGesture gesture = await tester.startGesture(const Offset(5, 300));
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(controller.calls, ['init', 'covered', 'uncovered']);
+
+    await tester.pump(const Duration(seconds: 1));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('detail'), findsOneWidget);
+    expect(controller.calls, ['init', 'covered', 'uncovered', 'covered']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   group('a page on an outer navigator', () {
     /// Opens the view inside the navigator of a magic layout.
