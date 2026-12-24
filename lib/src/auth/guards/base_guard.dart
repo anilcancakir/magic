@@ -78,6 +78,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// the vault, or is about to (another browser tab signed in there). The
   /// token's account is unknown until a user is set, so [replaceUser] cannot
   /// tell whether [_user] is it.
+  ///
+  /// Stays set once [restore] has dropped that user, whom no listener has
+  /// heard of yet: see [_announceDrop].
   bool _userPredatesToken = false;
 
   /// Ties the cached user to the token it was cached under.
@@ -157,6 +160,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   void setUser(Authenticatable user) {
     _user = user;
     _droppedUser = null;
+    _userPredatesToken = false;
+    stateNotifier.value++;
+  }
+
+  /// Tell listeners that nobody is held, when a [restore] dropped the user in
+  /// silence and no user is coming to be announced in their place.
+  void _announceDrop() {
+    if (_user != null || !_userPredatesToken) return;
+
     _userPredatesToken = false;
     stateNotifier.value++;
   }
@@ -457,6 +469,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
         _user = dropped;
         _droppedUser = null;
         stateNotifier.value++;
+      } else if (reverted) {
+        // The restore this sign-in stopped had dropped the user already.
+        _announceDrop();
       }
     }
   }
@@ -494,6 +509,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// moved (a refresh) while the read was in the air, memory is newer than
   /// what the read saw, so nothing changes: putting the read back would undo
   /// a refresh the server already rotated.
+  ///
+  /// The held user stays, whoever the token belongs to: this reads no user to
+  /// put in their place. [restore] does, and drops them.
   Future<void> loadTokenToCache() async {
     await _loadTokenToCache();
   }
@@ -501,20 +519,34 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// [loadTokenToCache], answering false when the session changed while the
   /// read was in the air, so [restore] stops rather than apply what it reads
   /// next to a session that is no longer the one it began under.
-  Future<bool> _loadTokenToCache() async {
+  ///
+  /// With [dropsUser], a held user the token is not known to belong to goes in
+  /// the turn the token changes, so no request pairs the two. As in
+  /// [startSession], [stateNotifier] does not move for it: the caller has to
+  /// set a user or [_announceDrop]. A token another tab rotated within the
+  /// session keeps its user.
+  Future<bool> _loadTokenToCache({bool dropsUser = false}) async {
     final held = _cachedToken;
     final epoch = _sessionEpoch;
     final token = await Vault.get(tokenKey);
+    final rotated =
+        held != null &&
+        token != null &&
+        token != held &&
+        await _lineage.joins(held, token);
 
     if (_sessionEpoch != epoch || _signingIn != null) return false;
-    if (_cachedToken != held) return true;
 
-    if (token != held) {
-      _sessionEpoch++;
-      _userPredatesToken = check();
+    if (_cachedToken == held) {
+      if (token != held) {
+        _sessionEpoch++;
+        if (!rotated) _userPredatesToken = _userPredatesToken || check();
+      }
+      _cachedToken = token;
+      _committedToken = token;
     }
-    _cachedToken = token;
-    _committedToken = token;
+
+    if (dropsUser && _cachedToken != null && _userPredatesToken) _user = null;
 
     return true;
   }
@@ -560,6 +592,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
       failure ??= e;
       failureStack ??= stack;
     }
+
+    // A [logout] announces the end itself.
+    if (_signingOut == 0) _announceDrop();
 
     if (failure != null) Error.throwWithStackTrace(failure, failureStack!);
   }
@@ -802,7 +837,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
     Log.debug('Auth: another session is stored; restoring it');
     _sessionEpoch++;
-    _userPredatesToken = check();
+    _userPredatesToken = _userPredatesToken || check();
 
     // Not awaited: its user sync may wait for the refresh this runs in. A
     // vault that fails it leaves the held pair, and the next refresh retries.
@@ -895,6 +930,17 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     if (failure != null) Error.throwWithStackTrace(failure, failureStack!);
   }
 
+  /// Load the stored token and the user cached for it, then sync that user
+  /// from [userEndpoint].
+  ///
+  /// When the token is of another session than the held one (another browser
+  /// tab signed in), the held user is dropped in the turn the token changes:
+  /// until the cached user is read, [check] is false and [id] null.
+  /// [stateNotifier] moves once, with that user, or with nobody when none can
+  /// be read. A token another tab refreshed keeps the held user.
+  ///
+  /// Throws when the vault fails the token or the record of the session's
+  /// tokens, with the held user and token as they were.
   @override
   Future<void> restore() async {
     Log.debug(
@@ -906,10 +952,12 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     // (it loaded another token) is the session this restore continues under.
     // A refresh moves the token without changing the session, so a token
     // read that yielded to one still restores.
-    if (!await _loadTokenToCache()) return;
+    if (!await _loadTokenToCache(dropsUser: true)) return;
 
     if (cachedToken == null) {
       Log.debug('Auth: No token found in storage');
+      _announceDrop();
+
       return;
     }
 
@@ -937,12 +985,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     } else {
       Log.debug('Auth: No cached user found');
 
-      // Whose token was loaded is unknown, so the user from before it goes.
-      if (_userPredatesToken) {
-        _user = null;
-        _userPredatesToken = false;
-        stateNotifier.value++;
-      }
+      _announceDrop();
     }
 
     // 2. Sync from API (fresh data).

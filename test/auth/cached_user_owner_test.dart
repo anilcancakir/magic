@@ -22,12 +22,14 @@ _User _user(Object? id, String name) =>
 /// A guard that rotates its token at `/refresh`. Two of them over one vault
 /// are two browser tabs; a new one is the next start.
 class _Tab extends BaseGuard {
-  _Tab()
+  _Tab({bool buildsUsers = true})
     : super(
         userEndpoint: '/user',
         refreshEndpoint: '/refresh',
         refreshTokenKey: 'refresh_token',
-        userFactory: (data) => _User()..setRawAttributes(data, sync: true),
+        userFactory: buildsUsers
+            ? (data) => _User()..setRawAttributes(data, sync: true)
+            : null,
       );
 
   @override
@@ -60,6 +62,9 @@ class _CookieGuard extends BaseGuard {
 class _Disk extends FakeVaultService {
   int? landing;
   String? refuseKey;
+
+  /// The key whose reads fail, or null.
+  String? refuseRead;
   final List<String> reads = <String>[];
 
   /// Runs once, between the next read of the refresh token and its answer.
@@ -81,6 +86,7 @@ class _Disk extends FakeVaultService {
   @override
   Future<String?> get(String key) async {
     reads.add(key);
+    if (key == refuseRead) throw StateError('locked');
     final left = tokenReadsLeft;
     if (key == 'auth_token' && left != null) {
       tokenReadsLeft = left == 0 ? null : left - 1;
@@ -349,6 +355,310 @@ void main() {
       expect(await first.refreshToken(), isFalse);
       expect(rotations, 0);
       await expectSecondEverywhere(first);
+    });
+  });
+
+  group('a restore of a session another tab stored', () {
+    late SerialHoldingVault vault;
+
+    /// The user and the token at every notification since [watch].
+    late List<(String?, String?)> seen;
+
+    (String?, String?) pairOf(_Tab tab) =>
+        (tab.user<_User>()?.name, tab.cachedToken);
+
+    void watch(_Tab tab) {
+      seen = [];
+      tab.stateNotifier.addListener(() => seen.add(pairOf(tab)));
+    }
+
+    /// Every pair [tab] holds at any microtask of [work].
+    Future<Set<(String?, String?)>> pairsDuring(
+      _Tab tab,
+      Future<void> Function() work,
+    ) async {
+      var done = false;
+      final pairs = <(String?, String?)>{};
+      void readEveryMicrotask() {
+        pairs.add(pairOf(tab));
+        if (!done) scheduleMicrotask(readEveryMicrotask);
+      }
+
+      final working = work().whenComplete(() => done = true);
+      readEveryMicrotask();
+      await working;
+
+      return pairs..add(pairOf(tab));
+    }
+
+    setUp(() {
+      vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+    });
+
+    test('begun by a refresh holds nobody while it reads the user', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      online();
+      watch(first);
+      vault.holdGet = 'auth_user';
+
+      expect(await first.refreshToken(), isFalse);
+      await vault.started.future;
+      expect(first.cachedToken, 'token-2');
+      expect(first.id(), isNull);
+      expect(first.check(), isFalse);
+      expect(seen, isEmpty);
+
+      vault.release.complete();
+      await pumpEventQueue();
+      expect(first.id(), 2);
+      expect(seen, [('Second', 'token-2')]);
+    });
+
+    test('never holds the first user beside the second token', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+
+      expect(await pairsDuring(first, first.restore), {
+        ('First', 'token-1'),
+        (null, 'token-2'),
+        ('Second', 'token-2'),
+      });
+    });
+
+    test('nor when it had found no token stored before', () async {
+      final first = await signedIn(1, 'First');
+      await Vault.delete('auth_token');
+      await first.restore();
+      expect(first.cachedToken, isNull);
+      await signedIn(2, 'Second');
+
+      expect(
+        await pairsDuring(first, first.restore),
+        isNot(contains(('First', 'token-2'))),
+      );
+      expect(first.id(), 2);
+    });
+
+    test('nor when the token had been loaded alone before', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      await first.loadTokenToCache();
+      expect(pairOf(first), ('First', 'token-2'));
+      vault.holdGet = 'auth_user';
+
+      final restoring = first.restore();
+      await vault.started.future;
+      expect(pairOf(first), (null, 'token-2'));
+
+      vault.release.complete();
+      await restoring;
+      expect(first.id(), 2);
+    });
+
+    test('notifies once when no user is cached for it', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      await Vault.delete('auth_user');
+      watch(first);
+
+      await first.restore();
+
+      expect(first.check(), isFalse);
+      expect(seen, [(null, 'token-2')]);
+    });
+
+    test('notifies once when two run at the same time', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      await Vault.delete('auth_user');
+      watch(first);
+
+      await Future.wait([first.restore(), first.restore()]);
+
+      expect(seen, [(null, 'token-2')]);
+    });
+
+    group('overtaken while it reads the user', () {
+      late _Tab first;
+      late Future<void> restoring;
+
+      setUp(() async {
+        first = await signedIn(1, 'First');
+        await signedIn(2, 'Second');
+        watch(first);
+        vault.holdGet = 'auth_user';
+        restoring = first.restore();
+        await vault.started.future;
+      });
+
+      test('by a sign-in notifies once, with its user', () async {
+        final signingIn = signedIn(3, 'Third', tab: first);
+        vault.release.complete();
+        await Future.wait([restoring, signingIn]);
+
+        expect(seen, [('Third', 'token-3')]);
+      });
+
+      test('by a sign-in that fails notifies that nobody is held', () async {
+        vault.refuseValue = 'token-3';
+        final signingIn = expectLater(
+          signedIn(3, 'Third', tab: first),
+          throwsStateError,
+        );
+        vault.release.complete();
+        await Future.wait([restoring, signingIn]);
+
+        expect(seen, [(null, 'token-2')]);
+      });
+
+      test('by a sign-out notifies once', () async {
+        final signingOut = first.logout();
+        vault.release.complete();
+        await Future.wait([restoring, signingOut]);
+
+        expect(seen, [(null, null)]);
+      });
+
+      test('by cleared tokens notifies once', () async {
+        final clearing = first.clearTokens();
+        vault.release.complete();
+        await Future.wait([restoring, clearing]);
+
+        expect(seen, [(null, null)]);
+      });
+    });
+
+    test('notifies once when the token is gone before the user is '
+        'known', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      // A copy of the first session, so the restore reads the record as well.
+      await first.replaceUser(_user(1, 'Edited'));
+      watch(first);
+      vault.holdGet = 'auth_user';
+      final restoring = first.restore();
+      await vault.started.future;
+
+      final deleting = Vault.delete('auth_token');
+      final again = first.restore();
+      vault.release.complete();
+      await Future.wait([restoring, deleting, again]);
+
+      expect(seen, [(null, null)]);
+    });
+
+    test('drops an unknown user when a refresh lands as it begins', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      await first.loadTokenToCache();
+      await Vault.delete('auth_user');
+      online();
+      vault.holdPut = 'auth_user_tokens';
+      final refreshing = first.refreshToken();
+      await vault.started.future;
+
+      final restoring = first.restore();
+      offline();
+      vault.release.complete();
+      expect(await refreshing, isTrue);
+      await restoring;
+
+      expect(first.cachedToken, 'rotated-1');
+      expect(first.check(), isFalse);
+    });
+  });
+
+  group('a restore the vault fails', () {
+    late _Tab first;
+    late int notifications;
+
+    setUp(() async {
+      first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      notifications = 0;
+      first.stateNotifier.addListener(() => notifications++);
+    });
+
+    test('at the cached user holds nobody until the sync', () async {
+      disk.refuseRead = 'auth_user';
+
+      await first.restore();
+      expect(first.cachedToken, 'token-2');
+      expect(first.check(), isFalse);
+      expect(notifications, 1);
+
+      online({'id': 2, 'name': 'Synced'});
+      await first.restore();
+      expect(first.user<_User>()?.name, 'Synced');
+      expect(notifications, 2);
+    });
+
+    test('at the record of tokens leaves the held pair', () async {
+      disk.refuseRead = 'auth_user_tokens';
+
+      await expectLater(first.restore(), throwsStateError);
+      expect(first.cachedToken, 'token-1');
+      expect(first.id(), 1);
+      expect(notifications, 0);
+
+      disk.refuseRead = null;
+      await first.restore();
+      expect(first.id(), 2);
+      expect(notifications, 1);
+    });
+  });
+
+  group('a token another tab rotated', () {
+    /// Rotate the stored token in a second tab, then restore [first] offline.
+    Future<void> restoreRotated(_Tab first, {bool cached = true}) async {
+      final second = await restart();
+      online();
+      expect(await second.refreshToken(), isTrue);
+      if (!cached) await Vault.delete('auth_user');
+      offline();
+
+      await first.restore();
+      expect(first.cachedToken, 'rotated-1');
+    }
+
+    test('keeps the user of a guard that builds none', () async {
+      final first = await signedIn(1, 'First', tab: _Tab(buildsUsers: false));
+      var notifications = 0;
+      first.stateNotifier.addListener(() => notifications++);
+
+      await restoreRotated(first);
+
+      expect(first.id(), 1);
+      expect(notifications, 0);
+    });
+
+    test('keeps the user offline when no copy is cached', () async {
+      final first = await signedIn(1, 'First');
+      var notifications = 0;
+      first.stateNotifier.addListener(() => notifications++);
+
+      await restoreRotated(first, cached: false);
+
+      expect(first.id(), 1);
+      expect(notifications, 0);
+      expect(await first.replaceUser(_user(1, 'Edited')), isTrue);
+    });
+
+    test('does not make an earlier unknown user known', () async {
+      final first = await signedIn(1, 'First');
+      final second = await signedIn(2, 'Second');
+      await first.loadTokenToCache();
+      online();
+      await second.refreshToken();
+      await Vault.delete('auth_user');
+      offline();
+
+      await first.restore();
+
+      expect(first.cachedToken, 'rotated-1');
+      expect(first.check(), isFalse);
     });
   });
 
