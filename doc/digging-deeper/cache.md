@@ -89,6 +89,12 @@ await Cache.put('user', {
 });
 ```
 
+A stored value is readable at once, before it is on disk. Off the web and once the app has booted, the returned `Future` completes when the cache file holds the change, and throws when the write failed; the value then stays readable, and the next write tries it again. The file is replaced in one step, so an app killed during a write starts with the old content or the new one. Changes made while a write is under way share the next write.
+
+Every write puts a new file in place, so an attribute you set on the cache file itself, such as its permissions, does not last. One isolate writes the file; a second one, or a second process, needs a store with its own `fileName`.
+
+Off the web, a value that `json.encode` refuses is not stored: the call throws and the key keeps the entry it had.
+
 ### Storing Items Forever
 
 `put` without a `ttl` expires after the configured default, an hour unless you change it. For a small flag that should last until you remove it, use `forever`:

@@ -32,6 +32,12 @@
       "list": "The :attribute must not have more than :max items."
     },
     "confirmed": "The :attribute confirmation does not match.",
+    "password": {
+      "letters": "The :attribute field must contain at least one letter.",
+      "mixed": "The :attribute field must contain at least one uppercase and one lowercase letter.",
+      "numbers": "The :attribute field must contain at least one number.",
+      "symbols": "The :attribute field must contain at least one symbol."
+    },
     "uuid": "The :attribute must be a valid UUID.",
     "boolean": "The :attribute field must be true or false.",
     "numeric": "The :attribute must be a number.",
