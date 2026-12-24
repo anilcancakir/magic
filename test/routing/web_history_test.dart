@@ -2255,6 +2255,80 @@ void main() {
           });
         }
 
+        for (final (String verb, void Function(String) open) in [
+          ('push()', MagicRoute.push),
+          ('to()', MagicRoute.to),
+        ]) {
+          testWidgets('$verb from an auth listener during a Back that throws '
+              'still has the page left showing asked', (tester) async {
+            MagicRoute.page('/signin', () => build('sign in')).stacked();
+            registerKept();
+            await visit(tester, '/stock', ['/stock/1', '/plain']);
+            changeUserAt('/stock/1', then: broken);
+            Auth.stateNotifier.addListener(() => open('/signin'));
+
+            await browser.pressBack(tester);
+            final NavigatorState navigator =
+                MagicRouter.instance.navigatorKey.currentState!;
+            if (navigator.canPop()) navigator.pop();
+            await tester.pumpAndSettle();
+
+            expect(find.text('login'), findsOneWidget);
+            expect(builds, isNot(contains('item 1')));
+            expect(address(), '/login');
+          });
+        }
+
+        testWidgets('a pop right after a change that followed a Back that '
+            'threw still has the page left showing asked', (tester) async {
+          bool isChanged = false;
+          MagicRoute.page('/signin', () => build('sign in')).stacked();
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain', '/signin']);
+          _Keeper.answers['/plain'] = () => isChanged ? '/login' : null;
+          _Keeper.answers['/stock/1'] = broken;
+
+          // The browser is still on the entry that failed: no frame ran.
+          browser.traverse(-2);
+          await Future<void>.value();
+          isChanged = true;
+          Auth.stateNotifier.value++;
+          MagicRouter.instance.navigatorKey.currentState!.pop();
+          await tester.pumpAndSettle();
+
+          expect(find.text('login'), findsOneWidget);
+          expect(address(), '/login');
+        });
+
+        for (final (String kind, List<String> paths, String redirecting) in [
+          ('a pushed page', ['/stock/1', '/plain'], '/stock/1'),
+          ('a page at the base', ['/plain'], '/stock'),
+        ]) {
+          testWidgets('a sign-out by the page $kind redirects to asks that '
+              'page again', (tester) async {
+            bool isSignedIn = true;
+            registerKept();
+            await visit(tester, '/stock', paths);
+            _Keeper.answers[redirecting] = () => isSignedIn ? '/' : null;
+            _Keeper.answers['/'] = () {
+              // One guard lets the person through, the next ends the session.
+              final String? answer = isSignedIn ? null : '/login';
+              if (isSignedIn) {
+                isSignedIn = false;
+                Auth.stateNotifier.value++;
+              }
+
+              return answer;
+            };
+
+            await browser.pressBack(tester);
+
+            expect(find.text('login'), findsOneWidget);
+            expect(find.text('home'), findsNothing);
+            expect(address(), '/login');
+          });
+        }
+
         testWidgets('a change of the signed-in user that a guard starts before '
             'it throws asks the page left showing', (tester) async {
           bool isChanged = false;

@@ -273,7 +273,9 @@ class MagicRouter {
   /// Passes [_authState] on to go_router, or null without auth.
   _RefreshSignal? _refreshSignal;
 
-  /// The [_RefreshSignal.changes] the guards asked last answered under.
+  /// The [_RefreshSignal.changes] the page at the base of the next stack was
+  /// asked under: [_shownChanges] again for a push and after a failure, which
+  /// both leave the base as it is.
   int _askedChanges = 0;
 
   /// The [_RefreshSignal.changes] the stack on screen was let through under.
@@ -667,6 +669,9 @@ class MagicRouter {
       onException: (context, state, router) {
         _isNavigationFailed = true;
         _refusedInStack.clear();
+        // What the failed pages answered says nothing about the stack that
+        // stays, and a pop or a push applies that one next.
+        _askedChanges = _shownChanges;
 
         final error = state.error;
         final path = (_failedPage ?? state.uri).path;
@@ -1273,7 +1278,10 @@ class MagicRouter {
       return NotFoundGoRoute.carriable(state.uri).toString();
     }
 
-    _askedChanges = _refreshSignal?.changes ?? 0;
+    final int changes = _isAskingPushedPage()
+        ? _shownChanges
+        : _refreshSignal?.changes ?? 0;
+    _askedChanges = changes;
 
     // Evaluate redirect-style guards synchronously, pre-build.
     final location = state.matchedLocation;
@@ -1282,6 +1290,10 @@ class MagicRouter {
     final String? target = pushed == null
         ? _redirectFor(route, state.uri, location)
         : _redirectForRestored(route, state, pushed);
+
+    // A guard that changes the auth state has the router refreshed, and other
+    // pages asked, before go_router applies this answer from before it.
+    if (pushed == null) _askedChanges = changes;
     if (target != null) {
       if (pushed == null) _forgetRefusedByBrowser(state.uri);
       return target;
@@ -1543,6 +1555,17 @@ class MagicRouter {
     final Object? info = _router?.routeInformationProvider.value.state;
 
     return info is RouteInformationState && info.type == NavigatingType.go;
+  }
+
+  /// Whether the location being parsed goes on top of the stack on screen: a
+  /// push or a replace, which leaves the page at the base unasked. A replace of
+  /// the only page counts too, and at most has that page asked once more.
+  bool _isAskingPushedPage() {
+    final Object? info = _router?.routeInformationProvider.value.state;
+
+    return info is RouteInformationState &&
+        info.type != NavigatingType.go &&
+        info.type != NavigatingType.restore;
   }
 
   /// Land a cold overlay entry on [base] and push [overlay] once it builds.
