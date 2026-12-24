@@ -270,6 +270,24 @@ void main() {
     });
   });
 
+  test('tokens cleared during it leave nobody to bring back', () async {
+    await signIn();
+    vault.holdPut = 'auth_token';
+
+    final second = guard.login({'token': 'token-2'}, _user(2, 'Second'));
+    final cleared = guard.clearTokens();
+    vault.release.complete();
+    await Future.wait([second, cleared]);
+    vault.refuseValue = 'token-3';
+    await expectLater(
+      guard.login({'token': 'token-3'}, _user(3, 'Third')),
+      throwsStateError,
+    );
+
+    expect(guard.user<_User>(), isNull);
+    expect(guard.cachedToken, isNull);
+  });
+
   test('a sign-out during it names the account it ended', () async {
     await signIn();
     vault.holdPut = 'auth_token';
