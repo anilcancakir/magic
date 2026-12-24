@@ -43,6 +43,26 @@ void main() {
     return Validator.make(data, rules).passes();
   }
 
+  group('a string is measured in code points, like mb_strlen', () {
+    String lemons(int count) => '🍋' * count;
+
+    for (final (SizeRule rule, int fits, int refused) in [
+      (Min(8), 8, 4),
+      (Max(10), 10, 11),
+      (Between(2, 3), 3, 4),
+      (Between(2, 3), 2, 1),
+      (Gt(4), 5, 4),
+      (Gte(4), 4, 3),
+      (Lt(4), 3, 4),
+      (Lte(4), 4, 5),
+    ]) {
+      test('${rule.runtimeType} accepts $fits emoji and refuses $refused', () {
+        expect(rule.passes('bio', lemons(fits), {}), isTrue);
+        expect(rule.passes('bio', lemons(refused), {}), isFalse);
+      });
+    }
+  });
+
   group('with a numeric rule on the attribute, a string is sized by value', () {
     test('Between refuses "500" outside 1..100', () {
       expect(

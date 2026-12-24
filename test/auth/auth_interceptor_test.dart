@@ -603,6 +603,28 @@ void main() {
       expect(await Vault.get('refresh_token'), 'b-refresh');
     });
 
+    test('a refresh refused because another tab rotated the token is retried '
+        'with it', () async {
+      holdRefresh = true;
+      final refusal = AuthInterceptor().onError(
+        _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
+      );
+      await refreshArrived.future;
+      holdRefresh = false;
+      final other = _RefreshingGuard();
+      await other.restore();
+      expect(await other.refreshToken(), isTrue);
+      refreshAnswer = MagicResponse(data: null, statusCode: 401);
+      refreshRelease.complete();
+
+      expect(await refusal, isA<MagicResponse>());
+      expect(replays(), <Object?>['Bearer a2-token']);
+      expect(guard.id(), 1);
+      expect(guard.cachedToken, 'a2-token');
+      expect(await Vault.get('auth_token'), 'a2-token');
+      expect(await Vault.get('refresh_token'), 'a2-refresh');
+    });
+
     test('a refusal after another tab signed out ends the session', () async {
       await _RefreshingGuard().logout();
 

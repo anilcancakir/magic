@@ -5,6 +5,9 @@ import 'rule.dart';
 /// A rule that compares a value's size: a number's value, a string's length,
 /// or a list's item count.
 ///
+/// A length counts code points, like PHP's `mb_strlen`: an emoji of one code
+/// point is one, where [String.length] says two.
+///
 /// Mirrors Laravel's `getSize`: a string is read as a NUMBER only when the
 /// same attribute also carries a numeric rule ([Numeric], [Integer]), and as
 /// a LENGTH otherwise. Form input is always a string, so the rule list has to
@@ -45,7 +48,7 @@ abstract class SizeRule extends Rule {
       final num? parsed = numeric ? num.tryParse(value) : null;
       if (parsed != null) return (parsed, 'numeric');
 
-      return (value.length, 'string');
+      return (value.runes.length, 'string');
     }
 
     if (value is List) return (value.length, 'list');
