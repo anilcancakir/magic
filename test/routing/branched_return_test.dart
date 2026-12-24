@@ -53,13 +53,19 @@ void main() {
     Auth.unfake();
   });
 
-  Future<void> pumpApp(WidgetTester tester) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    Widget Function(Widget child)? tabs,
+  }) async {
     MagicRoute.group(
       layoutId: 'tabs',
-      layout: (Widget child) => Material(child: child),
+      layout: tabs ?? (Widget child) => Material(child: child),
       branches: const <String>['/', '/orders'],
       routes: () {
-        MagicRoute.page('/', () => const _CountPage('home'));
+        MagicRoute.page(
+          '/',
+          () => const MagicTitle(title: 'Home page', child: _CountPage('home')),
+        );
         MagicRoute.page('/orders', () => const _CountPage('orders'));
       },
     );
@@ -68,6 +74,7 @@ void main() {
       layout: (Widget child) => Material(child: child),
       routes: () => MagicRoute.page('/plain', () => const _CountPage('plain')),
     );
+    MagicRoute.page('/over', () => const Material(child: _CountPage('over')));
     MagicRouter.instance.setInitialLocation('/');
 
     await tester.pumpWidget(
@@ -140,6 +147,59 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+    expect(find.text('home 1 at /'), findsOneWidget);
+  });
+
+  testWidgets('a kept page keeps its title', (WidgetTester tester) async {
+    await pumpApp(tester);
+    expect(TitleManager.instance.effectiveTitle, 'Home page');
+
+    MagicRoute.to('/plain');
+    await halfway(tester);
+    expect(TitleManager.instance.effectiveTitle, isNot('Home page'));
+    MagicRoute.to('/');
+    await tester.pumpAndSettle();
+
+    expect(find.text('home 1 at /'), findsOneWidget);
+    expect(TitleManager.instance.effectiveTitle, 'Home page');
+  });
+
+  testWidgets('it keeps its pages when it returns beneath another page, which '
+      'the browser can restore in one step', (WidgetTester tester) async {
+    await pumpApp(tester);
+    final GoRouter router = MagicRouter.instance.routerConfig;
+    MagicRoute.push('/over');
+    await tester.pumpAndSettle();
+    final RouteMatchList stack = router.routerDelegate.currentConfiguration;
+    expect(stack.matches, hasLength(2));
+
+    MagicRoute.to('/plain');
+    await halfway(tester);
+    router.restore(stack);
+    await tester.pumpAndSettle();
+    expect(find.text('over 0 at /over'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('home 1 at /'), findsOneWidget);
+  });
+
+  testWidgets('a layout that keeps its child under a key of its own shows it '
+      'again', (WidgetTester tester) async {
+    final GlobalKey kept = GlobalKey();
+    await pumpApp(
+      tester,
+      tabs: (Widget child) => Material(key: kept, child: child),
+    );
+
+    MagicRoute.to('/plain');
+    await halfway(tester);
+    MagicRoute.to('/');
+    await tester.pumpAndSettle();
+    // The app's own key is in both pages for a frame, which it answers for.
+    tester.takeException();
+
     expect(find.text('home 1 at /'), findsOneWidget);
   });
 

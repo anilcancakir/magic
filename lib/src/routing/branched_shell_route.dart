@@ -149,6 +149,7 @@ class BranchPlace extends StatefulWidget {
     super.key,
     required this.stackChanges,
     required this.isInStack,
+    required this.isOnTop,
     required this.child,
   });
 
@@ -158,6 +159,9 @@ class BranchPlace extends StatefulWidget {
   /// Whether the router holds the shell.
   final bool Function() isInStack;
 
+  /// Whether the shell is the topmost page the router holds.
+  final bool Function() isOnTop;
+
   final Widget child;
 
   @override
@@ -165,32 +169,46 @@ class BranchPlace extends StatefulWidget {
 }
 
 class _BranchPlaceState extends State<BranchPlace> {
-  bool _isLeft = false;
+  late final Listenable _stackChanges = widget.stackChanges;
+
+  /// The page that let go. A layout may hold its child under a key of its own,
+  /// and then this state moves to the page that shows the shell again.
+  ModalRoute<Object?>? _left;
 
   @override
   void initState() {
     super.initState();
-    widget.stackChanges.addListener(_compareStack);
+    _stackChanges.addListener(_compareStack);
   }
 
   @override
   void dispose() {
-    widget.stackChanges.removeListener(_compareStack);
+    _stackChanges.removeListener(_compareStack);
     super.dispose();
   }
 
   /// A page that is leaving never comes back: a shell in the stack is another
   /// page then, even under the same page key.
   void _compareStack() {
-    if (_isLeft || !widget.isInStack()) return;
-    if (ModalRoute.of(context)?.isActive ?? true) return;
+    final ModalRoute<Object?>? page = ModalRoute.of(context);
+    if (page == null || page == _left || page.isActive) return;
+    if (!widget.isInStack()) return;
 
-    setState(() => _isLeft = true);
+    // Beneath another page the new one mounts only once that page has finished
+    // its entrance, in the frame that takes this one away, unless this one was
+    // popped and goes when its own animation ends. Letting go before would
+    // leave the branches without a place, which ends them.
+    final bool isPopped = !(page.animation?.isForwardOrCompleted ?? true);
+    if (!isPopped && !widget.isOnTop()) return;
+
+    setState(() => _left = page);
   }
 
   @override
   Widget build(BuildContext context) =>
-      _isLeft ? const SizedBox.shrink() : widget.child;
+      _left != null && _left == ModalRoute.of(context)
+      ? const SizedBox.shrink()
+      : widget.child;
 }
 
 /// Holds the branches of a [BranchedShellRoute], and drops every one of them
