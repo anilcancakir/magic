@@ -388,6 +388,7 @@ Messages are resolved via the `Translator`.
 - **Key pattern:** `validation.{rule_name}` (e.g., `validation.required`).
 - **Placeholders:** `:attribute` (humanized field name), `:min`, `:max`, `:other`, etc.
 - **Attribute humanization:** `first_name` becomes `"first name"`. Override via the `attributes` key in your validation JSON.
+- **Sized rules:** `Min`, `Max` and `Between` use `validation.{rule_name}.{string|numeric|list}`; a flat `validation.min` string is never read.
 
 Example `assets/lang/en/validation.json`:
 
