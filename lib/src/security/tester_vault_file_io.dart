@@ -9,7 +9,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 /// The file lies in the directory `flutter run` makes in the system temp
 /// directory for this one process. That name is new on every run, so no other
 /// process finds the file, a reused process id included; it stays the same over
-/// a hot restart; and `flutter run` deletes the directory when it ends.
+/// a hot restart; and `flutter run` deletes the directory when it ends, unless
+/// it was killed or its terminal closed.
 ///
 /// Every operation reads or writes the whole file at once, and throws a
 /// [FileSystemException] or a [ProcessException] when it cannot. No message

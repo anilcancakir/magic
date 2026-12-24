@@ -663,7 +663,7 @@ await Vault.flush();
 - **iOS**: Uses Keychain.
 - **Android**: Uses EncryptedSharedPreferences.
 - **Web**: Uses the browser's storage through `flutter_secure_storage` (not hardware-backed).
-- **`flutter run -d flutter-tester`** (debug only): a plain-text file, `magic_vault.json`, mode 600, in the directory `flutter run` makes for that run in the system temp directory. It survives a hot restart, a new run starts empty, and `flutter run` deletes it when it ends. Use test accounts only. Decided by `MagicPlatform.isFlutterTester`, never by a failed plugin call.
+- **`flutter run -d flutter-tester`** (debug only): a plain-text file, `magic_vault.json`, mode 600 (not on Windows), in the directory `flutter run` makes for that run in the system temp directory. It survives a hot restart, a new run starts empty, and `flutter run` deletes it when it ends; a kill or a closed terminal leaves it behind. Use test accounts only. Decided by `MagicPlatform.isFlutterTester`, never by a failed plugin call.
 
 ## Carbon (Date Manipulation)
 
