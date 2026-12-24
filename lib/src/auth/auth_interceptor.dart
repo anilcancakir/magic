@@ -67,9 +67,12 @@ class AuthInterceptor extends MagicNetworkInterceptor
 
   /// Attach the guard's token, or the credential the request was made with
   /// when its session was replaced on the way here. After a sign-out the guard
-  /// holds no token, and neither is attached.
+  /// holds no token, and neither is attached. A request sent through
+  /// `Http.withoutSession` passes as the caller made it.
   @override
   dynamic onRequest(MagicRequest request) {
+    if (request.withoutSession) return request;
+
     final guard = Auth.guard();
     final pinned = _pinnedCredential;
 
@@ -109,6 +112,10 @@ class AuthInterceptor extends MagicNetworkInterceptor
   /// that keeps no token of its own can only be judged on whether one was
   /// presented at all.
   ///
+  /// A request sent through `Http.withoutSession` is handed back whatever it
+  /// presented: an auth header on it is the caller's own, even one that equals
+  /// the guard's token, and its refusal is the caller's to read.
+  ///
   /// This is the sibling of the rule [BaseGuard] already applies to a
   /// transport failure: only the server may end a session, and only about a
   /// credential it was actually shown.
@@ -117,7 +124,8 @@ class AuthInterceptor extends MagicNetworkInterceptor
     if (!error.isUnauthorized) return error;
 
     final request = error.request;
-    if (request == null || _presentedCredential(request) == null) return error;
+    if (request == null || request.withoutSession) return error;
+    if (_presentedCredential(request) == null) return error;
 
     if (Auth.guard() is BaseGuard &&
         _presentedCredential(request) != _currentCredential) {
