@@ -2454,17 +2454,35 @@ void main() {
           expect(address(), '/plain');
         });
 
-        for (final (String verb, void Function(String) open) in [
-          ('to()', MagicRoute.to),
-          ('replace()', MagicRoute.replace),
-        ]) {
+        for (final (
+              String verb,
+              void Function(String) open,
+              String how,
+              String? Function() then,
+            )
+            in [
+              ('to()', MagicRoute.to, 'throws', broken),
+              ('replace()', MagicRoute.replace, 'throws', broken),
+              (
+                'to()',
+                MagicRoute.to,
+                'redirects to no page',
+                () => '/nowhere/at/all',
+              ),
+              (
+                'replace()',
+                MagicRoute.replace,
+                'redirects to no page',
+                () => '/nowhere/at/all',
+              ),
+            ]) {
           testWidgets('a change of the signed-in user while $verb asks a '
-              'stacked page that throws asks the page left showing', (
+              'stacked page that $how asks the page left showing', (
             tester,
           ) async {
             registerKept();
             await visit(tester, '/stock', ['/plain']);
-            changeUserAt('/stock/1', then: broken);
+            changeUserAt('/stock/1', then: then);
 
             open('/stock/1');
             await tester.pumpAndSettle();

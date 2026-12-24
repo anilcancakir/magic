@@ -1498,6 +1498,31 @@ void main() {
       }
     });
 
+    testWidgets('a title a tab shares with a page that closed over it goes '
+        'with the person', (tester) async {
+      MagicRoute.page(
+        '/cover',
+        () => const MagicTitle(title: 'Order of Ann', child: Text('cover')),
+      ).stacked();
+      MagicRoute.group(
+        layout: (child) => _TabLayout(tabs: 1, child: child),
+        branches: ['/'],
+        routes: () =>
+            MagicRoute.page('/', () => const _Scrolling('home')).title('Home'),
+      );
+      await mount(tester);
+      MagicRoute.setTitle('Order of Ann');
+      await go(tester, '/cover');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Order of Ann');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Home');
+    });
+
     testWidgets('the title of a layout comes back from under a page', (
       tester,
     ) async {

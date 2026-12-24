@@ -306,6 +306,9 @@ class MagicRouter {
   /// can be one around the layout, which no page sets again.
   String? _outerTitle;
 
+  /// The [TitleManager.overrideOwner] of [_outerTitle], the State that set it.
+  Object? _outerOwner;
+
   /// The page on top while no branch shows, by page key and location, or null.
   (LocalKey, String)? _topPage;
 
@@ -672,6 +675,15 @@ class MagicRouter {
         // What the failed pages answered says nothing about the stack that
         // stays, and a pop or a push applies that one next.
         _askedChanges = _shownChanges;
+
+        // The page beneath a failed push or replace stays, and no refresh asks
+        // it for a change that came on the way.
+        if (browserBack != null &&
+            _isAskingPushedPage() &&
+            _refreshSignal?.isHeld == false &&
+            _refreshSignal?.changes != _shownChanges) {
+          scheduleMicrotask(_followAuthChange);
+        }
 
         final error = state.error;
         final path = (_failedPage ?? state.uri).path;
@@ -1298,13 +1310,14 @@ class MagicRouter {
       // The page on screen stays when the guard throws or redirects to no page,
       // while a refresh for a changed auth state asks the entry that failed, so
       // that page is asked here. After a throw it is asked for any change it has
-      // not seen, after an answer only outside a push and for a change the guard
-      // made. A push that is let through says nothing about the page at the base.
+      // not seen, after an answer only for a change the guard made. A push says
+      // nothing about the page at the base, and `onException` follows a failed
+      // one.
       if (pushed == null &&
           browserBack != null &&
           _refreshSignal?.isHeld == false &&
           _refreshSignal?.changes != (isAnswered ? changes : _shownChanges) &&
-          (!isAnswered || !_isAskingPushedPage())) {
+          !_isAskingPushedPage()) {
         scheduleMicrotask(_followAuthChange);
       }
     }
@@ -2435,9 +2448,13 @@ class MagicRouter {
           (_shownBranch != null ||
               (_restoredPage != null && _restoredPage == _topPage)) &&
           TitleManager.instance.overrideOwner != owner) {
+        // Its own title goes with it all the same, or a tab with an equal one
+        // would keep that for the next person.
+        if (_outerOwner == owner) _outerTitle = null;
         return;
       }
       _outerTitle = title;
+      _outerOwner = title == null ? null : owner;
     }
     if (branch == null || branch == _shownBranch) {
       TitleManager.instance.setOverride(title, owner: owner);
