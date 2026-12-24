@@ -38,7 +38,7 @@ Proxies calls to the default guard via the `AuthManager` singleton.
 | `Auth.restore()` | `Future<void>` | Restore session from secure storage on app boot. |
 | `Auth.hasToken()` | `Future<bool>` | Check if a stored token exists. |
 | `Auth.getToken()` | `Future<String?>` | Read the stored token. |
-| `Auth.refreshToken()` | `Future<bool>` | Manually refresh the token; returns success flag. |
+| `Auth.refreshToken()` | `Future<bool>` | Manually refresh the token; returns success flag. False also when nobody answered: do not sign out on it. |
 | `Auth.refreshUser<T extends Model>()` | `Future<T?>` | Read the user again from the backend after a server-side change; null when nothing was applied. Notifies once, dispatches `AuthRestored`. A 401 or 403 signs out. |
 | `Auth.replaceUser(Authenticatable user)` | `Future<bool>` | Put the user a write answered in place of the signed-in one and cache it. False when nobody or another account is signed in, a sign-in is storing its token or a sign-out is running. Notifies once, no `AuthRestored`. |
 | `Auth.registerModel<T>(Authenticatable Function(Map<String, dynamic>) factory)` | `void` | Alias for `manager.setUserFactory()`. |

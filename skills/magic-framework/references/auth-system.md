@@ -81,7 +81,7 @@ If API sync fails, the cached user remains authenticated. A sign-in or sign-out 
 final user = await Auth.refreshUser<User>();
 ```
 
-Same endpoint and sync as the restore above: it sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. Null means nothing was applied: nobody signed in, the request failed (the user stays), or a sign-in, sign-out, `setUser` or newer refresh landed meanwhile (theirs stays). A 401 or 403 about the current token signs out, except inside a running token refresh, which decides. Do not hand-write the request plus `setUser`: the race with a sign-out is what this handles. A guard that implements `Guard` without `BaseGuard` needs the `RefreshesUser` contract, else `UnsupportedError`. Never add a member to `Guard` itself: every class that implements it would stop compiling.
+Same endpoint and sync as the restore above: it sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. Null means nothing was applied: nobody signed in, the request failed (the user stays), or a sign-in, sign-out, `setUser` or newer refresh landed meanwhile (theirs stays). A 401 or 403 about the current token signs out, except inside a running token refresh, which decides, and when nobody answered the refresh of that token (the user stays). Do not hand-write the request plus `setUser`: the race with a sign-out is what this handles. A guard that implements `Guard` without `BaseGuard` needs the `RefreshesUser` contract, else `UnsupportedError`. Never add a member to `Guard` itself: every class that implements it would stop compiling.
 
 ### Replacing the User
 
@@ -333,7 +333,10 @@ The `AuthInterceptor` automatically handles token refresh on 401:
 1. Guard returns 401 from API, **on a request that presented the token**
 2. Interceptor calls `Auth.refreshToken()`
 3. If successful, retries the original request once
-4. If refresh fails, calls `Auth.logout()` and user is redirected to login
+4. If the server refuses the refresh (a 4xx), or there is no refresh token, calls `Auth.logout()` and user is redirected to login
+5. If nobody answers it, keeps the session and hands the 401 back; the next refused request refreshes again
+
+Nobody answered means a lost connection, a timeout, a 5xx, a 408, a 429, a redirect, a 2xx without a token, or a token the vault refused to store. A user sync follows the same rule. An override of `refreshToken()` that calls `super` keeps the distinction; the `false` of any other override is a refusal, so throw there when no answer came.
 
 A 401 on a request that carried no auth header, or a token other than the one the guard holds now, does none of this. A call dispatched before a sign-in completed goes out anonymous and its refusal lands after the session exists, so reading it as a rejection logs out a session the server never saw. Only a credential the server was actually shown can end one.
 
@@ -348,13 +351,11 @@ The driver notes the credential as a request is made, so a session that starts r
 Manual refresh:
 
 ```dart
-final refreshed = (Auth.guard() as BaseGuard).cachedToken;
-final success = await Auth.refreshToken();
-final stored = await Auth.getToken();
-// Another stored token is a session that replaced this one: leave it signed in
-if (!success && (stored == null || stored == refreshed)) {
-  await Auth.logout();
-  Route.to('/login');
+// False is no verdict: nobody may have answered. refreshUser() signs out only
+// when the server refuses the token.
+if (!await Auth.refreshToken()) {
+  await Auth.refreshUser<User>();
+  if (!Auth.check()) MagicRoute.to('/login');
 }
 ```
 
