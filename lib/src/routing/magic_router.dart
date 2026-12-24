@@ -13,6 +13,7 @@ import 'branched_shell_route.dart';
 import 'browser_history_stub.dart'
     if (dart.library.js_interop) 'browser_history_web.dart'
     as browser_history;
+import 'layout_shell_route.dart';
 import 'magic_overlay_page.dart';
 import 'magic_platform_page.dart';
 import 'magic_shell.dart';
@@ -787,7 +788,8 @@ class MagicRouter {
       }
 
       goRoutes.add(
-        ShellRoute(
+        LayoutShellRoute(
+          isInStack: _holdsNavigator,
           clipBehavior: layout.clipBehavior,
           // The page is named here: with only a `builder` go_router picks a
           // `MaterialPage` or a `NoTransitionPage` by looking for a
@@ -1913,6 +1915,33 @@ class MagicRouter {
     }
 
     return false;
+  }
+
+  /// Whether the stack the router holds has a shell with [navigator].
+  bool _holdsNavigator(GlobalKey<NavigatorState> navigator) {
+    final RouteMatchList? stack = _router?.routerDelegate.currentConfiguration;
+
+    return stack != null && _hasNavigator(stack.matches, navigator);
+  }
+
+  /// Whether [matches], or a push nested in them, holds a shell with
+  /// [navigator].
+  static bool _hasNavigator(
+    List<RouteMatchBase> matches,
+    GlobalKey<NavigatorState> navigator,
+  ) {
+    return matches.any(
+      (RouteMatchBase match) => switch (match) {
+        ShellRouteMatch() =>
+          match.navigatorKey == navigator ||
+              _hasNavigator(match.matches, navigator),
+        ImperativeRouteMatch() => _hasNavigator(
+          match.matches.matches,
+          navigator,
+        ),
+        _ => false,
+      },
+    );
   }
 
   /// Whether closing the top page, keyed [key], should step the browser back.
