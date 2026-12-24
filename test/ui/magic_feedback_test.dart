@@ -591,6 +591,39 @@ void main() {
       expect(find.text('saving'), findsNothing);
       expect(find.text('edit'), findsOneWidget);
     });
+
+    final Map<String, PageRoute<String> Function()> pageRouteDialogs = {
+      'a full-screen dialog': () => MaterialPageRoute<String>(
+        fullscreenDialog: true,
+        builder: (_) => const Text('form'),
+      ),
+      // The shape of a Cupertino sheet: a PageRoute the page shows behind.
+      'a sheet over its page': () => PageRouteBuilder<String>(
+        opaque: false,
+        pageBuilder: (_, _, _) => const Text('form'),
+      ),
+    };
+    for (final MapEntry(key: name, value: route) in pageRouteDialogs.entries) {
+      testWidgets('closes $name with its value', (tester) async {
+        await tester.pumpWidget(harness());
+        final Future<String?> answer = MagicRouter
+            .instance
+            .navigatorKey
+            .currentState!
+            .push(route());
+        await tester.pumpAndSettle();
+        MagicFeedback.showLoading(message: 'saving');
+        await tester.pump(const Duration(milliseconds: 500));
+
+        Magic.closeDialog('saved');
+        MagicFeedback.closeLoading();
+        await tester.pumpAndSettle();
+
+        expect(find.text('saving'), findsNothing);
+        expect(find.text('form'), findsNothing);
+        expect(await answer, 'saved');
+      });
+    }
   });
 
   group('closeLoading', () {
