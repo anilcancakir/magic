@@ -149,7 +149,7 @@ await Cache.flush();
 
 ### Drivers
 - `MemoryStore`: In-memory, lost on app restart (default for web/testing).
-- `FileStore`: Persistent file-based cache (default for mobile).
+- `FileStore`: Persistent file-based cache (default for mobile). `get` sees a `put` at once; off the web its `Future` completes when the change is on disk, the file is replaced in one step, and a value `json.encode` refuses throws and is not stored.
 
 ## Event Dispatcher
 
