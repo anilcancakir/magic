@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Launch.settings()` opens this app's page in the phone's settings, or the connection settings.** A screen that asks the person to turn camera access back on or to check the connection had to call `app_settings` itself, outside the facades and their fakes, and hide the button on the web by hand. `Launch.settings([LaunchSettings.app])` answers true where the screen was asked for, and `Launch.canOpenSettings` says whether there is one: iOS and Android, not the web, an Apple TV, `flutter-tester` or desktop, where it answers false without a plugin call. `LaunchSettings.connection` opens the wireless settings on Android; iOS has no public way there and opens the app's page. `Launch.fake()` opens nothing and records the target for `assertOpenedSettings`. `magic` now depends on `app_settings` (`>=7.0.0 <10.0.0`, the range `magic_notifications` asks for) and declares its six platforms in `pubspec.yaml`. (`lib/src/launch/launch_service.dart`, `lib/src/testing/fake_launch_service.dart`, `doc/digging-deeper/launch.md`) (#425)
+
 ## [1.16.1] - 2026-12-24
 
 ### Fixed

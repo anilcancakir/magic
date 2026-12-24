@@ -315,6 +315,10 @@ Resolves `Magic.make<LaunchService>('launch')`. Requires `LaunchServiceProvider`
 | `Launch.phone(String number)` | `Future<bool>` | Open device phone dialer. |
 | `Launch.sms(String number, {String? body})` | `Future<bool>` | Open SMS app pre-filled with number/body. |
 | `Launch.canLaunch(String url)` | `Future<bool>` | Check if the device can handle the URL scheme. |
+| `Launch.canOpenSettings` | `bool` | True on iOS and Android only: false on web, tvOS, `flutter-tester` and desktop. |
+| `Launch.settings([LaunchSettings target = LaunchSettings.app])` | `Future<bool>` | Open this app's settings page, or `LaunchSettings.connection` (Android wireless settings; iOS has no public way there and opens the app page). False without a plugin call where `canOpenSettings` is false. |
+| `Launch.fake({bool canOpenSettings = true})` | `FakeLaunchService` | **Testing.** Opens nothing; records settings targets (`assertOpenedSettings(target)`, `openedSettings`); other launches answer true. |
+| `Launch.unfake()` | `void` | **Testing.** Restore the registered binding. |
 
 ```dart
 import 'package:magic/magic.dart';

@@ -780,6 +780,19 @@ fake.assertLoggedCount(2);                      // Exactly 2 entries total
 expect(fake.entries[0].level, 'error');
 ```
 
+### Launch.fake()
+
+```dart
+final fake = Launch.fake();                   // Opens nothing
+await Launch.settings();
+
+fake.assertOpenedSettings(LaunchSettings.app);
+expect(fake.openedSettings, [LaunchSettings.app]);
+
+Launch.fake(canOpenSettings: false);          // Stands for web or desktop
+Launch.unfake();
+```
+
 ### Reset Without Unfaking
 
 Use `fake.reset()` when reusing a fake across multiple tests in a group:

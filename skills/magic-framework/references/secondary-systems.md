@@ -823,7 +823,7 @@ final tokyo = now.setTimezone('Asia/Tokyo');
 
 ## Launch (URL Launcher)
 
-Context-free facade for opening URLs, emails, phone calls, and SMS. Built on `url_launcher`.
+Context-free facade for opening URLs, emails, phone calls, SMS, and settings screens. Built on `url_launcher` and `app_settings`.
 
 > **Warning**: `LaunchServiceProvider` is not auto-registered. Add `(app) => LaunchServiceProvider(app)` to `config/app.dart`.
 
@@ -836,6 +836,9 @@ Context-free facade for opening URLs, emails, phone calls, and SMS. Built on `ur
 | `Launch.phone(number)` | `String number` | `Future<bool>` | Open phone dialer. |
 | `Launch.sms(number, {body})` | `String number`, `String? body` | `Future<bool>` | Open SMS app pre-filled. |
 | `Launch.canLaunch(url)` | `String url` | `Future<bool>` | Check if device can handle URL scheme. |
+| `Launch.canOpenSettings` | none (getter) | `bool` | True on iOS and Android only: false on web, tvOS, `flutter-tester` and desktop. Hide the button behind it. |
+| `Launch.settings([target])` | `LaunchSettings target = LaunchSettings.app` | `Future<bool>` | Open this app's settings page, or `LaunchSettings.connection` (Android wireless settings; iOS opens the app page). Never import `app_settings` in an app. |
+| `Launch.fake({canOpenSettings})` | `bool canOpenSettings = true` | `FakeLaunchService` | **Testing.** Opens nothing; `assertOpenedSettings(target)`, `openedSettings`. `Launch.unfake()` restores. |
 
 ### Usage
 
@@ -867,6 +870,11 @@ await Launch.sms('+1-800-555-0123', body: 'On my way!');
 // Check before launching
 if (await Launch.canLaunch('tel:+1-800-555-0123')) {
   await Launch.phone('+1-800-555-0123');
+}
+
+// Settings screens
+if (Launch.canOpenSettings) {
+  await Launch.settings();
 }
 ```
 

@@ -1,6 +1,6 @@
 # Launch
 
-The `Launch` facade provides a context-free static API for opening URLs, composing emails, initiating phone calls, and sending SMS messages, returning false on failure rather than throwing.
+The `Launch` facade provides a context-free static API for opening URLs, composing emails, initiating phone calls, sending SMS messages and opening settings screens, returning false on failure rather than throwing.
 
 - [Introduction](#introduction)
 - [Configuration](#configuration)
@@ -9,12 +9,14 @@ The `Launch` facade provides a context-free static API for opening URLs, composi
 - [Phone](#phone)
 - [SMS](#sms)
 - [Checking Availability](#checking-availability)
+- [Settings](#settings)
+- [Testing](#testing)
 - [Related Documentation](#related-documentation)
 
 <a name="introduction"></a>
 ## Introduction
 
-The `Launch` facade provides a context-free, static API for opening URLs, triggering email clients, initiating phone calls, and composing SMS messages. It wraps the `url_launcher` package and adds consistent error handling: all methods return `false` on failure and log errors via `Log`. They never throw.
+The `Launch` facade provides a context-free, static API for opening URLs, triggering email clients, initiating phone calls, composing SMS messages and opening settings screens. It wraps the `url_launcher` and `app_settings` packages and adds consistent error handling: all methods return `false` on failure and log errors via `Log`. They never throw.
 
 <a name="configuration"></a>
 ## Configuration
@@ -163,6 +165,43 @@ if (await Launch.canLaunch('myapp://profile/42')) {
 
 > [!TIP]
 > On **iOS 9+** and **Android 11+**, querying URL scheme availability requires declaring the relevant schemes in the native app manifest. See the [`url_launcher` documentation](https://pub.dev/packages/url_launcher) for platform-specific setup instructions.
+
+<a name="settings"></a>
+## Settings
+
+Send the person to the phone's settings, for example to turn camera access back on. An app imports `LaunchSettings` from magic, never `app_settings`:
+
+```dart
+if (Launch.canOpenSettings)
+  WButton(
+    onTap: () => Launch.settings(),
+    child: WText(trans('camera_help.open_settings')),
+  ),
+```
+
+| Target | Android | iOS |
+|:---|:---|:---|
+| `LaunchSettings.app` (default) | This app's details page | This app's page |
+| `LaunchSettings.connection` | Wireless and network settings | This app's page |
+
+iOS has no public way to the Wi-Fi settings, so `connection` opens the app's page there, which holds its mobile data switch. Word the button to match.
+
+`Launch.canOpenSettings` is true on an iOS or Android device and false on the web (a phone browser reports iOS or Android), on an Apple TV, under `flutter run -d flutter-tester` and on desktop. There `Launch.settings()` returns `false` without a plugin call. Where the platform throws, it logs and returns `false`.
+
+<a name="testing"></a>
+## Testing
+
+`Launch.fake()` replaces the service with a `FakeLaunchService` that opens nothing, so a widget test needs no method channel. It records each settings target; `url()`, `email()`, `phone()`, `sms()` and `canLaunch()` answer `true`.
+
+```dart
+final fake = Launch.fake();
+
+await tester.tap(find.text('Open settings'));
+
+fake.assertOpenedSettings(LaunchSettings.app);
+```
+
+`Launch.fake(canOpenSettings: false)` stands for a platform without settings, whatever platform the test runs on. `fake.openedSettings` lists the targets in order, and `Launch.unfake()` restores the registered service.
 
 <a name="related-documentation"></a>
 ## Related Documentation

@@ -137,7 +137,7 @@ Log.info('Loaded plans for ${Config.get<String>('app.name')}');
 | `Http` | `get`, `post`, `put`, `delete`, `upload` and the RESTful `index`, `show`, `store`, `update`, `destroy`, answering `MagicResponse` |
 | `Cache`, `Config`, `Event`, `Lang`, `Log` | Caching, configuration, in-app events, translations, logging |
 | `MagicRoute`, `Session` | Navigation without context; flash data across one navigation |
-| `Storage`, `Vault`, `Launch` | Files, secure storage, opening URLs, mail, phone and SMS |
+| `Storage`, `Vault`, `Launch` | Files, secure storage, opening URLs, mail, phone, SMS and settings screens |
 
 Fails when: a facade runs before `await Magic.init()` returns (its service is not bound yet); code calls `Http.put` or `Http.update` against an endpoint that takes only PATCH (they send PUT; use `Http.patch`); `Launch` runs without `LaunchServiceProvider` in `app.providers`.
 
@@ -377,7 +377,7 @@ void main() {
 | Member | Does |
 |:---|:---|
 | `MagicTest.init()` | Resets the container, controllers and `Gate` around every test |
-| `Http.fake`, `Auth.fake`, `Cache.fake`, `Vault.fake`, `Log.fake` | In-memory fakes with `assert*` helpers |
+| `Http.fake`, `Auth.fake`, `Cache.fake`, `Vault.fake`, `Log.fake`, `Launch.fake` | In-memory fakes with `assert*` helpers |
 | `MagicTest.bootProviders(providers)`, `disposeBooted()` | Boot a few real providers for a widget test |
 
 Fails when: a test skips the reset (state leaks and a test passes for the wrong reason); a plain `test` reaches `MagicRoute.to` (`MagicTest.init()` builds no router, so cover navigation in a widget test).
@@ -415,7 +415,7 @@ Rules for an agent writing code against Magic. Each one is a mistake that costs 
 | Pass configs that read `Env.get()` as `configFactories` | `Magic.init` loads `.env` first and evaluates the factories after it. |
 | Add the plugin when you use a layer that left core | A model with `useLocal` and no `magic_local_storage` throws `StateError`, and `Storage.download` on IO without `magic_picker` throws `UnsupportedError`. |
 | Add `LaunchServiceProvider` to the `providers` config if `magic:install` did not | It is not registered automatically, and `Launch` needs it. |
-| Open tests with `MagicTest.init()` and fake with `Http.fake()`, `Auth.fake()`, `Cache.fake()`, `Vault.fake()`, `Log.fake()` | Container and facade state leaks between tests otherwise. Mock by inheriting a contract, not with mockito. |
+| Open tests with `MagicTest.init()` and fake with `Http.fake()`, `Auth.fake()`, `Cache.fake()`, `Vault.fake()`, `Log.fake()`, `Launch.fake()` | Container and facade state leaks between tests otherwise. Mock by inheriting a contract, not with mockito. |
 
 [`llms.txt`](llms.txt) carries the same facts in one file, and `npx skills add anilcancakir/magic` installs the [agent skill](skills/magic-framework/SKILL.md).
 
@@ -437,7 +437,7 @@ Every page is at `https://anilcancakir.com/magic/docs/<section>/<page>`.
 
 ## Dependencies
 
-`wind_kit` for styling, re-exported so `WDiv` and `WText` come with the barrel; `material_ui` for the `MaterialApp` that `MagicApplication` builds; `dowel` for the CLI behind `dart run magic:dowel`; `dio` for the `Http` facade; `go_router` for routing; `flutter_secure_storage` for `Vault`; `flutter_dotenv` for `.env`; `intl` and `jiffy` for localisation and dates; `logger` for logging; `url_launcher` for `Launch`. Core has no code generation and no dependency on the dev tools: `magic_devtools` carries those adapters.
+`wind_kit` for styling, re-exported so `WDiv` and `WText` come with the barrel; `material_ui` for the `MaterialApp` that `MagicApplication` builds; `dowel` for the CLI behind `dart run magic:dowel`; `dio` for the `Http` facade; `go_router` for routing; `flutter_secure_storage` for `Vault`; `flutter_dotenv` for `.env`; `intl` and `jiffy` for localisation and dates; `logger` for logging; `url_launcher` and `app_settings` for `Launch`. Core has no code generation and no dependency on the dev tools: `magic_devtools` carries those adapters.
 
 ## Links
 
