@@ -508,7 +508,7 @@ class AppLayout extends StatelessWidget {
 
 **What names a branch.** The full path of its first page, the `prefix` of its group included: inside `prefix: '/app'`, the page `'/orders'` is the branch `'/app/orders'`. The page is one of the shell, takes no path parameter and is not an overlay; anything else throws a `StateError` when the router is built.
 
-**When the signed-in person changes.** Every branch is dropped, the open one included, as soon as `SessionScope.identity()` answers something else: a sign-out, or another account. An app that includes the team in the identity gets fresh branches on a team switch as well. A new token or a refreshed user of the same person keeps them.
+**When the signed-in person changes.** Every branch is dropped, the open one included, as soon as `SessionScope.identity()` answers something else: a sign-out, or another account. A title set with `MagicRoute.setTitle()` goes too, and a `MagicTitle` sets its own again as its page mounts. An app that includes the team in the identity gets fresh branches on a team switch as well. A new token or a refreshed user of the same person keeps them.
 
 **Middleware.** Opening a branch again, by the browser's Back or Forward too, asks the `redirectTarget` of every page kept in it before one shows, and a redirect is followed; the branch then opens on its first page the next time. The `handle()` of the page on top runs again while that page shows, and one that does not call `next()` takes the page down. A guard that must answer before a kept page is seen therefore belongs in `redirectTarget`.
 

@@ -270,6 +270,9 @@ class MagicRouter {
   final Map<GlobalKey<NavigatorState>, ({RouteMatchList stack, String? title})>
   _branchPlaces = {};
 
+  /// The title of the `MagicTitle` mounted outside every branch, or null.
+  String? _outerTitle;
+
   /// Counts the times another branch opened, for the middleware guard of the
   /// page that shows again.
   final ValueNotifier<int> _branchOpenings = ValueNotifier<int>(0);
@@ -2045,6 +2048,7 @@ class MagicRouter {
     String? title, {
     required GlobalKey<NavigatorState>? branch,
   }) {
+    if (branch == null) _outerTitle = title;
     if (branch == null || branch == _openBranch) {
       TitleManager.instance.setOverride(title);
       return;
@@ -2144,33 +2148,48 @@ class MagicRouter {
     _branchOpenings.value++;
   }
 
-  /// Forget where every branch but the open one was left, in [shell] when it
-  /// is given and in all of them otherwise.
+  /// Forget where the hidden branches were left, and every title set in a
+  /// branch, in [shell] when it is given and in all of them otherwise.
   ///
   /// A [BranchHost] that mounts has no pages yet, and says so for its own
   /// shell. One that sees the signed-in identity change speaks for all: no
-  /// place of one person may open for the next.
+  /// place or title of one person may show for the next. The branch each shell
+  /// in the stack shows keeps its entry, since the router still holds its
+  /// pages: they mount again and set their titles there.
   void _forgetBranches([BranchedShellRoute? shell]) {
-    _branchPlaces.removeWhere(
-      (branch, _) =>
-          branch != _openBranch &&
-          (shell == null || shell.indexOf(branch) >= 0),
-    );
+    if (_router == null) return;
+
+    final Set<GlobalKey<NavigatorState>> shown = {
+      for (final RouteMatchBase match
+          in _router!.routerDelegate.currentConfiguration.matches)
+        if (match is ShellRouteMatch) match.navigatorKey,
+    };
+    for (final GlobalKey<NavigatorState> branch in [..._branchPlaces.keys]) {
+      if (shell != null && shell.indexOf(branch) < 0) continue;
+
+      final place = _branchPlaces.remove(branch)!;
+      if (shown.contains(branch)) {
+        _branchPlaces[branch] = (stack: place.stack, title: null);
+      }
+    }
+
+    // A page outside the branches stays mounted and does not set its title
+    // again.
+    if (shell == null) TitleManager.instance.setOverride(_outerTitle);
   }
 
-  /// Forget the hidden branches that rest on the page at [uri], which a guard
+  /// Forget the branches that rest on the page at [uri], which a guard
   /// refused to the browser's Back or Forward: opened again, they would meet
   /// the same guard.
   ///
-  /// go_router follows this redirect by itself, and the branch never opens.
+  /// go_router follows this redirect by itself, and the branch never opens. The
+  /// open one counts too: Back can go to an earlier page of it.
   /// The pages pushed over that page are asked in [_followBranches].
   void _forgetRefusedByBrowser(Uri uri) {
     final Object? state = _router?.routeInformationProvider.value.state;
     if (state is RouteInformationState) return;
 
-    _branchPlaces.removeWhere(
-      (branch, place) => branch != _openBranch && place.stack.uri == uri,
-    );
+    _branchPlaces.removeWhere((_, place) => place.stack.uri == uri);
   }
 
   /// The match of the topmost shell with branches in [stack].
@@ -2279,7 +2298,9 @@ class MagicRouter {
     _switchBranch(shell, shell.indexOf(wanted.navigatorKey));
     if (_openBranch == wanted.navigatorKey) return true;
 
-    // A guard refused the pages kept there, not the one asked for.
+    // A guard refused the pages kept there, not the one asked for, and one
+    // that threw says nothing about how this navigation ends.
+    _isNavigationFailed = false;
     _router!.go(location);
 
     return false;

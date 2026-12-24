@@ -593,6 +593,28 @@ void main() {
       return isOpen;
     }
 
+    testWidgets('a page it covers sets its title for a new person', (
+      tester,
+    ) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/secret/page',
+          () => MagicTitle(title: 'Of ${Auth.id()}', child: const Text('x')),
+        ),
+      );
+      registerShop();
+      await mount(tester, '/orders/secret/page');
+      await go(tester, '/shop');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, isNot(startsWith('Of ')));
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Of 2');
+    });
+
     testWidgets('the first hears of a new person while its pages are away', (
       tester,
     ) async {
@@ -914,6 +936,58 @@ void main() {
 
       expect(find.text('ended'), findsOneWidget);
       expectNothingOf(1);
+    });
+
+    testWidgets('a title set for the open page goes with the person', (
+      tester,
+    ) async {
+      register();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+      MagicRoute.setTitle('Order of Ann');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      expect(MagicRoute.currentTitle, 'Order');
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Order');
+    });
+
+    testWidgets('a page that mounts again sets its own title', (tester) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/secret/page',
+          () => MagicTitle(title: 'Of ${Auth.id()}', child: const Text('x')),
+        ),
+      );
+      await mount(tester, '/orders/secret/page');
+      expect(MagicRoute.currentTitle, 'Of 1');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Of 2');
+    });
+
+    testWidgets('a page above the shell keeps the title it shows', (
+      tester,
+    ) async {
+      MagicRoute.page(
+        '/ended',
+        () => const MagicTitle(title: 'Ended', child: Text('ended')),
+      ).stacked();
+      register();
+      await mount(tester);
+      MagicRoute.setTitle('Home of Ann');
+      await go(tester, '/ended');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      expect(find.text('ended'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Ended');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Home');
     });
 
     testWidgets('a title a kept page set does not come back', (tester) async {
@@ -1673,6 +1747,27 @@ void main() {
       expect(page('order 7'), findsOneWidget);
     });
 
+    testWidgets('and clearHistory still empties the history on the way', (
+      tester,
+    ) async {
+      registerBroken();
+      await mount(tester, '/settings');
+      await go(tester, '/orders');
+      await go(tester, '/orders/broken/page');
+      await tab(tester, 0);
+      _Broken.isBroken = true;
+      expect(MagicRouter.instance.historyDepth, isPositive);
+
+      MagicRoute.to('/orders/7', clearHistory: true);
+      await tester.pumpAndSettle();
+      expect(page('order 7'), findsOneWidget);
+      expect(MagicRouter.instance.historyDepth, 0);
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(page('settings'), findsNothing);
+    });
+
     testWidgets('the not-found page keeps the open branch when it is pushed', (
       tester,
     ) async {
@@ -2131,6 +2226,29 @@ void main() {
         expect(page('password'), findsOneWidget);
       });
     }
+
+    testWidgets('so does one whose guard refused Back inside the open tab', (
+      tester,
+    ) async {
+      register(
+        more: () => MagicRoute.page(
+          '/orders/gated/page',
+          () => const _Scrolling('gated'),
+        ).middleware(['gate']),
+      );
+      await mountWeb(tester, '/orders/gated/page');
+      final RouteInformation gated = entry();
+      await go(tester, '/orders/7');
+      _Gate.closed = true;
+      _Gate.redirect = '/';
+
+      await browserTo(tester, gated);
+      expect(page('home'), findsOneWidget);
+
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+      expect(path(), '/orders');
+    });
 
     testWidgets('a guard that throws on Back does not lock the tab either', (
       tester,
