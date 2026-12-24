@@ -687,6 +687,8 @@ MagicRoute.back(fallback: '/dashboard');
 On the web the browser's history keeps step with it:
 
 - The browser's own Back and Forward ask the `redirectTarget` of every page in the stack they bring back, once each and before one shows. The page a redirect leads to, or the page that stays when a guard throws, is a new browser entry.
+- `back()` and `backTo()` ask the pages beneath in the same way when they step the browser back. On a phone a pop does not ask the page it returns to.
+- When a guard throws on the way of `back()`, the page stays and the history keeps its record, so `back()` can be called again.
 - `back()` from a page `to()` opened steps the browser back when the entry before is known to be the page it was opened from. Settings, `to('/auth/login')`, `back()` leaves `[/settings, /auth/login]` with `/settings` current, so the browser's Back does not reopen the sign-in page; Forward does.
 - `replace()` overwrites the browser's current entry. Settings, `to('/auth/login')`, `replace('/auth/register')`, `back()` is one step to `/settings`, and the login page is nowhere in the browser's history.
 - `back()` opens the recorded page as a new entry instead when the router cannot vouch for the entry before: two navigations shared one frame, the browser's own Back or Forward was used on the way, a go_router `context.go` or an in-app pop came in between, or the page has a `canDismiss` guard.
