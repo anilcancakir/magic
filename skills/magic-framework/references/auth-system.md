@@ -91,7 +91,7 @@ final response = await Http.put('/user/profile', data: form);
 if (response.successful) await Auth.replaceUser(User.fromMap(response['data']));
 ```
 
-Sets and caches the user and bumps `Auth.stateNotifier` once. False, with nothing changed, when nobody is signed in, another account is (ids compared as strings), a sign-in is storing its token or a sign-out is running; false as well when either began during the cache write, and theirs stays. A sync sent before the call is dropped when it answers. No `AuthRestored`: the page that wrote is still mounted. Never hand-write the id check plus `setUser` plus `cacheUser`. A guard that implements `Guard` without `BaseGuard` needs the `ReplacesUser` contract, else `UnsupportedError`. When the write does not answer the user, use `refreshUser()`.
+Sets and caches the user and bumps `Auth.stateNotifier` once. False, with nothing changed, when nobody is signed in, another account is (ids compared as strings), a sign-in is storing its token, a sign-out is running, or a restore found another token whose user is not known yet; false as well when a sign-in, a sign-out or a `setUser` of another account came during the cache write, and theirs stays. A sync sent before the call is dropped when it answers. The last call wins, not the last write: when another change may have landed since the write was sent, call `refreshUser()` instead. No `AuthRestored`: the page that wrote is still mounted. Never hand-write the id check plus `setUser` plus `cacheUser`. A guard that implements `Guard` without `BaseGuard` needs the `ReplacesUser` contract, else `UnsupportedError`. When the write does not answer the user, use `refreshUser()`.
 
 ### Token Management
 

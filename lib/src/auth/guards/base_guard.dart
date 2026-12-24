@@ -69,6 +69,12 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// How many [logout]s still hold the user while they delete what is stored.
   int _signingOut = 0;
 
+  /// Whether the held user was signed in before the token now held, which a
+  /// restore read from the vault (another browser tab signed in there). The
+  /// token's account is unknown until a user is set, so [replaceUser] cannot
+  /// tell whether [_user] is it.
+  bool _userPredatesToken = false;
+
   /// The user the last [replaceUser] put in place, see [_newestOf].
   Authenticatable? _replacement;
 
@@ -137,6 +143,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   @override
   void setUser(Authenticatable user) {
     _user = user;
+    _userPredatesToken = false;
     stateNotifier.value++;
   }
 
@@ -415,7 +422,10 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     if (_sessionEpoch != epoch || _signingIn != null) return false;
     if (_cachedToken != held) return true;
 
-    if (token != held) _sessionEpoch++;
+    if (token != held) {
+      _sessionEpoch++;
+      _userPredatesToken = check();
+    }
     _cachedToken = token;
     _committedToken = token;
 
@@ -667,6 +677,8 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     }
 
     _user = null;
+    _replacement = null;
+    _userPredatesToken = false;
     _signingOut--;
     stateNotifier.value++;
 
@@ -698,10 +710,20 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
     // 1. Load from cache first (instant)
     final epoch = _sessionEpoch;
+    final changes = stateNotifier.value;
     final cachedUser = await loadCachedUser();
     if (_sessionEpoch != epoch) return;
 
-    if (cachedUser != null) {
+    // A [replaceUser] during the read is newer than the copy it read.
+    final replacement = _replacement;
+    final replaced =
+        stateNotifier.value != changes &&
+        replacement != null &&
+        identical(_user, replacement);
+
+    if (replaced) {
+      Log.debug('Auth: User replaced during the cache read; keeping it');
+    } else if (cachedUser != null) {
       setUser(cachedUser);
       Log.debug('Auth: Cached user restored');
     } else {
@@ -767,17 +789,24 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   ///   strings, and a user without an id is nobody's account.
   /// - A sign-in is still storing its token, or a sign-out is still deleting
   ///   what is stored. The session [user] belongs to is ending.
+  /// - A [restore] loaded another token than the one [user] was signed in
+  ///   with, and no user has been set for it yet: the token may be another
+  ///   account's. A restore that could not reach the server leaves it so until
+  ///   a later [restore], [refreshUser] or sign-in sets one.
   ///
-  /// Answers true when the session was still the same once the cache write
-  /// finished, whether or not the write succeeded: a failed one is logged, and
-  /// the older copy of the same account stays for the next start. A sign-in or
-  /// a sign-out that began during the write makes it false, although listeners
-  /// have seen [user] by then. The vault finishes its operations in the order
+  /// Answers true when the session and the account were still the same once
+  /// the cache write finished, whether or not the write succeeded: a failed one
+  /// is logged, and the older copy of the same account stays for the next
+  /// start. A sign-in, a sign-out or a [setUser] of another account during the
+  /// write makes it false, although listeners have seen [user] by then. The
+  /// vault finishes its operations in the order
   /// they were issued, so what the other one stores or deletes comes last and
   /// nothing of [user] is left in its session.
   ///
   /// Of two calls close together the last one stays, in memory and in the
-  /// cache, and both answer true. A [refreshUser] or a [restore]'s sync that
+  /// cache, and both answer true. That is the last call, not the last write:
+  /// when another change may have landed since the write was sent, call
+  /// [refreshUser] instead. A [refreshUser] or a [restore]'s sync that
   /// was sent before this call is dropped when it answers, because it may have
   /// read the user as it was before the write; one sent later is applied.
   ///
@@ -790,7 +819,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   Future<bool> replaceUser(Authenticatable user) async {
     final held = id();
     if (held == null || '$held' != '${user.authIdentifier}') return false;
-    if (_signingIn != null || _signingOut > 0) return false;
+    if (_signingIn != null || _signingOut > 0 || _userPredatesToken) {
+      return false;
+    }
 
     final epoch = _sessionEpoch;
 
@@ -800,7 +831,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     setUser(user);
     await cacheUser(_newestOf(user));
 
-    return _sessionEpoch == epoch;
+    return _sessionEpoch == epoch && '${id()}' == '$held';
   }
 
   /// [user], or the one a [replaceUser] has put in its place since.
@@ -926,10 +957,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
       final user = userFactory!(userData);
 
-      // Judged before [setUser] replaces the held user. The session checks
+      // Read before [setUser] replaces the held user. The session checks
       // above passed, so [_user] is still this session's.
-      final held = _user;
-      final changed = held == null || !sameValue(held.toMap(), user.toMap());
+      final held = _user?.toMap();
 
       // Counted first: a listener [setUser] notifies may start a sync of its
       // own, which has to read this bump as a sync's.
@@ -954,8 +984,10 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
       final refreshed = requested && _unheardRestore != _sessionEpoch;
       _unheardRestore = null;
+      final newest = _newestOf(user);
+      final changed = held == null || !sameValue(held, newest.toMap());
       await Event.dispatch(
-        AuthRestored(user, changed: changed, refreshed: refreshed),
+        AuthRestored(newest, changed: changed, refreshed: refreshed),
       );
 
       // A listener of either notification may have set another user since.
