@@ -439,7 +439,7 @@ Every command and flag: `${CLAUDE_SKILL_DIR}/references/cli-commands.md`.
 
 ## 10. Plugins
 
-Each official plugin is its own package with its own service provider, config and agent skill; `magic_speech` is the exception, with neither provider nor config: its installer only prints the native setup steps. When a task needs one of these capabilities, check `pubspec.yaml`; if the package is absent, suggest `flutter pub add <package>` followed by `dart run magic:dowel plugin:install <package>`, then load the plugin's skill: it carries the rules, recipes and gotchas, which this skill deliberately does not repeat. A skill installs from the package's own repository with `npx skills add anilcancakir/<package>`.
+Each official plugin is its own package with its own agent skill, and most bring a service provider and a config. `magic_device`, `magic_devtools` and `magic_speech` have neither: the first two need no `plugin:install`, and that of `magic_speech` only prints the native setup steps. When a task needs one of these capabilities, check `pubspec.yaml`; if the package is absent, suggest `flutter pub add <package>` followed by `dart run magic:dowel plugin:install <package>` where the plugin has an installer, then load the plugin's skill: it carries the rules, recipes and gotchas, which this skill deliberately does not repeat. A skill installs from the package's own repository with `npx skills add anilcancakir/<package>`.
 
 | Need | Package | Entry points | Skill to load |
 |---|---|---|---|
