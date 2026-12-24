@@ -352,7 +352,8 @@ Manual refresh:
 
 ```dart
 // False is no verdict: nobody may have answered. refreshUser() signs out only
-// when the server refuses the token.
+// when the server refuses the token, and only for a guard with a userEndpoint
+// (without one the next refused request decides).
 if (!await Auth.refreshToken()) {
   await Auth.refreshUser<User>();
   if (!Auth.check()) MagicRoute.to('/login');

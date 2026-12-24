@@ -331,7 +331,9 @@ MagicBuilder(
 | Got a 2xx without a token, such as the sign-in page of a public Wi-Fi | It stays |
 | Got a token this device could not store | It stays |
 
-When it stays, the user, the stored tokens and `Auth.check()` are as they were, and the caller gets the 401 of its request. The next request that is refused refreshes again. Requests sent before the refresh ended share its outcome and start no other, so a page that loads eight things while the server is down asks for one refresh. `Auth.refreshToken()` returns `false` in every row.
+So a refresh endpoint has to refuse with a 4xx: a redirect to a login page, or a 200 with an error in its body, ends no session.
+
+When it stays, the user, the stored tokens and `Auth.check()` are as they were, and the caller gets the 401 of its request. The next request that is refused refreshes again. Requests sent before a refresh the interceptor started ended share its outcome and start no other, so a page that loads eight things while the server is down asks for one refresh. `Auth.refreshToken()` returns `false` in every row.
 
 A guard that overrides `refreshToken()` and calls `super.refreshToken()` gets the same treatment. The `false` of an override that does not call it is read as a refusal, because its reason is unknown. When such a guard got no answer it should throw: the interceptor and a user sync log the error and keep the session, and a direct caller of `Auth.refreshToken()` receives it.
 
@@ -357,7 +359,7 @@ A guard that overrides `refreshToken()` and calls `super.refreshToken()` gets th
 
 **A guard that does not extend `BaseGuard`** keeps no token the interceptor can compare against, so it is judged on presence alone: a 401 ends its session only when the request carried the header `auth.token.header` names. A cookie-based guard, or one that sends its credential under another header, stays signed in while calls return 401; such a guard has to end its own session.
 
-Do not sign out on the `false` of a direct `Auth.refreshToken()`. It is also the answer when nobody answered, and when the session changed before the refresh or while it was in the air. Ask the server instead: `Auth.refreshUser()` signs out when the token is refused and leaves the session alone otherwise.
+Do not sign out on the `false` of a direct `Auth.refreshToken()`. It is also the answer when nobody answered, and when the session changed before the refresh or while it was in the air. Ask the server instead: `Auth.refreshUser()` signs out when the token is refused and leaves the session alone otherwise. It needs a guard with a `userEndpoint`; without one, the next refused request decides.
 
 ```dart
 // Manual token refresh

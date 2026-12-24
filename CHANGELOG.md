@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### BREAKING
 
 - **A dropped auth guard is disposed, which a custom guard factory and a test that keeps its session have to follow.** `Auth.manager.forgetGuards()`, `Magic.flush()` and `MagicApp.reset()` dispose every `BaseGuard` they drop. The factory given to `Auth.manager.extend` has to build a new guard on each call: a stored one comes back disposed, and its `stateNotifier` tells nobody. A signed-in real guard no longer survives a container flush, so a test that signed in once for the whole file signs in per test. (`lib/src/auth/auth_manager.dart`, `doc/security/authentication.md`) ([#448](https://github.com/anilcancakir/magic/issues/448), [#451](https://github.com/anilcancakir/magic/pull/451))
+- **A refresh endpoint has to refuse with a 4xx to end the session.** A redirect to a login page, a 5xx or a 2xx without a token no longer signs the person out, as it does not say that the token was refused. A backend that answers a dead refresh token that way leaves them signed in while every request fails: answer 401. Laravel does so for a request that accepts JSON, which magic's do by default. (`lib/src/auth/`, `doc/security/authentication.md`) ([#453](https://github.com/anilcancakir/magic/issues/453), [#464](https://github.com/anilcancakir/magic/pull/464))
 
 ### Added
 

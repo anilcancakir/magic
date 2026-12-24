@@ -849,9 +849,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   Future<bool> refreshToken() async {
     if (_tokenRefreshes.values.any(_isInside)) return false;
 
-    final outcome = await _shareRefresh(_tokenRefreshes, (_) => _refresh());
-    for (final refresh in _requestRefreshes.values.where(_isInside)) {
-      refresh.inner = outcome;
+    // Undecided as well when it throws: an override may catch that and answer
+    // false.
+    var outcome = TokenRefreshOutcome.undecided;
+    try {
+      outcome = await _shareRefresh(_tokenRefreshes, (_) => _refresh());
+    } finally {
+      for (final refresh in _requestRefreshes.values.where(_isInside)) {
+        refresh.inner = outcome;
+      }
     }
 
     return outcome == TokenRefreshOutcome.refreshed;
@@ -1500,14 +1506,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
           final running = inside
               ? null
               : _requestRefreshes[sentEpoch] ?? _tokenRefreshes[sentEpoch];
+          TokenRefreshOutcome? answer;
           if (running != null) {
-            await running.answer;
+            answer = await running.answer;
           } else if (!inside &&
               response.unauthorized &&
               !afterRotation &&
               cachedToken == sentToken &&
               _undecidedRefreshes == sentUndecided) {
-            await refreshOutcome();
+            answer = await refreshOutcome();
           }
           if (_sessionEpoch != sentEpoch) return null;
 
@@ -1532,7 +1539,8 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
             return null;
           }
 
-          if (_undecidedRefreshes != sentUndecided &&
+          if (answer != TokenRefreshOutcome.refused &&
+              _undecidedRefreshes != sentUndecided &&
               (response.unauthorized || running != null)) {
             Log.warning(
               'Auth: user sync refused, but nobody answered the refresh; '

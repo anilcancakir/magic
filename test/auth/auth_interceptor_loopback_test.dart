@@ -56,6 +56,22 @@ class _OwnEndpointGuard extends _RefreshingGuard {
       (await Http.post('/own-refresh')).successful;
 }
 
+/// A [_RefreshingGuard] whose vault cannot be read, and whose override answers
+/// false for that.
+class _LockedGuard extends _RefreshingGuard {
+  @override
+  Future<String?> getRefreshToken() => throw StateError('locked');
+
+  @override
+  Future<bool> refreshToken() async {
+    try {
+      return await super.refreshToken();
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
 /// A [_RefreshingGuard] with an endpoint of its own that throws when the
 /// server breaks, which says that nobody refused the session.
 class _ThrowingGuard extends _RefreshingGuard {
@@ -630,28 +646,35 @@ void main() {
       });
     }
 
-    test('that nobody answers is asked once for the requests sent before it '
-        'ended', () async {
-      refreshAnswer = (503, '{}');
-      await signInExpired();
-      var held = false;
-      panel.holdWhen = (_) => !held && (held = true);
-      final late = Http.get('/late');
-      await panel.heldArrived.future;
+    for (final (String name, BaseGuard Function() build) in [
+      ('that nobody answers', _RefreshingGuard.new),
+      ('of an override that throws', _ThrowingGuard.new),
+    ]) {
+      test(
+        '$name is asked once for the requests sent before it ended',
+        () async {
+          refreshAnswer = (503, '{}');
+          await signInExpired(build());
+          var held = false;
+          panel.holdWhen = (_) => !held && (held = true);
+          final late = Http.get('/late');
+          await panel.heldArrived.future;
 
-      final together = await Future.wait([
-        for (var i = 0; i < 4; i++) Http.get('/plans'),
-      ]);
-      panel.release.complete();
+          final together = await Future.wait([
+            for (var i = 0; i < 4; i++) Http.get('/plans'),
+          ]);
+          panel.release.complete();
 
-      expect(together.map((e) => e.statusCode), everyElement(401));
-      expect((await late).statusCode, 401);
-      expect(refreshes(), 1);
-      await expectKept();
+          expect(together.map((e) => e.statusCode), everyElement(401));
+          expect((await late).statusCode, 401);
+          expect(refreshes(), 1);
+          await expectKept();
 
-      await Http.get('/plans');
-      expect(refreshes(), 2);
-    });
+          await Http.get('/plans');
+          expect(refreshes(), 2);
+        },
+      );
+    }
 
     group('of a user sync', () {
       for (final (String reason, (int, String)? answer) in [
@@ -728,6 +751,14 @@ void main() {
         await signInExpired(
           _HeldRefreshGuard(Completer<void>(), Completer<void>()..complete()),
         );
+
+        expect((await Http.get('/plans')).statusCode, 401);
+
+        await expectKept();
+      });
+
+      test('and answers false for a super that threw keeps it too', () async {
+        await signInExpired(_LockedGuard());
 
         expect((await Http.get('/plans')).statusCode, 401);
 

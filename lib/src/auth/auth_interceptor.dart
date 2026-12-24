@@ -188,12 +188,18 @@ class AuthInterceptor extends MagicNetworkInterceptor
       bool sameSession() => guard is! BaseGuard || guard.sessionEpoch == epoch;
 
       final TokenRefreshOutcome outcome;
-      if (guard is BaseGuard) {
-        outcome = await guard.refreshOutcome();
-      } else {
-        outcome = await guard.refreshToken()
-            ? TokenRefreshOutcome.refreshed
-            : TokenRefreshOutcome.refused;
+      try {
+        if (guard is BaseGuard) {
+          outcome = await guard.refreshOutcome();
+        } else {
+          outcome = await guard.refreshToken()
+              ? TokenRefreshOutcome.refreshed
+              : TokenRefreshOutcome.refused;
+        }
+      } catch (_) {
+        // Undecided too, so the requests sent before it start no other.
+        if (sameSession()) _undecidedThrough = _lastRequestId;
+        rethrow;
       }
       final refused = outcome == TokenRefreshOutcome.refused;
 
