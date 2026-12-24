@@ -332,7 +332,8 @@ class FakeNetworkDriver implements NetworkDriver, SendsRequests {
   // ---------------------------------------------------------------------------
 
   Future<MagicResponse> _handle(MagicRequest request) async {
-    for (final stub in _stubs) {
+    // A copy, since a test may add a stub while a handler is still awaited.
+    for (final stub in List.of(_stubs)) {
       final response = await stub.match(request);
       if (response != null) {
         recorded.add((request, response));

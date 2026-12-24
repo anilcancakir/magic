@@ -145,6 +145,21 @@ void main() {
       expect(seen, ['/orders/1']);
     });
 
+    test(
+      'a stub added while a request is in flight does not break it',
+      () async {
+        final driver = FakeNetworkDriver()
+          ..stub('orders', named('list'))
+          ..stub('users', named('users'));
+
+        final inFlight = driver.get('/orders');
+        driver.stubUsing('teams', (request) => named('teams'));
+
+        expect((await inFlight).data, {'name': 'list'});
+        expect((await driver.get('/teams')).data, {'name': 'teams'});
+      },
+    );
+
     test('records the response the handler gave, once it is given', () async {
       final held = Completer<MagicResponse>();
       final driver = FakeNetworkDriver()
