@@ -2175,17 +2175,17 @@ class MagicRouter {
 
     if (shell != null) return;
 
-    // A page above the shells stays mounted and does not set its title again.
-    // Beneath a tab the outer title is the layout's, which shows only while no
-    // tab has replaced it.
+    // Only a title that shows is replaced: the outer one can be the layout's,
+    // which a tab or a page over it has already put away. A page above the
+    // shells stays mounted and does not set its title again, so it gets the
+    // outer one back.
     final TitleManager titles = TitleManager.instance;
+    final String? shownTitle = titles.overrideTitle;
+    if (shownTitle == null || shownTitle == _outerTitle) return;
+
     final RouteMatchBase? top =
         _router!.routerDelegate.currentConfiguration.matches.lastOrNull;
-    if (top?.route is! BranchedShellRoute) {
-      titles.setOverride(_outerTitle);
-    } else if (titles.overrideTitle != _outerTitle) {
-      titles.setOverride(null);
-    }
+    titles.setOverride(top?.route is BranchedShellRoute ? null : _outerTitle);
   }
 
   /// Forget the branches that rest on the page at [uri], which a guard

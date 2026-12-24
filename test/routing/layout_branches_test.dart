@@ -1025,6 +1025,42 @@ void main() {
       expect(MagicRoute.currentTitle, 'Orders');
     });
 
+    testWidgets(
+      'a sign-in over a tab does not bring up the title of a layout',
+      (tester) async {
+        MagicRoute.page(
+          '/sign-in',
+          () => const Text('sign in'),
+        ).title('Sign in').overlay(base: '/');
+        MagicRoute.group(
+          layout: (child) => MagicTitle(
+            title: 'Main layout',
+            child: _TabLayout(tabs: 2, child: child),
+          ),
+          branches: ['/', '/orders'],
+          routes: () {
+            MagicRoute.page('/', () => const _Scrolling('home')).title('Home');
+            MagicRoute.page(
+              '/orders',
+              () => const _Scrolling('orders'),
+            ).title('Orders');
+          },
+        );
+        await mount(tester);
+        await tab(tester, 1);
+        await go(tester, '/sign-in');
+        expect(MagicRoute.currentTitle, 'Sign in');
+
+        await Auth.login(const {'token': 't'}, _User(2));
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Sign in');
+
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Orders');
+      },
+    );
+
     testWidgets('a title a kept page set does not come back', (tester) async {
       register(
         more: () => MagicRoute.page(
