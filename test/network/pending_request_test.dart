@@ -160,6 +160,7 @@ void main() {
         refused,
       );
       await expectLater(Http.retry(2).get('/a'), refused);
+      await expectLater(Http.withoutSession.post('/a'), refused);
       expect(driver.calls, isEmpty);
     });
   });
@@ -189,6 +190,21 @@ void main() {
       await Http.retry(3).timeout(const Duration(seconds: 1)).get('/items');
 
       fake.assertSentCount(3);
+    });
+
+    test('leaves the session out of the requests it was asked for', () async {
+      final FakeNetworkDriver fake = Http.fake();
+      final PendingRequest base = Http.timeout(const Duration(seconds: 1));
+
+      await base.withoutSession.get('/marked');
+      await base.get('/plain');
+
+      expect(
+        fake.recorded.map(
+          ((MagicRequest, MagicResponse) e) => (e.$1.url, e.$1.withoutSession),
+        ),
+        <(String, bool)>[('/marked', true), ('/plain', false)],
+      );
     });
 
     test('refuses to retry a write, and sends nothing', () async {
@@ -352,6 +368,27 @@ void main() {
             request.url == '/users/1' &&
             request.data['name'] == 'Ada' &&
             request.headers['X-Probe'] == 'yes',
+      );
+    });
+
+    test('stubs and records a request without the session', () async {
+      final FakeNetworkDriver fake = Http.fake(<String, MagicResponse>{
+        'auth/*': Http.response(<String, dynamic>{'token': 'new'}),
+      }).preventStrayRequests();
+
+      final MagicResponse response = await Http.withoutSession.post(
+        '/auth/login',
+        data: <String, dynamic>{'email': 'ada@example.com'},
+      );
+
+      expect(response['token'], 'new');
+      fake.assertSentCount(1);
+      fake.assertSent(
+        (MagicRequest request) =>
+            request.method == 'POST' &&
+            request.url == '/auth/login' &&
+            request.data['email'] == 'ada@example.com' &&
+            request.withoutSession,
       );
     });
 

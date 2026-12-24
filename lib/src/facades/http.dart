@@ -163,6 +163,14 @@ class Http {
   static PendingRequest retry(int times, {Duration? delay}) =>
       const PendingRequest().retry(times, delay: delay);
 
+  /// Start a request that leaves the open session out, such as a public
+  /// sign-in; see [PendingRequest.withoutSession].
+  ///
+  /// Its verbs throw an [UnsupportedError], and send nothing, when the bound
+  /// driver does not implement `SendsRequests`.
+  static PendingRequest get withoutSession =>
+      const PendingRequest().withoutSession;
+
   // ---------------------------------------------------------------------------
   // Testing Utilities
   // ---------------------------------------------------------------------------
