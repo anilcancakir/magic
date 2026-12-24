@@ -25,10 +25,16 @@ class LayoutShellRoute extends ShellRoute {
 
   /// go_router asks this for every location it matches, several times each, so
   /// the key changes only when the navigator it belongs to is on its way out.
+  /// Leaving the stack is not enough: a second navigation in the same frame may
+  /// bring the layout back before its page has begun to leave, and that page
+  /// goes on with what is typed in it.
   @override
   GlobalKey<NavigatorState> navigatorKeyForSubRoute(RouteBase subRoute) {
     assert(routes.contains(subRoute));
-    if (_open.key.currentContext != null && !isInStack(_open.key)) {
+    final BuildContext? mounted = _open.key.currentContext;
+    if (mounted != null &&
+        !isInStack(_open.key) &&
+        !(ModalRoute.of(mounted)?.isActive ?? false)) {
       _open.key = GlobalKey<NavigatorState>();
     }
 

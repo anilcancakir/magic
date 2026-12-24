@@ -109,6 +109,46 @@ void main() {
     expect(find.byType(_StatePage, skipOffstage: false), findsOneWidget);
   });
 
+  testWidgets(
+    'a layout left and opened again in one frame keeps its navigator',
+    (WidgetTester tester) async {
+      await pumpApp(tester);
+      final NavigatorState navigator = Navigator.of(
+        tester.element(find.byType(_StatePage)),
+      );
+
+      MagicRoute.to('/app');
+      MagicRoute.to('/guest?code=b');
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('at /guest?code=b'), findsOneWidget);
+      expect(
+        Navigator.of(tester.element(find.byType(_StatePage))),
+        same(navigator),
+      );
+    },
+  );
+
+  testWidgets('a pushed layout opens again while it is still closing', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester);
+    MagicRoute.to('/app');
+    await tester.pumpAndSettle();
+    MagicRoute.push('/guest');
+    await tester.pumpAndSettle();
+
+    MagicRoute.back();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    MagicRoute.push('/guest/other');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('at /guest/other'), findsOneWidget);
+  });
+
   testWidgets('a layout that stays open keeps its navigator', (
     WidgetTester tester,
   ) async {
