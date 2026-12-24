@@ -12,9 +12,10 @@ topics:
   - routing
   - laravel
 
-# Declared because pub.dev reads the platforms from the imports otherwise, and
-# `app_settings` has no web, Windows or Linux plugin. `Launch.settings` answers
-# false there without calling it.
+# Declared because pub.dev reads the platforms from the imports otherwise:
+# `logger` imports `dart:io`, which dropped the web, and `app_settings` has no
+# web, Windows or Linux plugin. `Launch.settings` answers false there without
+# calling it.
 platforms:
   android:
   ios:

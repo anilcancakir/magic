@@ -126,7 +126,8 @@ class Launch {
   /// Opens a settings screen, by default this app's own page.
   ///
   /// Returns `true` if the screen was asked for, `false` where
-  /// [canOpenSettings] is false or the platform refuses.
+  /// [canOpenSettings] is false or the plugin throws. The plugin does not
+  /// report a screen that failed to open.
   ///
   /// ```dart
   /// if (Launch.canOpenSettings) {
