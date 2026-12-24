@@ -270,24 +270,24 @@ class MagicRouter {
 
   /// Every branch visited since its shell mounted, by its navigator, which no
   /// two shells share: the stack it shows or was left with, and the title
-  /// override that waits until it shows again.
-  final Map<GlobalKey<NavigatorState>, ({RouteMatchList stack, String? title})>
+  /// override that waits until it shows again, with its
+  /// [TitleManager.overrideOwner].
+  final Map<
+    GlobalKey<NavigatorState>,
+    ({RouteMatchList stack, String? title, Object? owner})
+  >
   _branchPlaces = {};
 
   /// The title of the `MagicTitle` mounted outside every branch, or null. That
   /// can be one around the layout, which no page sets again.
   String? _outerTitle;
 
-  /// The title of every `MagicTitle` mounted outside every branch, by its
-  /// State, oldest first.
-  final Map<Object, String> _outerTitles = {};
-
   /// The page on top while no branch shows, by page key and location, or null.
   (LocalKey, String)? _topPage;
 
   /// The titles of the pages outside every branch that a branch shows over,
-  /// each waiting until its page is on top again, with the `MagicTitle` in
-  /// [_outerTitles] that set it, or null for one set with [setTitle].
+  /// each waiting until its page is on top again, with its
+  /// [TitleManager.overrideOwner].
   final Map<(LocalKey, String), ({String? title, Object? owner})>
   _coveredTitles = {};
 
@@ -2066,23 +2066,27 @@ class MagicRouter {
   ///
   /// The title of a hidden or covered branch waits for the branch to show, and
   /// one whose shell or person is gone has no title to set or clear any more.
-  /// [owner] is the State that sets it, the same one until it clears it.
+  /// [owner] is the State that sets it, the same one until it clears it, and
+  /// [page] the key of the page it sits in, or null outside a page.
   @internal
   void setTitleOverride(
     String? title, {
     required GlobalKey<NavigatorState>? branch,
+    required LocalKey? page,
     required Object owner,
   }) {
     if (branch == null) {
       _outerTitle = title;
-      final String? before = _outerTitles.remove(owner);
-      if (title != null) _outerTitles[owner] = title;
 
-      // The title of a covered page changes where it waits, not on screen.
+      // The title of a covered page changes where it waits, not on screen. One
+      // that goes takes only its own away: another may have mounted in its
+      // place first.
       bool isWaiting = false;
-      _coveredTitles.updateAll((_, waiting) {
-        if (waiting.owner != owner) return waiting;
+      _coveredTitles.updateAll((covered, waiting) {
+        final bool isOwn = waiting.owner == owner;
+        if (!isOwn && covered.$1 != page) return waiting;
         isWaiting = true;
+        if (title == null && !isOwn) return waiting;
 
         return (title: title, owner: title == null ? null : owner);
       });
@@ -2093,18 +2097,18 @@ class MagicRouter {
       if (title == null &&
           (_shownBranch != null ||
               (_restoredPage != null && _restoredPage == _topPage)) &&
-          TitleManager.instance.overrideTitle != before) {
+          TitleManager.instance.overrideOwner != owner) {
         return;
       }
     }
     if (branch == null || branch == _shownBranch) {
-      TitleManager.instance.setOverride(title);
+      TitleManager.instance.setOverride(title, owner: owner);
       return;
     }
 
     final place = _branchPlaces[branch];
     if (place != null) {
-      _branchPlaces[branch] = (stack: place.stack, title: title);
+      _branchPlaces[branch] = (stack: place.stack, title: title, owner: owner);
     }
   }
 
@@ -2156,13 +2160,17 @@ class MagicRouter {
         _branchPlaces[hidden!] = (
           stack: place.stack,
           title: titles.overrideTitle,
+          owner: titles.overrideOwner,
         );
       }
-      titles.setOverride(_branchPlaces[shown]?.title);
+      final waiting = _branchPlaces[shown];
+      titles.setOverride(waiting?.title, owner: waiting?.owner);
     }
+    final place = shown == null ? _branchPlaces[open] : null;
     _branchPlaces[open] = (
       stack: stack,
-      title: shown == null ? _branchPlaces[open]?.title : null,
+      title: place?.title,
+      owner: place?.owner,
     );
     _restoreCoveredTitle();
     if (open == left) return;
@@ -2224,13 +2232,10 @@ class MagicRouter {
     _coveredTitles.removeWhere((page, _) => !pages.contains(page));
     if (shown == null || under == null || !pages.contains(under)) return false;
 
-    final String? title = TitleManager.instance.overrideTitle;
+    final TitleManager titles = TitleManager.instance;
     _coveredTitles[under] = (
-      title: title,
-      owner: _outerTitles.entries
-          .where((mounted) => mounted.value == title)
-          .lastOrNull
-          ?.key,
+      title: titles.overrideTitle,
+      owner: titles.overrideOwner,
     );
 
     return true;
@@ -2241,7 +2246,8 @@ class MagicRouter {
     final (LocalKey, String)? page = _topPage;
     if (page == null || !_coveredTitles.containsKey(page)) return;
 
-    TitleManager.instance.setOverride(_coveredTitles.remove(page)!.title);
+    final waiting = _coveredTitles.remove(page)!;
+    TitleManager.instance.setOverride(waiting.title, owner: waiting.owner);
     _restoredPage = page;
   }
 
@@ -2267,9 +2273,11 @@ class MagicRouter {
 
       final place = _branchPlaces.remove(branch)!;
       if (shown.contains(branch)) {
+        final bool isOuter = place.title == _outerTitle;
         _branchPlaces[branch] = (
           stack: place.stack,
-          title: place.title == _outerTitle ? _outerTitle : null,
+          title: isOuter ? place.title : null,
+          owner: isOuter ? place.owner : null,
         );
       }
     }

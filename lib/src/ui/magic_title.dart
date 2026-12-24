@@ -26,16 +26,29 @@ class _MagicTitleState extends State<MagicTitle> {
   /// ancestors to ask any more.
   late final GlobalKey<NavigatorState>? _branch;
 
+  /// The key of the page the widget sits in, read on mount as [_branch] is.
+  LocalKey? _page;
+
+  bool _isMounting = true;
+
+  /// Mounts here and not in `initState`, which may not look the page up.
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_isMounting) return;
+
+    _isMounting = false;
     _branch = MagicRouter.instance.branchOf(context);
+    if (ModalRoute.settingsOf(context) case Page(:final LocalKey? key)) {
+      _page = key;
+    }
     _setOverride(widget.title);
   }
 
   void _setOverride(String? title) => MagicRouter.instance.setTitleOverride(
     title,
     branch: _branch,
+    page: _page,
     owner: this,
   );
 
