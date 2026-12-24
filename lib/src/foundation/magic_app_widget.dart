@@ -220,7 +220,8 @@ class MagicApplication extends StatefulWidget {
   ///
   /// The locale, and with it the text direction, is resolved as the running
   /// app's is: [locale], else the translator's loaded one, else config. Only
-  /// material_ui's localizations are available, not [localizationsDelegates].
+  /// material_ui's localizations are available, not [localizationsDelegates],
+  /// so a language they lack falls back to the first supported one they have.
   ///
   /// It runs before [onInit] and outside the router, so it cannot use what
   /// [onInit] registers or navigate with `MagicRoute`. A new builder handed
@@ -461,6 +462,9 @@ class _MagicApplicationState extends State<MagicApplication>
   /// saves nothing.
   Widget _buildLoadingApp() {
     final WidgetBuilder? bootBuilder = widget.bootBuilder;
+    final List<Locale> bootLocales = _getSupportedLocalesFromConfig()
+        .where(GlobalMaterialLocalizations.delegate.isSupported)
+        .toList();
 
     // The key keeps the app's [WindTheme] from taking over this one's State,
     // which would report and save the change to the saved theme as a choice.
@@ -479,8 +483,11 @@ class _MagicApplicationState extends State<MagicApplication>
         debugShowCheckedModeBanner: false,
         // The app's locale, for direction and casing. Without [Lang.delegate]
         // and the app's own delegates: one that loads async blanks the screen.
+        // Flutter reports a supported locale those delegates have no texts for.
         locale: widget.locale ?? _resolveRuntimeLocale(),
-        supportedLocales: _getSupportedLocalesFromConfig(),
+        supportedLocales: bootLocales.isEmpty
+            ? const <Locale>[Locale('en')]
+            : bootLocales,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
       ),
     );

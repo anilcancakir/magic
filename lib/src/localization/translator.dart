@@ -171,6 +171,7 @@ class Translator extends ChangeNotifier {
   ///
   /// `true` also keeps it there, so a pending load of another locale is
   /// discarded. `false` changes nothing and [load] has to run.
+  @internal
   bool keepIfLoaded(Locale locale) {
     if (!_loaded ||
         _mergedSourcesVersion != _sourcesVersion ||

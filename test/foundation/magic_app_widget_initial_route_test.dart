@@ -581,6 +581,25 @@ void main() {
       await finishBoot(tester, vault);
     });
 
+    testWidgets('reports nothing for a language material_ui has no texts for', (
+      tester,
+    ) async {
+      Config.set('localization.locale', 'ku');
+      Config.set('localization.supported_locales', <String>['ku', 'en']);
+      addTearDown(Config.flush);
+      holdVault();
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) => const SizedBox(key: mark),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(mark), findsOneWidget);
+    });
+
     testWidgets('leaves a deep link to the router', (tester) async {
       tester.binding.platformDispatcher.defaultRouteNameTestValue = deepPath;
       addTearDown(
