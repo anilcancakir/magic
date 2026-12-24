@@ -2108,7 +2108,11 @@ class MagicRouter {
 
     final place = _branchPlaces[branch];
     if (place != null) {
-      _branchPlaces[branch] = (stack: place.stack, title: title, owner: owner);
+      _branchPlaces[branch] = (
+        stack: place.stack,
+        title: title,
+        owner: title == null ? null : owner,
+      );
     }
   }
 
