@@ -67,7 +67,12 @@ void main() {
     register();
     MagicRouter.instance.setInitialLocation(location);
     await tester.pumpWidget(
-      MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      WindTheme(
+        data: WindThemeData(),
+        child: MaterialApp.router(
+          routerConfig: MagicRouter.instance.routerConfig,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -217,6 +222,26 @@ void main() {
         expect(MagicRouter.instance.historyDepth, 0);
       });
     }
+
+    testWidgets('after closing a loading overlay, which closeLoading() then '
+        'leaves alone', (tester) async {
+      await mount(tester, '/a');
+      MagicRoute.push('/a/7');
+      await tester.pumpAndSettle();
+      Magic.loading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('saving'), findsOneWidget);
+
+      MagicRoute.back();
+      Magic.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('saving'), findsNothing);
+      expect(Magic.isLoading, isFalse);
+      expect(MagicRoute.topLocation, '/a');
+      expect(find.text('a'), findsOneWidget);
+    });
 
     testWidgets('after a navigation a guarded page put off', (tester) async {
       await mount(tester, '/a');

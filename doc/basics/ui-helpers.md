@@ -128,6 +128,8 @@ final String? name = await Magic.dialog<String>(RenameForm());
 Magic.closeDialog('Living room');
 ```
 
+`Magic.closeDialog()` closes whatever is on top, a page too when no dialog is open. `MagicRoute.back()` closes an open dialog by itself, so do not call both for one dialog.
+
 <a name="confirmation-dialogs"></a>
 ### Confirmation Dialogs
 
@@ -185,6 +187,8 @@ Magic.loading(message: 'Please wait...');
 ```dart
 Magic.closeLoading();
 ```
+
+It closes the loading overlay and nothing else: a dialog opened over it stays, and with the overlay gone it does nothing. `MagicRoute.back()` takes the overlay away together with the page, so both can stand in one handler, in either order.
 
 ### Pattern: Wrap Async Operations
 

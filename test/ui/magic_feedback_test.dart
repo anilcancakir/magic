@@ -531,6 +531,66 @@ void main() {
     });
   });
 
+  group('closeLoading', () {
+    Future<void> settle(WidgetTester tester) =>
+        tester.pump(const Duration(milliseconds: 500));
+
+    testWidgets('leaves a dialog opened over the overlay', (tester) async {
+      await tester.pumpWidget(harness());
+      MagicFeedback.showLoading(message: 'saving');
+      await settle(tester);
+      unawaited(Magic.dialog<void>(const Text('failed')));
+      await settle(tester);
+
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('failed'), findsOneWidget);
+      expect(MagicFeedback.isLoading, isFalse);
+
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+      expect(find.text('failed'), findsNothing);
+    });
+
+    testWidgets('closes an overlay that was never drawn', (tester) async {
+      await tester.pumpWidget(harness());
+
+      MagicFeedback.showLoading(message: 'saving');
+      expect(MagicFeedback.isLoading, isTrue);
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(MagicFeedback.isLoading, isFalse);
+    });
+
+    testWidgets('closes nothing once the overlay is gone, and it opens again', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness());
+      unawaited(Magic.dialog<void>(const Text('form')));
+      await settle(tester);
+      MagicFeedback.showLoading(message: 'saving');
+      await settle(tester);
+
+      Magic.closeDialog();
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('form'), findsOneWidget);
+
+      MagicFeedback.showLoading(message: 'again');
+      await settle(tester);
+      expect(find.text('again'), findsOneWidget);
+
+      MagicFeedback.closeLoading();
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+    });
+  });
+
   group('default styles in dark mode', () {
     testWidgets('the confirm container and title resolve dark colours', (
       tester,

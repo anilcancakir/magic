@@ -19,7 +19,8 @@ import 'magic_view_registry.dart';
 class MagicFeedback {
   MagicFeedback._();
 
-  static bool _isLoadingOpen = false;
+  /// The route of the loading overlay shown last, open or not.
+  static Route<dynamic>? _loadingRoute;
 
   // ---------------------------------------------------------------------------
   // Context Access
@@ -324,12 +325,10 @@ class MagicFeedback {
       return;
     }
 
-    if (_isLoadingOpen) {
+    if (isLoading) {
       Log.info('MagicFeedback: Loading dialog already open');
       return;
     }
-
-    _isLoadingOpen = true;
 
     final containerClass = _getConfig(
       'view.loading.container_class',
@@ -379,21 +378,34 @@ class MagicFeedback {
         );
       },
     );
+
+    // The overlay is in front now, and showDialog() does not give its route.
+    Navigator.of(_context!, rootNavigator: true).popUntil((route) {
+      _loadingRoute = route;
+
+      return true;
+    });
   }
 
-  /// Close the loading dialog.
+  /// Close the loading dialog, and nothing else: a dialog or page opened over
+  /// it stays, and so does the page beneath when the overlay is gone already.
   static void closeLoading() {
-    if (!_isLoadingOpen) return;
+    final Route<dynamic>? route = _loadingRoute;
+    _loadingRoute = null;
+    if (route == null || !route.isActive) return;
 
-    if (_isMounted) {
-      Navigator.of(_context!, rootNavigator: true).pop();
+    if (route.isCurrent) {
+      route.navigator!.pop();
+    } else {
+      route.navigator!.removeRoute(route);
     }
-
-    _isLoadingOpen = false;
   }
 
   /// Check if loading is shown.
-  static bool get isLoading => _isLoadingOpen;
+  static bool get isLoading => _loadingRoute?.isActive ?? false;
+
+  /// Whether the loading dialog is shown with nothing opened over it.
+  static bool get isLoadingInFront => _loadingRoute?.isCurrent ?? false;
 
   // ---------------------------------------------------------------------------
   // Toast

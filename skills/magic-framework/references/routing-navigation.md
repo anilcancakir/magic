@@ -350,7 +350,7 @@ Leave `defaultStacked` off on web: `go()` already gives a working browser Back. 
 
 `back()` still prefers the native pop (after the web step back above), so the history fallback keeps covering unstacked routes. A second `back()` before the browser answers a step back does nothing, and a `to()`/`push()`/`replace()` issued meanwhile waits for it.
 
-`back()` goes by the stack about to be shown, not by the screen: in the same frame it takes back the last `to()`/`push()` before that page builds, with no browser entry, and a navigation still waiting (a `canDismiss` page on top, a step back the browser has not answered) never runs. A dialog, sheet or menu that is not a route is closed first, on the web too.
+`back()` goes by the stack about to be shown, not by the screen: in the same frame it takes back the last `to()`/`push()` before that page builds, with no browser entry, and a navigation still waiting (a `canDismiss` page on top, a step back the browser has not answered) never runs. A dialog, sheet or menu that is not a route is closed first, on the web too. A `Magic.loading()` overlay goes together with the page, and `Magic.closeLoading()` after it does nothing; `Magic.closeDialog()` after it would close a page.
 
 On the web the browser's Back and Forward, and a `back()`/`backTo()` that steps the browser back, ask the `redirectTarget` of every page they bring back before one shows. A guard that throws keeps the page on screen, and `back()` can be called again. On a phone `back()` asks the page at the base only, and `backTo()` to a page in the stack, a swipe or `Navigator.pop` asks nothing.
 

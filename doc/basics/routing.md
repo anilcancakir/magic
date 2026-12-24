@@ -688,7 +688,7 @@ MagicRoute.back(fallback: '/dashboard');
 
 - A page asked for by `to()` or `push()` earlier in the same frame is taken back before it builds, and the browser gets no entry for it. A page pushed on top leaves the one beneath; after a `to()` that replaced the stack, the page it left opens again. `push('/a'); push('/b'); back();` leaves `/a`, and a second `back()` leaves the page both were pushed from.
 - A navigation that is still waiting, because the page on top has a `canDismiss` guard or because the browser has not answered a `back()`, is taken back too: it never runs, and the page on top stays.
-- A dialog, sheet or menu opened with `Magic.dialog`, `showDialog` or the like is closed before the page under it, on the web too.
+- A dialog, sheet or menu opened with `Magic.dialog`, `showDialog` or the like is closed before the page under it, on the web too. A `Magic.loading()` overlay goes together with the page.
 
 On the web the browser's history keeps step with it:
 
@@ -701,7 +701,7 @@ On the web the browser's history keeps step with it:
 - `back()` opens the recorded page as a new entry instead when the router cannot vouch for the entry before: the page came from the second of two navigations in one frame, which share an entry, the browser's own Back or Forward was used on the way, a go_router `context.go` or an in-app pop came in between, or the page has a `canDismiss` guard.
 - The browser's own Back and Forward never touch the history: `back()` afterwards opens the last page recorded, which can be the page already showing or one the reader has left, and takes its `fallback` when there is no record, as after a reload.
 - When the browser does not answer a step within a second, the page stays open and the history keeps its record, so `back()` can be called again.
-- A `replace()` in the same frame as the `to()` before it adds one entry for both, since overwriting would lose the page the reader came from. A navigation in the same frame after a `replace()` takes the replaced page's entry.
+- A `replace()` in the same frame as the `to()` before it adds one entry for both, since overwriting would lose the page the reader came from. A navigation in the same frame after a `replace()` takes the replaced page's entry, a `back()` too, so the browser then holds the page beneath twice.
 
 ### Opening a Page with an Empty History
 

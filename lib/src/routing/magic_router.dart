@@ -20,6 +20,7 @@ import 'magic_shell.dart';
 import 'not_found_route.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
+import '../ui/magic_feedback.dart';
 
 /// The Magic Router.
 ///
@@ -3226,7 +3227,8 @@ class MagicRouter {
   /// still on screen. A page asked for earlier in the same frame is taken back
   /// before it builds, and the browser gets no entry for it. A navigation that
   /// waits for the browser or for a guarded page never runs. A dialog, sheet or
-  /// menu without a route of its own is closed before the page under it.
+  /// menu without a route of its own is closed before the page under it, and a
+  /// `Magic.loading()` overlay together with it.
   ///
   /// ```dart
   /// MagicRoute.back();
@@ -3249,9 +3251,11 @@ class MagicRouter {
     }
     if (_isStepInFlight) return;
 
-    // 2. What lies over the page on top goes first, through its own navigator:
-    //    go_router looks for it in the layouts beneath, which may not be
-    //    mounted.
+    // 2. The loading overlay only blocks the page, so it goes with it. What
+    //    else lies over the page on top is closed instead of the page, through
+    //    its own navigator: go_router looks for it in the layouts beneath,
+    //    which may not be mounted.
+    if (MagicFeedback.isLoadingInFront) MagicFeedback.closeLoading();
     final (:bool isTopBuilt, :NavigatorState? covered) = _front();
     if (covered != null) {
       covered.pop();

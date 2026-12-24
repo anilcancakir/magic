@@ -498,7 +498,12 @@ void main() {
           return null;
         },
       );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        WindTheme(
+          data: WindThemeData(),
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -1692,6 +1697,41 @@ void main() {
       expect(browser.backs, 1);
       expect(find.text('stock'), findsOneWidget);
     });
+
+    for (final bool isInLayout in [true, false]) {
+      testWidgets('back() under a loading overlay leaves the page '
+          '${isInLayout ? 'in' : 'outside'} a layout, and closeLoading() after '
+          'it closes nothing else', (tester) async {
+        void pages() {
+          MagicRoute.page('/stock', () => const Text('stock'));
+          MagicRoute.page('/detail/:id', (String id) => Text('detail $id'));
+        }
+
+        if (isInLayout) {
+          MagicRoute.group(layout: (Widget child) => child, routes: pages);
+        } else {
+          pages();
+        }
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.push('/detail/1');
+        await tester.pumpAndSettle();
+        MagicFeedback.showLoading(message: 'saving');
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('saving'), findsOneWidget);
+
+        MagicRoute.back();
+        MagicFeedback.closeLoading();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('saving'), findsNothing);
+        expect(MagicFeedback.isLoading, isFalse);
+        expect(find.text('detail 1'), findsNothing);
+        expect(find.text('stock'), findsOneWidget);
+        expect(browser.paths, ['/stock', '/detail/1']);
+        expect(browser.index, 0);
+      });
+    }
 
     testWidgets('a step given up leaves the page; a late answer closes it', (
       tester,
