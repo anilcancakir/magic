@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.36
+version: 0.4.37
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.16.0 | Skill v0.4.35 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.16.0 | Skill v0.4.37 (2026-12-24). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -209,6 +209,7 @@ class LoginView extends MagicStatefulView<AuthController> {
 class _LoginViewState extends MagicStatefulViewState<AuthController, LoginView> {
   late final form = MagicFormData({'email': '', 'password': ''}, controller: controller);
   @override void onClose() => form.dispose();   // always dispose
+  // A view that holds a microphone, camera or socket also releases it in onCovered(): a page over it leaves it mounted.
   void _submit() => form.process(() => controller.login(form.data));
   @override Widget build(BuildContext context) => MagicForm(
     formData: form,
