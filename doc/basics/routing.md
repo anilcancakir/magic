@@ -1121,7 +1121,9 @@ class ProjectPage extends StatelessWidget {
 }
 ```
 
-`MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own. A page with its own `MagicTitle` stacked over another gives that one's the title back as it closes, and a title that changes on the page beneath waits until then. A `MagicTitle` on a `Page` with a `key` in a nested `Navigator` does not replace the one of the routed page around it: leave the outer one off when the keyed steps of a wizard name the tab. A route pushed there, or a `Page` without a key, does replace it.
+`MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own.
+
+The page on top decides the title. A stacked page without a `MagicTitle` shows its own `.title()`, or the app's, never that of the page beneath, whose title waits and comes back as the pages above it close. Give a route whose page has a `MagicTitle` a `.title()` too: it shows until the page has mounted, where the app's title would. A `MagicTitle` inside a nested `Navigator` belongs to the page around that navigator, and one in a dialog to the page the dialog opened over.
 
 ### Imperative Title API
 
@@ -1135,13 +1137,16 @@ MagicRoute.setTitle('User Profile: John');
 final title = MagicRoute.currentTitle;
 ```
 
+`setTitle()` names the page on top as it is called and goes with that page: it waits while another page covers it, and is gone once the page closes. Call it from the page it names; `initState` works, except on a page a layout with `branches:` can cover: a tab change mounts that page again beneath the layout, so give it a `MagicTitle`. Beside a `to()` it is not safe: before it, it names the page being left, and so does one after it when the navigation has to wait, for a page with a `canDismiss` guard or for the browser's answer to a `back()`. Called before the first page opens, it names that one.
+
 ### Title Resolution Priority
 
 Highest to lowest:
 
-1. `MagicTitle` widget / `MagicRoute.setTitle()`: explicit override
-2. `RouteDefinition.title()`: static route title
-3. `MagicApplication.title`: app-level fallback
+1. `MagicTitle` widget / `MagicRoute.setTitle()` on the page on top: explicit override, the one set last
+2. `MagicTitle` around the layout of that page; in a layout with `branches:`, only in the branches that were open when it was set
+3. `RouteDefinition.title()` of that page: static route title
+4. `MagicApplication.title`: app-level fallback
 
 When a higher-priority source is cleared (e.g., `MagicTitle` disposes), the next level takes over automatically.
 
@@ -1173,6 +1178,7 @@ Widget build(BuildContext context) {
 | Loading a screen's data by hand when only a path parameter changes | Not needed: a new path parameter mounts the page again, runs its middleware and fires `initState` and `RefetchesOnMount`; only a query-only change keeps the instance |
 | A `const` page widget in `MagicRoute.page('/search', () => const SearchPage())` | It hands back one identical instance, so nothing rebuilds on a query change; take a path parameter or read the query in `build()` |
 | Using `MagicRouter.instance.pathParameter()` from a widget | It answers for the page that built last, which may sit beneath the one on screen; use `pathParameterOf(context, key)` from `didChangeDependencies` or `build` |
+| `MagicRoute.setTitle()` beside a `to()`, to name the page that opens | It names the page on top as it is called, which can still be the page being left; call it from the new page, or give its route a `.title()` |
 | A breadcrumb calling `to()` for an ancestor folder | `to()` pushes a stacked route again, so the ancestor opens a second time with fresh state; `backTo(path)` closes the pages above the open one instead |
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |

@@ -584,7 +584,9 @@ class MagicRoute {
 
   /// Set the page title imperatively from a controller or callback.
   ///
-  /// Applies the configured suffix automatically.
+  /// Applies the configured suffix automatically. The title names the page on
+  /// top as this is called and goes with that page, so call it from the page
+  /// it names, never before a [to] that opens it.
   static void setTitle(String title) {
     TitleManager.instance.setOverride(title);
   }

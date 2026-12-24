@@ -99,8 +99,8 @@ class TitleManager {
   /// Set an explicit override title from `MagicTitle` or the `setTitle` facade.
   ///
   /// Passing `null` clears the override and falls back to route/app title.
-  /// Triggers a title recomputation. [owner] is the mounted `MagicTitle` that
-  /// sets it; leave it out for a title set by hand.
+  /// Triggers a title recomputation. [owner] is what the router keeps the title
+  /// by; leave it out for a title set by hand, which names the page on top.
   TitleManager setOverride(String? overrideTitle, {Object? owner}) {
     _overrideTitle = overrideTitle;
     _overrideOwner = overrideTitle == null ? null : owner;
@@ -137,8 +137,8 @@ class TitleManager {
   /// The title [setOverride] installed, or null while the route's title shows.
   String? get overrideTitle => _overrideTitle;
 
-  /// The mounted `MagicTitle` that installed [overrideTitle], or null for one
-  /// set by hand. Two of them may carry the same text.
+  /// What the router keeps [overrideTitle] by, or null for one set by hand that
+  /// it has not taken yet. Two titles may carry the same text.
   @internal
   Object? get overrideOwner => _overrideOwner;
 
