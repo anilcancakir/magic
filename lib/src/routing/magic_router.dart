@@ -273,6 +273,13 @@ class MagicRouter {
   /// Passes [_authState] on to go_router, or null without auth.
   _RefreshSignal? _refreshSignal;
 
+  /// The [_RefreshSignal.changes] the guards asked last answered under.
+  int _askedChanges = 0;
+
+  /// The [_RefreshSignal.changes] the stack on screen was let through under.
+  /// A later change has not reached it yet.
+  int _shownChanges = 0;
+
   /// Whether a layout declares branches; nothing below moves without one.
   bool _hasBranches = false;
 
@@ -659,6 +666,7 @@ class MagicRouter {
       // address, so both are logged up to their `?` or `#`.
       onException: (context, state, router) {
         _isNavigationFailed = true;
+        _refusedInStack.clear();
 
         final error = state.error;
         final path = (_failedPage ?? state.uri).path;
@@ -1265,6 +1273,8 @@ class MagicRouter {
       return NotFoundGoRoute.carriable(state.uri).toString();
     }
 
+    _askedChanges = _refreshSignal?.changes ?? 0;
+
     // Evaluate redirect-style guards synchronously, pre-build.
     final location = state.matchedLocation;
     final route = _resolveRoute(state);
@@ -1275,6 +1285,14 @@ class MagicRouter {
     if (target != null) {
       if (pushed == null) _forgetRefusedByBrowser(state.uri);
       return target;
+    }
+
+    // go_router does not notify of a stack it lets through unchanged.
+    if (_shownChanges != _askedChanges &&
+        pushed == null &&
+        state.uri == _router?.routerDelegate.currentConfiguration.uri &&
+        _isReportedStack()) {
+      _shownChanges = _askedChanges;
     }
 
     // Asked again on an auth change, while the page is already showing.
@@ -1370,6 +1388,7 @@ class MagicRouter {
   /// the whole navigation: the stack on screen was never left, and it is
   /// reported to the browser again. While a guard keeps changing the auth
   /// state, the pages are asked [_maxRestorePasses] times at most.
+  /// [_followAuthChange] picks up a change no answer took into account.
   String? _redirectForRestored(
     RouteDefinition? base,
     GoRouterState state,
@@ -1377,6 +1396,7 @@ class MagicRouter {
   ) {
     final Map<String, String?> asked = {};
     final Listenable? authState = _authState;
+    final int changesBefore = _askedChanges;
     RouteMatchList? above;
     bool isStale = false;
     bool isHandedOver = false;
@@ -1396,6 +1416,7 @@ class MagicRouter {
       for (int pass = 1; pass <= _maxRestorePasses; pass++) {
         isStale = false;
         asked.clear();
+        _askedChanges = _refreshSignal?.changes ?? 0;
         above = null;
         target = _redirectFor(base, state.uri, state.matchedLocation);
         asked[state.uri.toString()] = target;
@@ -1423,6 +1444,7 @@ class MagicRouter {
       // again, so an answer from before the change is replaced here.
       if (isStale && target == state.uri.toString()) {
         above = null;
+        _askedChanges = _refreshSignal?.changes ?? 0;
         target = _redirectFor(base, state.uri, state.matchedLocation) ?? target;
       }
 
@@ -1443,26 +1465,55 @@ class MagicRouter {
       return target;
     } catch (_) {
       _failedPage = above?.uri;
-      _forgetRefusedByBrowser(above?.uri ?? state.uri, keepsOpen: true);
-
-      // 3. The reader stays, but no longer as the person the page on screen
-      //    let through when the guard ended the session before it threw.
-      if (isStale) {
-        scheduleMicrotask(() {
-          final GoRouter? router = _router;
-          router?.restore(router.routerDelegate.currentConfiguration);
-        });
-      }
+      _forgetRefusedByBrowser(above?.uri ?? state.uri);
       rethrow;
     } finally {
       _refreshSignal?.isHeld = false;
       if (!isHandedOver) authState?.removeListener(expire);
+
+      // 3. Only once go_router is done is it known which stack is on screen:
+      //    it asks the target of a redirect after this. Off the web a stack is
+      //    restored by a refresh alone, which asks the base on screen itself.
+      if (browserBack != null || _refreshSignal?.changes != changesBefore) {
+        scheduleMicrotask(_followAuthChange);
+      }
     }
   }
 
-  /// How often [_redirectForRestored] asks the pages of one stack while their
-  /// guards keep changing the auth state.
+  /// How often the pages of one stack are asked while their guards keep
+  /// changing the auth state.
   static const int _maxRestorePasses = 5;
+
+  /// Ask the stack on screen again when the auth state changed after it was
+  /// let through and no refresh reached it: the change was held back, or it
+  /// refreshed the browser entry that failed instead.
+  ///
+  /// Held while it asks, so a guard that changes the auth state on every call
+  /// is asked [_maxRestorePasses] times rather than from within itself.
+  void _followAuthChange() {
+    final GoRouter? router = _router;
+    final _RefreshSignal? signal = _refreshSignal;
+    if (router == null || signal == null) return;
+
+    for (int pass = 1; pass <= _maxRestorePasses; pass++) {
+      final RouteMatchList stack = router.routerDelegate.currentConfiguration;
+      if (stack.isEmpty || signal.changes == _shownChanges) return;
+
+      // A page that throws was asked too, and stays.
+      _shownChanges = signal.changes;
+      signal.isHeld = true;
+      try {
+        // A restore of a stack the browser holds would add an entry for it.
+        if (_isReportedStack()) {
+          router.refresh();
+        } else {
+          router.restore(stack);
+        }
+      } finally {
+        signal.isHeld = false;
+      }
+    }
+  }
 
   /// Take the pushed pages out of the stack the delegate just took, when the
   /// redirect of one of them ended at the page at its base.
@@ -2470,11 +2521,7 @@ class MagicRouter {
   void _forgetBranches([BranchedShellRoute? shell]) {
     if (_router == null) return;
 
-    final Set<GlobalKey<NavigatorState>> shown = {
-      for (final RouteMatchBase match
-          in _router!.routerDelegate.currentConfiguration.matches)
-        if (match is ShellRouteMatch) match.navigatorKey,
-    };
+    final Set<GlobalKey<NavigatorState>> shown = _branchesInStack();
     for (final GlobalKey<NavigatorState> branch in [..._branchPlaces.keys]) {
       if (shell != null && shell.indexOf(branch) < 0) continue;
 
@@ -2503,22 +2550,50 @@ class MagicRouter {
     if (titles.overrideTitle != _outerTitle) titles.setOverride(null);
   }
 
+  /// The branch each shell in the stack on screen shows, covered shells
+  /// included. A shell never sits inside another one.
+  Set<GlobalKey<NavigatorState>> _branchesInStack() => {
+    for (final RouteMatchBase match
+        in _router!.routerDelegate.currentConfiguration.matches)
+      if (match is ShellRouteMatch) match.navigatorKey,
+  };
+
+  /// The pages a guard refused to the browser while the stack on screen may
+  /// still stay, for [_forgetRefusedInStack].
+  final Set<Uri> _refusedInStack = {};
+
   /// Forget the branches that hold the page at [uri], which a guard refused to
   /// the browser's Back or Forward: opened again, they would meet the same
   /// guard.
   ///
-  /// go_router follows this redirect by itself, and the branch never opens. The
-  /// open one counts too, since Back can go to an earlier page of it, unless
-  /// [keepsOpen]: a guard that threw leaves it on screen.
-  void _forgetRefusedByBrowser(Uri uri, {bool keepsOpen = false}) {
+  /// go_router follows a redirect by itself, and the branch never opens. The
+  /// branches in the stack on screen count too, since Back can go to an earlier
+  /// page of one, but only when another stack comes: a guard that throws, here
+  /// or further along the redirect, leaves them mounted with their titles.
+  void _forgetRefusedByBrowser(Uri uri) {
     final Object? state = _router?.routeInformationProvider.value.state;
-    if (state is RouteInformationState) return;
+    if (_router == null || state is RouteInformationState) return;
 
+    _refusedInStack.add(uri);
+    final Set<GlobalKey<NavigatorState>> onScreen = _branchesInStack();
     _branchPlaces.removeWhere(
       (branch, place) =>
-          !(keepsOpen && branch == _openBranch) &&
+          !onScreen.contains(branch) &&
           _pagesOf(place.stack).any((page) => page.$2 == uri),
     );
+  }
+
+  /// Forget the branches [_forgetRefusedByBrowser] spared, now that the
+  /// delegate took another stack.
+  void _forgetRefusedInStack() {
+    if (_refusedInStack.isEmpty) return;
+
+    _branchPlaces.removeWhere(
+      (_, place) =>
+          _pagesOf(place.stack)
+              .any((page) => _refusedInStack.contains(page.$2)),
+    );
+    _refusedInStack.clear();
   }
 
   /// The match of the topmost shell with branches in [stack].
@@ -3382,7 +3457,9 @@ class MagicRouter {
   /// allowing [TitleManager] to fall back to the app title.
   void _onRouteChanged() {
     _landedStep = null;
+    _shownChanges = _askedChanges;
     _dropRefusedPages();
+    _forgetRefusedInStack();
     _followBranches();
 
     // Title is applied in pageBuilder where the RouteDefinition is available.
@@ -3487,7 +3564,12 @@ class _RefreshSignal extends ChangeNotifier {
   /// asked already.
   bool isHeld = false;
 
+  /// How many changes there were, the held ones included.
+  int get changes => _changes;
+  int _changes = 0;
+
   void _pass() {
+    _changes++;
     if (!isHeld) notifyListeners();
   }
 

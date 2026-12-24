@@ -2155,6 +2155,268 @@ void main() {
           expect(MagicRouter.instance.historyDepth, 0);
         });
 
+        /// Has the guard of [path] change the signed-in user when it is first
+        /// asked, and answer as [then] does. `/plain` lets only the user from
+        /// before through, and [after] answers for the next one.
+        void changeUserAt(
+          String path, {
+          String? Function()? then,
+          Map<String, String? Function()> after = const {},
+        }) {
+          bool isChanged = false;
+          _Keeper.answers['/plain'] = () => isChanged ? '/login' : null;
+          after.forEach((other, answer) {
+            _Keeper.answers[other] = () => isChanged ? answer() : null;
+          });
+          _Keeper.answers[path] = () {
+            if (!isChanged) {
+              isChanged = true;
+              Auth.stateNotifier.value++;
+            }
+
+            return then?.call();
+          };
+        }
+
+        String? broken() => throw StateError('broken');
+
+        for (final (String how, List<String> paths, VoidCallback answer) in [
+          (
+            'before the base throws',
+            ['/stock/1', '/plain'],
+            () => changeUserAt('/stock/1', after: {'/stock': broken}),
+          ),
+          (
+            'by a pushed page that redirects to one that throws',
+            ['/stock/1', '/plain'],
+            () {
+              _Keeper.answers['/'] = broken;
+              changeUserAt('/stock/1', then: () => '/');
+            },
+          ),
+          (
+            'by a pushed page that redirects to no page',
+            ['/stock/1', '/plain'],
+            () => changeUserAt('/stock/1', then: () => '/nowhere/at/all'),
+          ),
+          (
+            'by the base that redirects to a page that throws',
+            ['/plain'],
+            () {
+              _Keeper.answers['/'] = broken;
+              changeUserAt('/stock', then: () => '/');
+            },
+          ),
+          (
+            'by the page a redirect leads to, which throws with the base',
+            ['/stock/1', '/plain'],
+            () {
+              _Keeper.answers['/stock/1'] = () => '/';
+              changeUserAt('/', then: broken, after: {'/stock': broken});
+            },
+          ),
+        ]) {
+          testWidgets('a change of the signed-in user $how asks the page left '
+              'showing', (tester) async {
+            registerKept();
+            await visit(tester, '/stock', paths);
+            answer();
+
+            await browser.pressBack(tester);
+
+            expect(find.text('login'), findsOneWidget);
+            expect(builds, ['login']);
+            expect(_Keeper.asked.where((path) => path == '/plain'), ['/plain']);
+            expect(address(), '/login');
+          });
+        }
+
+        for (final (String kind, List<String> paths, String thrower) in [
+          ('a pushed page', ['/stock/1', '/plain'], '/stock/1'),
+          ('a page at the base', ['/plain'], '/stock'),
+        ]) {
+          testWidgets('a change of the signed-in user right after $kind threw '
+              'asks the page left showing', (tester) async {
+            bool isChanged = false;
+            registerKept();
+            await visit(tester, '/stock', paths);
+            _Keeper.answers['/plain'] = () => isChanged ? '/login' : null;
+            _Keeper.answers[thrower] = broken;
+
+            // The browser is still on the entry that failed: no frame ran.
+            browser.traverse(-1);
+            await Future<void>.value();
+            isChanged = true;
+            Auth.stateNotifier.value++;
+            await tester.pumpAndSettle();
+
+            expect(find.text('login'), findsOneWidget);
+            expect(address(), '/login');
+          });
+        }
+
+        testWidgets('a change of the signed-in user that a guard starts before '
+            'it throws asks the page left showing', (tester) async {
+          bool isChanged = false;
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          _Keeper.answers['/plain'] = () => isChanged ? '/login' : null;
+          _Keeper.answers['/stock/1'] = () {
+            scheduleMicrotask(() {
+              if (isChanged) return;
+              isChanged = true;
+              Auth.stateNotifier.value++;
+            });
+            throw StateError('broken');
+          };
+
+          await browser.pressBack(tester);
+
+          expect(find.text('login'), findsOneWidget);
+          expect(address(), '/login');
+        });
+
+        testWidgets('a change of the signed-in user in the last round asks the '
+            'base again', (tester) async {
+          int calls = 0;
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          _Keeper.answers['/stock'] = () => calls >= 5 ? '/login' : null;
+          _Keeper.answers['/stock/1'] = () {
+            if (++calls <= 5) Auth.stateNotifier.value++;
+
+            return null;
+          };
+
+          await browser.pressBack(tester);
+
+          expect(find.text('login'), findsOneWidget);
+          expect(address(), '/login');
+        });
+
+        for (final (String path, int rounds) in [
+          ('/stock/1', 6),
+          ('/stock', 10),
+        ]) {
+          testWidgets('$path opens although its guard changes the auth state '
+              'on every call', (tester) async {
+            registerKept();
+            await visit(tester, '/stock', ['/stock/1', '/plain']);
+            final List<String> entries = browser.paths;
+            _Keeper.answers[path] = () {
+              if (_Keeper.asked.length > 200) throw StateError('asked forever');
+              Auth.stateNotifier.value++;
+
+              return null;
+            };
+
+            await browser.pressBack(tester);
+            final int asked = _Keeper.asked.length;
+            await tester.pump(const Duration(seconds: 1));
+
+            expect(find.text('item 1'), findsOneWidget);
+            expect(
+              _Keeper.asked.where((path) => path == '/stock'),
+              hasLength(rounds),
+            );
+            expect(_Keeper.asked, hasLength(asked));
+            expect(browser.paths, entries);
+            expect(browser.index, 1);
+            expect(tester.takeException(), isNull);
+          });
+        }
+
+        testWidgets('the page left showing is asked once when it throws too', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          changeUserAt('/stock/1', then: broken);
+          _Keeper.answers['/plain'] = broken;
+
+          await browser.pressBack(tester);
+
+          expect(find.text('plain'), findsOneWidget);
+          expect(_Keeper.asked, ['/stock', '/stock/1', '/plain']);
+          expect(address(), '/plain');
+        });
+
+        testWidgets('the page left showing is not asked forever when it '
+            'changes the auth state on every call', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          changeUserAt('/stock/1', then: broken);
+          _Keeper.answers['/plain'] = () {
+            if (_Keeper.asked.length > 200) throw StateError('asked forever');
+            Auth.stateNotifier.value++;
+
+            return null;
+          };
+
+          await browser.pressBack(tester);
+
+          expect(find.text('plain'), findsOneWidget);
+          expect(_Keeper.asked.where((path) => path == '/plain'), hasLength(5));
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('a page that threw leaves the one showing alone when that '
+            'one answered the last auth change', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/stock/1', '/plain']);
+          Auth.stateNotifier.value++;
+          await tester.pumpAndSettle();
+          expect(_Keeper.asked, ['/plain']);
+          _Keeper.answers['/stock/1'] = broken;
+
+          await browser.pressBack(tester);
+
+          expect(_Keeper.asked, ['/plain', '/stock', '/stock/1']);
+        });
+
+        testWidgets('a second Back right after one that threw keeps the page '
+            'it lands on', (tester) async {
+          registerKept();
+          await visit(tester, '/', ['/stock', '/stock/1', '/plain']);
+          changeUserAt('/stock/1', then: broken);
+
+          browser.traverse(-1);
+          browser.traverse(-1);
+          await tester.pumpAndSettle();
+
+          expect(find.text('stock'), findsOneWidget);
+          expect(_Keeper.asked, ['/stock', '/stock/1', '/stock']);
+          expect(browser.paths, ['/', '/stock', '/stock/1', '/plain']);
+          expect(browser.index, 1);
+        });
+
+        for (final (String what, Future<void> Function(WidgetTester) act) in [
+          ('the router is reset', (_) async => MagicRouter.reset()),
+          (
+            'the router is reset and built again',
+            (_) async {
+              MagicRouter.reset();
+              MagicRoute.page('/', () => const Text('new'));
+              MagicRouter.instance.routerConfig;
+            },
+          ),
+          ('the auth fake is replaced', (_) async => Auth.fake()),
+        ]) {
+          testWidgets('nothing throws when $what before the page left showing '
+              'is asked', (tester) async {
+            registerKept();
+            await visit(tester, '/stock', ['/stock/1', '/plain']);
+            changeUserAt('/stock/1', then: broken);
+
+            browser.traverse(-1);
+            await act(tester);
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 2));
+
+            expect(tester.takeException(), isNull);
+          });
+        }
+
         testWidgets('back() asks the page beneath, and follows its redirect', (
           tester,
         ) async {
@@ -2400,6 +2662,67 @@ void main() {
       ],
     );
   });
+
+  // go_router decodes the entry last reported again when the refresh comes
+  // before the report of the pop, so the pushed page comes back.
+  for (final (
+        String kind,
+        bool isPushed,
+        bool isThrown,
+        String shown,
+        List<String> asked,
+      )
+      in [
+        ('a pushed page', true, false, 'stock', ['/', '/stock']),
+        (
+          'a pushed page whose guard throws',
+          true,
+          true,
+          'home',
+          ['/', '/stock'],
+        ),
+        ('a page to() opened', false, false, 'home', ['/', '/']),
+      ]) {
+    testWidgets('off the web a pop of $kind and an auth change in one frame', (
+      tester,
+    ) async {
+      _Keeper.answers.clear();
+      _Keeper.asked.clear();
+      Kernel.register('keeper', () => _Keeper());
+      Auth.fake();
+      addTearDown(Auth.unfake);
+      MagicRoute.page('/', () => const Text('home')).middleware(['keeper']);
+      final RouteDefinition route = MagicRoute.page(
+        '/stock',
+        () => const Text('stock'),
+      ).middleware(['keeper']);
+      if (isPushed) route.stacked();
+      recordReports(tester);
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+      MagicRoute.to('/stock');
+      await tester.pumpAndSettle();
+      _Keeper.asked.clear();
+
+      if (isThrown) {
+        _Keeper.answers['/stock'] = () => throw StateError('broken');
+      }
+
+      if (isPushed) {
+        MagicRouter.instance.navigatorKey.currentState!.pop();
+      } else {
+        MagicRoute.back();
+      }
+      Auth.stateNotifier.value++;
+      await tester.pumpAndSettle();
+
+      expect(find.text(shown), findsOneWidget);
+      expect(_Keeper.asked, asked);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a navigation deferred over a guarded sheet does nothing after '
       'the router was reset', (tester) async {

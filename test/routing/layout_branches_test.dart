@@ -2848,6 +2848,58 @@ void main() {
       });
     }
 
+    for (final bool isThrown in [true, false]) {
+      testWidgets(
+        'a Back that ${isThrown ? 'throws' : 'is redirected to a '
+                  'page that throws'} keeps the title of a page another layout '
+        'covers',
+        (tester) async {
+          Kernel.register('gate', () => _Gate());
+          Kernel.register('broken', () => _Broken());
+          addTearDown(() => _Broken.isBroken = false);
+          _Broken.isBroken = false;
+          register(
+            more: () => MagicRoute.page(
+              '/orders/gated/page',
+              () =>
+                  const MagicTitle(title: 'Gated', child: _Scrolling('gated')),
+            ).middleware([isThrown ? 'broken' : 'gate']).stacked(),
+          );
+          MagicRoute.page(
+            '/failing',
+            () => const Text('failing'),
+          ).middleware(['broken']);
+          MagicRoute.group(
+            layout: (child) => _TabLayout(tabs: 1, child: child),
+            branches: ['/shop'],
+            routes: () {
+              MagicRoute.page(
+                '/shop',
+                () => const _Scrolling('shop'),
+              ).stacked();
+            },
+          );
+          await mountWeb(tester, '/orders');
+          await go(tester, '/orders/gated/page');
+          final RouteInformation gated = entry();
+          expect(MagicRoute.currentTitle, 'Gated');
+          await go(tester, '/shop');
+          _Broken.isBroken = true;
+          _Gate.closed = true;
+          _Gate.redirect = '/failing';
+
+          await browserTo(tester, gated);
+          expect(page('shop'), findsOneWidget);
+
+          _Broken.isBroken = false;
+          _Gate.closed = false;
+          await browserTo(tester, gated);
+          expect(page('gated'), findsOneWidget);
+          expect(MagicRoute.currentTitle, 'Gated');
+        },
+      );
+    }
+
     testWidgets('back() in a branch opened again does not leave it', (
       tester,
     ) async {
