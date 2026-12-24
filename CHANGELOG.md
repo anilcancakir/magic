@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An app under `flutter run -d flutter-tester` keeps its files to itself.** `MagicPaths.appData()` answered the user's own documents directory there, so the database, the file cache and the local disks of every Magic app on the machine shared one place: two apps opened the same `~/Documents/magic_app.db`, each added its tables to it, and one run saw the rows of another. It now answers `app_data` in the directory `flutter run` makes for that run, where the vault file already is: a hot restart keeps the data, a new run starts empty, and `flutter run` deletes it when it ends. A `~/Documents/magic_app.db` left by an earlier run can be deleted by hand. Every other platform is unchanged. (`lib/src/support/magic_paths_io.dart`, `doc/digging-deeper/helpers.md`)
+
 ## [1.16.0] - 2026-12-24
 
 ### Added

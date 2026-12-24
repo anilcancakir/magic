@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
+import 'package:magic/src/security/tester_vault_file_io.dart';
 import 'package:path/path.dart' as p;
 
 const MethodChannel _pathProviderChannel = MethodChannel(
@@ -41,6 +42,8 @@ void main() {
 
   tearDown(() {
     MagicPlatform.debugTvOSOverride = null;
+    MagicPlatform.debugFlutterTesterOverride = null;
+    TesterVaultFile.debugDirectory = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_pathProviderChannel, null);
     for (final Directory dir in <Directory>[documentsDir, cacheDir]) {
@@ -49,6 +52,19 @@ void main() {
   });
 
   group('MagicPaths.appData', () {
+    test('is a directory of the run on flutter-tester', () async {
+      MagicPlatform.debugFlutterTesterOverride = true;
+      final Directory run = Directory.systemTemp.createTempSync('magic_run_');
+      addTearDown(() => run.deleteSync(recursive: true));
+      TesterVaultFile.debugDirectory = run.path;
+
+      final Directory dir = await MagicPaths.appData();
+
+      expect(dir.path, p.join(run.path, 'app_data'));
+      expect(dir.existsSync(), isTrue);
+      expect(asked, isEmpty);
+    });
+
     test('is the documents directory off tvOS', () async {
       MagicPlatform.debugTvOSOverride = false;
 
