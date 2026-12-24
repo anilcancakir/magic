@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.53
+version: 0.4.54
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.17.0 | Skill v0.4.53 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.17.0 | Skill v0.4.54 (2026-12-24). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -277,7 +277,7 @@ await user.save();
 
 Override `attributes()` (`{'url': 'Server address'}`) to name a field for `:attribute` in this request's messages ahead of the global `attributes.<key>`.
 
-Rules: `Required`, `Email`, `Min(n)`, `Max(n)`, `Password.min(n)` (`letters`, `mixedCase`, `numbers`, `symbols`; `conditionsFor` for a checklist), `Confirmed`, `Same(other)`, `Accepted`, `In<T>(values)` (primitives), `InList<T extends Enum>(values, {caseInsensitive, wire})` (enums), `Unique(endpoint, {field, debounce})`. Async rules implement `AsyncRule.passesAsync` and run through `Validator.make(data, rules).validateAsync()`. `Unique` debounces (400 ms by default), passes on a network error and discards stale calls; swap the backend with `.via(resolver)`. More rules (`Numeric`, `Between`, `Regex`, `Date`, `Nullable`, `RequiredIf`, `ArrayRule` and others) are in `doc/digging-deeper/validation.md`.
+Rules: `Required`, `Email`, `Min(n)`, `Max(n)`, `Password.min(n)` (`letters`, `mixedCase`, `numbers`, `symbols`; `conditionsFor` for a checklist), `Confirmed`, `Same(other)`, `Accepted`, `In<T>(values)` (primitives), `InList<T extends Enum>(values, {caseInsensitive, wire})` (enums), `Unique(endpoint, {field, debounce})`. Async rules implement `AsyncRule.passesAsync` and run through `Validator.make(data, rules).validateAsync()`. `Unique` debounces (400 ms by default), passes on a network error and discards stale calls; swap the backend with `.via(resolver)`. More rules (`Numeric`, `Between`, `Regex(pattern, {unicode})`, `Date`, `Nullable`, `RequiredIf`, `ArrayRule` and others) are in `doc/digging-deeper/validation.md`.
 
 A controller with `ValidatesRequests` calls `validateRequest` or `validateRequestAsync`, not `FormRequest.validate()` directly: the latter never touches `validationErrors`, so the controller's error bag, its repaint and the stale-error clear on resubmit are skipped. Both run the same authorize and prepare sequence and return the full prepared map, not the rule-filtered one; use `validateRequestAsync` when `rules()` contains an `AsyncRule`.
 

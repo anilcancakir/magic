@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Regex(pattern, unicode: true)` matches by code point, as Laravel's `u` flag does.** Without it `^.{1,10}$` refuses ten emoji the server accepts, and `\p{L}` matches no letter. The default stays as it was, because with the flag Dart refuses some patterns that work today, such as an escape that is not needed. ([#462](https://github.com/anilcancakir/magic/issues/462), [#468](https://github.com/anilcancakir/magic/pull/468))
+
 ## [1.17.0] - 2026-12-24
 
 ### BREAKING
