@@ -2363,6 +2363,68 @@ void main() {
       expect(MagicRoute.currentTitle, 'Orders');
     });
 
+    testWidgets('a tab page gets its title back as a stacked page closes', (
+      tester,
+    ) async {
+      final ValueNotifier<String> title = ValueNotifier<String>(
+        'Orders of Ann',
+      );
+      addTearDown(title.dispose);
+      register(
+        more: () {
+          MagicRoute.page(
+            '/orders/all/open',
+            () => ListenableBuilder(
+              listenable: title,
+              builder: (_, _) =>
+                  MagicTitle(title: title.value, child: const Text('list')),
+            ),
+          );
+          MagicRoute.page(
+            '/orders/named/page',
+            () => const MagicTitle(title: 'Order of Ann', child: Text('named')),
+          ).stacked();
+        },
+      );
+      await mount(tester, '/orders');
+      await go(tester, '/orders/all/open');
+      await go(tester, '/orders/named/page');
+
+      title.value = 'Orders of Bob';
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Order of Ann');
+
+      await tab(tester, 0);
+      title.value = 'Orders of Cid';
+      await tester.pumpAndSettle();
+      await tab(tester, 1);
+      expect(MagicRoute.currentTitle, 'Order of Ann');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Orders of Cid');
+    });
+
+    testWidgets('to() in a branch keeps the title of the new page', (
+      tester,
+    ) async {
+      register(
+        more: () {
+          for (final String name in ['one', 'two']) {
+            MagicRoute.page(
+              '/orders/all/$name',
+              () => MagicTitle(title: name, child: Text(name)),
+            );
+          }
+        },
+      );
+      await mount(tester, '/orders/all/one');
+
+      await go(tester, '/orders/all/two');
+
+      expect(MagicRoute.currentTitle, 'two');
+    });
+
     testWidgets('a title that changes in a hidden branch waits for it', (
       tester,
     ) async {

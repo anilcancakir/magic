@@ -138,6 +138,90 @@ class BranchedShellRoute extends StatefulShellRoute {
   ];
 }
 
+/// The place of a [BranchHost] in one page of its shell, which lets go of it
+/// when the shell opens again in a new page while this one is still leaving.
+///
+/// The host and the shell in it sit under global keys, so that the branches
+/// move to the new page with everything in them. Without this the leaving page
+/// would go on building the same keys.
+class BranchPlace extends StatefulWidget {
+  const BranchPlace({
+    super.key,
+    required this.stackChanges,
+    required this.isInStack,
+    required this.isOnTop,
+    required this.child,
+  });
+
+  /// Notifies when the router's stack has changed, before the next frame.
+  final Listenable stackChanges;
+
+  /// Whether the router holds the shell.
+  final bool Function() isInStack;
+
+  /// Whether the shell is the topmost page the router holds.
+  final bool Function() isOnTop;
+
+  final Widget child;
+
+  @override
+  State<BranchPlace> createState() => _BranchPlaceState();
+}
+
+class _BranchPlaceState extends State<BranchPlace> {
+  late final Listenable _stackChanges = widget.stackChanges;
+
+  /// The page that let go. A layout may hold its child under a key of its own,
+  /// and then this state moves to the page that shows the shell again.
+  ModalRoute<Object?>? _left;
+
+  @override
+  void initState() {
+    super.initState();
+    _stackChanges.addListener(_compareStack);
+  }
+
+  /// A layout that moves its child while its page is leaving mounts this state
+  /// anew, after the change that let go of the page.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ModalRoute<Object?>? page = ModalRoute.of(context);
+    if (_hasToLetGo(page)) _left = page;
+  }
+
+  @override
+  void dispose() {
+    _stackChanges.removeListener(_compareStack);
+    super.dispose();
+  }
+
+  void _compareStack() {
+    final ModalRoute<Object?>? page = ModalRoute.of(context);
+    if (page != _left && _hasToLetGo(page)) setState(() => _left = page);
+  }
+
+  /// Whether [page] has to let go. One that is leaving never comes back: a
+  /// shell in the stack is another page then, even under the same page key.
+  bool _hasToLetGo(ModalRoute<Object?>? page) {
+    if (page == null || page.isActive || !widget.isInStack()) return false;
+
+    // Beneath another page the new one mounts only once that page has finished
+    // its entrance, in the frame that takes this one away, unless this one was
+    // popped and goes when its own animation ends. Letting go before would
+    // leave the branches without a place, which ends them.
+    final bool isPopped = !(page.animation?.isForwardOrCompleted ?? true);
+
+    return isPopped || widget.isOnTop();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _left != null && _left == ModalRoute.of(context)
+      ? const SizedBox.shrink()
+      : widget.child;
+}
+
 /// Holds the branches of a [BranchedShellRoute], and drops every one of them
 /// when the signed-in identity changes.
 ///
@@ -182,6 +266,9 @@ class _BranchHostState extends State<BranchHost> {
 
   bool _isDropped = false;
 
+  /// Whether a frame went by without the shell, which is what ends its state.
+  bool _isEmptied = false;
+
   @override
   void initState() {
     super.initState();
@@ -190,6 +277,15 @@ class _BranchHostState extends State<BranchHost> {
 
     _identity = SessionScope.identity();
     _authState.addListener(_compareIdentity);
+  }
+
+  /// A shell that opens again after the branches were dropped shows them, new:
+  /// its page is built with this host, which it may take over from the page
+  /// that is still leaving.
+  @override
+  void didUpdateWidget(BranchHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_isEmptied && widget.isInStack()) _isDropped = _isEmptied = false;
   }
 
   @override
@@ -208,11 +304,19 @@ class _BranchHostState extends State<BranchHost> {
     // The shell keeps its state under a global key, which survives every
     // rebuild that still has the widget in it, so one frame goes without. A
     // shell the router has left by then (a guard sent the reader to sign in)
-    // stays empty while it goes: its pages would mount again, and load, for
+    // stays empty until it opens again: its pages would mount, and load, for
     // nobody.
-    setState(() => _isDropped = true);
+    setState(() {
+      _isDropped = true;
+      _isEmptied = false;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && widget.isInStack()) setState(() => _isDropped = false);
+      if (!mounted) return;
+      if (!widget.isInStack()) {
+        _isEmptied = true;
+        return;
+      }
+      setState(() => _isDropped = false);
     });
   }
 
