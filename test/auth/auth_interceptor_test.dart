@@ -627,14 +627,15 @@ void main() {
         // refresh-token write, so the next 401 refreshed with a token the
         // server had rotated away and the account was logged out.
         holdRefresh = true;
-        vault
-          ..holdReadKey = 'auth_token'
-          ..holdValue = 'a2-token';
+        vault.holdValue = 'a2-token';
 
         final refusal = AuthInterceptor().onError(
           _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
         );
         await refreshArrived.future;
+        // Armed only now: the refresh reads the stored token before it asks,
+        // and the read to hold is the restore's.
+        vault.holdReadKey = 'auth_token';
         final restoring = guard.restore();
         await vault.readTaken.future;
         refreshRelease.complete();
