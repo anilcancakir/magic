@@ -2450,6 +2450,42 @@ void main() {
       expect(path(), '/orders');
     });
 
+    for (final (String where, bool isOpenTab) in [
+      ('another tab', false),
+      ('the open tab', true),
+    ]) {
+      testWidgets('a guard that throws on Back into $where keeps the page and '
+          'the place of its tab', (tester) async {
+        Kernel.register('broken', () => _Broken());
+        register(
+          more: () => MagicRoute.page(
+            '/orders/broken/page',
+            () => const _Scrolling('broken'),
+          ).stacked().middleware(['broken']),
+        );
+        _Broken.isBroken = false;
+        addTearDown(() => _Broken.isBroken = false);
+        await mountWeb(tester, '/orders');
+        await go(tester, '/orders/broken/page');
+        final RouteInformation broken = entry();
+        await go(tester, isOpenTab ? '/orders/7' : '/settings/password');
+        final String label = isOpenTab ? 'order 7' : 'password';
+        final State before = stateOf(tester, label);
+        _Broken.isBroken = true;
+
+        await browserTo(tester, broken);
+        expect(stateOf(tester, label), same(before));
+        expect(page(label), findsOneWidget);
+        expect(find.text('open ${isOpenTab ? 1 : 2}'), findsOneWidget);
+
+        _Broken.isBroken = false;
+        await tab(tester, 0);
+        await tab(tester, isOpenTab ? 1 : 2);
+        expect(stateOf(tester, label), same(before));
+        expect(page(label), findsOneWidget);
+      });
+    }
+
     testWidgets('back() in a branch opened again does not leave it', (
       tester,
     ) async {
