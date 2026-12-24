@@ -2454,6 +2454,60 @@ void main() {
           expect(address(), '/plain');
         });
 
+        for (final (String verb, void Function(String) open) in [
+          ('to()', MagicRoute.to),
+          ('replace()', MagicRoute.replace),
+        ]) {
+          testWidgets('a change of the signed-in user while $verb asks a '
+              'stacked page that throws asks the page left showing', (
+            tester,
+          ) async {
+            registerKept();
+            await visit(tester, '/stock', ['/plain']);
+            changeUserAt('/stock/1', then: broken);
+
+            open('/stock/1');
+            await tester.pumpAndSettle();
+
+            expect(find.text('login'), findsOneWidget);
+            expect(builds, ['login']);
+            expect(address(), '/login');
+          });
+        }
+
+        testWidgets('a guard that changes the signed-in user and lets the page '
+            'being refreshed through has it asked again', (tester) async {
+          bool isChanged = false;
+          registerKept();
+          await visit(tester, '/stock', ['/plain']);
+          _Keeper.answers['/plain'] = () {
+            if (isChanged) return '/login';
+            isChanged = true;
+            Auth.stateNotifier.value++;
+
+            return null;
+          };
+
+          Auth.stateNotifier.value++;
+          await tester.pumpAndSettle();
+
+          expect(find.text('login'), findsOneWidget);
+          expect(address(), '/login');
+        });
+
+        testWidgets('a guard that changes the signed-in user and redirects '
+            'to() to no page has the page left showing asked', (tester) async {
+          registerKept();
+          await visit(tester, '/stock', ['/plain']);
+          changeUserAt('/stock', then: () => '/nowhere/at/all');
+
+          MagicRoute.to('/stock');
+          await tester.pumpAndSettle();
+
+          expect(find.text('login'), findsOneWidget);
+          expect(address(), '/login');
+        });
+
         testWidgets('the page left showing is asked once when it throws too', (
           tester,
         ) async {

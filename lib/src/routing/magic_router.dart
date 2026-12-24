@@ -1296,15 +1296,15 @@ class MagicRouter {
       isAnswered = true;
     } finally {
       // The page on screen stays when the guard throws or redirects to no page,
-      // while a refresh for a changed auth state asks the entry that failed. An
-      // answer counts only a change the guard made: any other has the router
-      // ask again by itself, and a second time would cost back() its entry. A
-      // push leaves the page at the base unasked by itself.
+      // while a refresh for a changed auth state asks the entry that failed, so
+      // that page is asked here. After a throw it is asked for any change it has
+      // not seen, after an answer only outside a push and for a change the guard
+      // made. A push that is let through says nothing about the page at the base.
       if (pushed == null &&
           browserBack != null &&
           _refreshSignal?.isHeld == false &&
           _refreshSignal?.changes != (isAnswered ? changes : _shownChanges) &&
-          !_isAskingPushedPage()) {
+          (!isAnswered || !_isAskingPushedPage())) {
         scheduleMicrotask(_followAuthChange);
       }
     }
