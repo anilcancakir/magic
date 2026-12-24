@@ -12,6 +12,7 @@ import '../../support/same_value.dart';
 import '../authenticatable.dart';
 import '../contracts/guard.dart';
 import '../contracts/refreshes_user.dart';
+import '../contracts/replaces_user.dart';
 import '../events/auth_events.dart';
 
 /// Base Guard.
@@ -42,7 +43,7 @@ import '../events/auth_events.dart';
 ///   }
 /// }
 /// ```
-abstract class BaseGuard implements Guard, RefreshesUser {
+abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   Authenticatable? _user;
   String? _cachedToken;
 
@@ -64,6 +65,12 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   /// set or cleared, after the Vault awaits. A refresh rotates the token
   /// inside one session and does not move it.
   int _sessionEpoch = 0;
+
+  /// How many [logout]s still hold the user while they delete what is stored.
+  int _signingOut = 0;
+
+  /// The user the last [replaceUser] put in place, see [_newestOf].
+  Authenticatable? _replacement;
 
   /// User syncs numbered as they are sent, and the number of the newest one
   /// whose user was applied: an answer to an older question never replaces a
@@ -225,7 +232,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
 
     setUser(user);
 
-    await cacheUser(user);
+    await cacheUser(_newestOf(user));
 
     // The cache write is an await, and a sign-out or another sign-in can begin
     // inside it. Neither should hear `AuthLogin` for this session after it has
@@ -238,8 +245,10 @@ abstract class BaseGuard implements Guard, RefreshesUser {
     // `_user = null` (see [logout]) can still land between `setUser` above
     // and this check, after the cached-user write yields. Comparing identity
     // catches that: a session this login no longer owns, even with a
-    // matching epoch, no longer holds the user it just set.
-    if (_sessionEpoch != epoch || !identical(_user, user)) {
+    // matching epoch, no longer holds the user it just set. A [replaceUser]
+    // in the meantime keeps the session and the account, so its user counts.
+    final signedIn = _newestOf(user);
+    if (_sessionEpoch != epoch || !identical(_user, signedIn)) {
       if (cachedToken == null) await clearUserCache();
 
       // A sign-out that won took this sign-in's token out of memory, but its
@@ -250,7 +259,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
       return;
     }
 
-    await Event.dispatch(AuthLogin(user));
+    await Event.dispatch(AuthLogin(signedIn));
   }
 
   /// Delete both stored tokens of a sign-in that a sign-out won over, whose
@@ -637,6 +646,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
   @override
   Future<void> logout() async {
     _sessionEpoch++;
+    _signingOut++;
     final previous = _user;
 
     Object? failure;
@@ -657,6 +667,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
     }
 
     _user = null;
+    _signingOut--;
     stateNotifier.value++;
 
     await Event.dispatch(AuthLogout(previous));
@@ -745,6 +756,64 @@ abstract class BaseGuard implements Guard, RefreshesUser {
     if (cachedToken == null || _signingIn != null) return null;
 
     return await _syncUserFromApi(requested: true) as T?;
+  }
+
+  /// Put [user], the account a write answered, in place of the signed-in user
+  /// and cache it as [cacheUser] does.
+  ///
+  /// Answers false and changes nothing when:
+  ///
+  /// - Nobody is signed in, or another account is. Ids are compared as
+  ///   strings, and a user without an id is nobody's account.
+  /// - A sign-in is still storing its token, or a sign-out is still deleting
+  ///   what is stored. The session [user] belongs to is ending.
+  ///
+  /// Answers true when the session was still the same once the cache write
+  /// finished, whether or not the write succeeded: a failed one is logged, and
+  /// the older copy of the same account stays for the next start. A sign-in or
+  /// a sign-out that began during the write makes it false, although listeners
+  /// have seen [user] by then. The vault finishes its operations in the order
+  /// they were issued, so what the other one stores or deletes comes last and
+  /// nothing of [user] is left in its session.
+  ///
+  /// Of two calls close together the last one stays, in memory and in the
+  /// cache, and both answer true. A [refreshUser] or a [restore]'s sync that
+  /// was sent before this call is dropped when it answers, because it may have
+  /// read the user as it was before the write; one sent later is applied.
+  ///
+  /// [stateNotifier] moves once, with [user] already held. [AuthRestored] is
+  /// not dispatched: it says that a sync confirmed the session, and a listener
+  /// may remount the app on it while the page that made the write is still
+  /// open. When this drops the sync of a [restore], the next [refreshUser] or
+  /// [restore] dispatches the event that sync would have.
+  @override
+  Future<bool> replaceUser(Authenticatable user) async {
+    final held = id();
+    if (held == null || '$held' != '${user.authIdentifier}') return false;
+    if (_signingIn != null || _signingOut > 0) return false;
+
+    final epoch = _sessionEpoch;
+
+    // Named first: a listener [setUser] notifies may replace the user again,
+    // and the cache write below then has to store that one.
+    _replacement = user;
+    setUser(user);
+    await cacheUser(_newestOf(user));
+
+    return _sessionEpoch == epoch;
+  }
+
+  /// [user], or the one a [replaceUser] has put in its place since.
+  ///
+  /// A listener can call [replaceUser] from inside [setUser], before whoever
+  /// set the user has cached it. Caching [user] then would put the older one
+  /// back on disk.
+  Authenticatable _newestOf(Authenticatable user) {
+    final replacement = _replacement;
+
+    return replacement != null && identical(_user, replacement)
+        ? replacement
+        : user;
   }
 
   /// The [_sessionEpoch] of a [restore] no [AuthRestored] has followed yet.
@@ -867,7 +936,7 @@ abstract class BaseGuard implements Guard, RefreshesUser {
       _lastSyncApplied = sync;
       _syncBumps++;
       setUser(user);
-      await cacheUser(user);
+      await cacheUser(_newestOf(user));
 
       // The cache write is an await, and a sign-in or sign-out can begin
       // inside it. Neither should hear `AuthRestored` for the session this
