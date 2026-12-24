@@ -89,6 +89,7 @@ Magic requires:
 
 - **Dart SDK**: 3.13.0 or higher
 - **Flutter**: 3.47.0 or higher
+- **iOS and macOS**: Swift Package Manager (Flutter's default) and Xcode 16, for `app_settings` 8 and later. An app that still builds with CocoaPods only adds `app_settings: ^7.0.0` to its own `pubspec.yaml`.
 
 <a name="installing-magic"></a>
 ## Installing Magic

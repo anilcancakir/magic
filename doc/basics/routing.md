@@ -508,7 +508,7 @@ class AppLayout extends StatelessWidget {
 
 **What names a branch.** The full path of its first page, the `prefix` of its group included: inside `prefix: '/app'`, the page `'/orders'` is the branch `'/app/orders'`. The page is one of the shell, takes no path parameter and is not an overlay; anything else throws a `StateError` when the router is built.
 
-**When the signed-in person changes.** Every branch is dropped, the open one included, as soon as `SessionScope.identity()` answers something else: a sign-out, or another account. An app that includes the team in the identity gets fresh branches on a team switch as well. A new token or a refreshed user of the same person keeps them.
+**When the signed-in person changes.** Every branch is dropped, the open one included, as soon as `SessionScope.identity()` answers something else: a sign-out, or another account. A title set with `MagicRoute.setTitle()` goes too, and a `MagicTitle` sets its own again as its page mounts. An app that includes the team in the identity gets fresh branches on a team switch as well. A new token or a refreshed user of the same person keeps them.
 
 **Middleware.** Opening a branch again, by the browser's Back or Forward too, asks the `redirectTarget` of every page kept in it before one shows, and a redirect is followed; the branch then opens on its first page the next time. The `handle()` of the page on top runs again while that page shows, and one that does not call `next()` takes the page down. A guard that must answer before a kept page is seen therefore belongs in `redirectTarget`.
 
@@ -522,7 +522,7 @@ if (mounted && MagicRouter.instance.currentPath == here) MagicRoute.back();
 
 Do not close a hidden page with `Navigator.of(context).pop()`: the router does not hear of it and goes on naming the closed page as the place of its tab.
 
-**Titles.** `currentPath`, `currentRoute` and the page title follow the open branch. A title set with `MagicTitle` or `MagicRoute.setTitle()` comes back with the branch it was set in. A `MagicTitle` that changes in a hidden tab shows when the tab does; `setTitle()` names the page on screen, whoever calls it.
+**Titles.** `currentPath`, `currentRoute` and the page title follow the open branch. A title set with `MagicTitle` or `MagicRoute.setTitle()` comes back with the branch it was set in. A `MagicTitle` that changes in a hidden tab shows when the tab does; `setTitle()` names the page on screen, whoever calls it. A page or an overlay above the shell shows its own title, or the app's when it has none, and the one of the tab beneath waits until it closes.
 
 **Back.** Android's back button and the iOS edge swipe close pages of the open branch. On its first page the Android button leaves the app; it does not go to the tab opened before. On the web, opening a branch adds a browser entry, so the browser's Back and Forward go through the tabs in the order they were visited, each with its state.
 

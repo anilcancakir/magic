@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.42
+version: 0.4.44
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.16.1 | Skill v0.4.42 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.16.1 | Skill v0.4.44 (2026-12-24). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -115,7 +115,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | `Lang` | (translator) | `get(key, [replace])`, `has`, `current`, `isLoaded`, `supportedLocales`, `setLocale(locale, {reload, remember})`, `forgetLocale`, `detectLocale`, `detectAndSetLocale`, `setSupportedLocales`, `addSource(package, loader)`, `addListener/removeListener`, `delegate` |
 | `Vault` | `vault` | `put(key, value)`, `get`, `delete`, `flush`, `fake([initial])` |
 | `Storage` | (manager) | `disk([name])`, `put`, `get`, `getFile`, `exists`, `delete`, `url`, `download` (on IO it needs `magic_picker`, else `UnsupportedError`; web needs nothing), `setManager`, `flush` |
-| `Launch` | `launch` | `url(u, {mode})`, `email`, `phone`, `sms`, `canLaunch` |
+| `Launch` | `launch` | `url(u, {mode})`, `email`, `phone`, `sms`, `canLaunch`, `settings([target])`, `canOpenSettings` |
 
 Global helpers are idiomatic: `env<T>(key, [default])`, `trans(key, [replace])`, `transChoice(key, count, [replace])`, `old(field, [fallback])`, `error(field)`, `carbonNow()`, `carbonToday()`, `carbonParse(s)`. Per-facade signatures: `${CLAUDE_SKILL_DIR}/references/facades-api.md`.
 
@@ -373,7 +373,7 @@ void main() {
 
 `MagicTest.init()` builds no router, so the success branch of `store()` (`MagicRoute.to`) throws `Router not initialized` in a plain `test`: cover it in a widget test that pumps the app's router, or keep navigation out of the controller method under test.
 
-These facades fake without a mock library: `Http.fake` (`FakeNetworkDriver`: `assertSent/assertNotSent/assertSentCount/assertNothingSent`), `Auth.fake` (`assertLoggedIn/assertLoggedOut/assertLoginAttempted/assertLoginCount/assertUserRefreshCount`), `Cache.fake` (`assertHas/assertMissing/assertPut`), `Vault.fake` (`assertWritten/assertDeleted/assertContains/assertMissing`) and `Log.fake` (`assertLogged/assertLoggedError/assertNothingLogged/assertLoggedCount`). A plugin's fakes ship with the plugin (`Echo.fake` in `package:magic_socket/testing.dart`): see its skill. A `useLocal` model test binds a `LocalModelStore` (an in-memory one by contract inheritance, or `magic_local_storage`'s). Every `setUp` must reset the container (`MagicTest.init()` does); skipping it leaks state and gives false passes. A widget test that needs a few real providers uses `MagicTest.bootProviders(providers)` (register all, then boot all, as `Magic.init` does) with `MagicTest.disposeBooted()` in `tearDown`. Patterns: `${CLAUDE_SKILL_DIR}/references/testing-patterns.md`.
+These facades fake without a mock library: `Http.fake` (`FakeNetworkDriver`: `assertSent/assertNotSent/assertSentCount/assertNothingSent`), `Auth.fake` (`assertLoggedIn/assertLoggedOut/assertLoginAttempted/assertLoginCount/assertUserRefreshCount`), `Cache.fake` (`assertHas/assertMissing/assertPut`), `Vault.fake` (`assertWritten/assertDeleted/assertContains/assertMissing`), `Launch.fake` (`assertOpenedSettings`) and `Log.fake` (`assertLogged/assertLoggedError/assertNothingLogged/assertLoggedCount`). A plugin's fakes ship with the plugin (`Echo.fake` in `package:magic_socket/testing.dart`): see its skill. A `useLocal` model test binds a `LocalModelStore` (an in-memory one by contract inheritance, or `magic_local_storage`'s). Every `setUp` must reset the container (`MagicTest.init()` does); skipping it leaks state and gives false passes. A widget test that needs a few real providers uses `MagicTest.bootProviders(providers)` (register all, then boot all, as `Magic.init` does) with `MagicTest.disposeBooted()` in `tearDown`. Patterns: `${CLAUDE_SKILL_DIR}/references/testing-patterns.md`.
 
 To drive the whole app without a device or a browser, run it with `flutter run -d flutter-tester`. A login survives a hot restart there, because the vault keeps its items in a temporary plain-text file (`MagicPlatform.isFlutterTester`, `${CLAUDE_SKILL_DIR}/references/secondary-systems.md`), so sign in with a test account only.
 

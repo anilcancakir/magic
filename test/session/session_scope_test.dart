@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
+import '../auth/_serial_holding_vault.dart';
+
 class _TestUser extends Model with Authenticatable {
   _TestUser(int id) {
     fill({'id': id});
@@ -93,6 +95,51 @@ void main() {
   Future<void> loginAs(int id) async {
     await Auth.login({'token': 'token-$id'}, _TestUser(id));
   }
+
+  group('SessionScope over a sign-in to another account', () {
+    late SerialHoldingVault vault;
+
+    setUp(() async {
+      Auth.unfake();
+      vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+      Magic.singleton('auth', AuthManager.new);
+      Config.set('auth', <String, dynamic>{
+        'defaults': <String, dynamic>{'guard': 'api'},
+        'guards': <String, dynamic>{
+          'api': <String, dynamic>{'driver': 'bearer'},
+        },
+      });
+      Auth.manager.forgetGuards();
+      await loginAs(1);
+      SessionScope.attach();
+    });
+
+    tearDown(() {
+      SessionScope.detach();
+      Auth.manager.forgetGuards();
+      Config.set('auth', <String, dynamic>{});
+      Vault.unfake();
+    });
+
+    test('resets once, for the new account', () async {
+      final holder = register(_ScopedHolder());
+
+      await loginAs(2);
+
+      expect(holder.resetCount, 1);
+    });
+
+    test('resets nothing when the first account comes back', () async {
+      final holder = register(_ScopedHolder());
+      vault.refuseValue = 'token-2';
+
+      await expectLater(loginAs(2), throwsStateError);
+      expect(Auth.id(), 1);
+
+      expect(holder.resetCount, 0);
+    });
+  });
 
   group('SessionScope', () {
     test('attaches and detaches its auth state listener', () {
