@@ -187,14 +187,37 @@ class MagicFeedback {
 
   /// Close the currently open dialog, completing its future with [result].
   ///
+  /// A loading overlay in front goes first, so a form that saves under one
+  /// closes. With no dialog beneath the overlay the page stays.
+  ///
   /// ```dart
   /// MagicFeedback.closeDialog();
   /// MagicFeedback.closeDialog('x'); // showCustomDialog<String> yields 'x'
   /// ```
   static void closeDialog<T>([T? result]) {
-    if (_isMounted) {
-      Navigator.of(_context!, rootNavigator: true).pop<T>(result);
+    if (!_isMounted) return;
+    final NavigatorState navigator = Navigator.of(
+      _context!,
+      rootNavigator: true,
+    );
+
+    if (isLoadingInFront) {
+      closeLoading();
+      if (_frontOf(navigator)?.settings is Page) return;
     }
+    navigator.pop<T>(result);
+  }
+
+  /// The route in front in [navigator], leaving out those being closed.
+  static Route<dynamic>? _frontOf(NavigatorState navigator) {
+    Route<dynamic>? front;
+    navigator.popUntil((route) {
+      front = route;
+
+      return true;
+    });
+
+    return front;
   }
 
   /// Show a confirmation dialog.
@@ -380,11 +403,7 @@ class MagicFeedback {
     );
 
     // The overlay is in front now, and showDialog() does not give its route.
-    Navigator.of(_context!, rootNavigator: true).popUntil((route) {
-      _loadingRoute = route;
-
-      return true;
-    });
+    _loadingRoute = _frontOf(Navigator.of(_context!, rootNavigator: true));
   }
 
   /// Close the loading dialog, and nothing else: a dialog or page opened over

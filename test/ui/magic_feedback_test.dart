@@ -531,6 +531,48 @@ void main() {
     });
   });
 
+  group('closeDialog under a loading overlay', () {
+    testWidgets('closes the overlay and answers the dialog', (tester) async {
+      await tester.pumpWidget(harness());
+      final Future<String?> answer = Magic.dialog<String>(const Text('form'));
+      await tester.pumpAndSettle();
+      MagicFeedback.showLoading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Magic.closeDialog('saved');
+      MagicFeedback.closeLoading();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('form'), findsNothing);
+      expect(await answer, 'saved');
+    });
+
+    testWidgets('leaves the page when no dialog is open', (tester) async {
+      MagicRoute.page('/', () => const Text('home'));
+      MagicRoute.page('/edit', () => const Text('edit'));
+      addTearDown(MagicRouter.reset);
+      await tester.pumpWidget(
+        WindTheme(
+          data: WindThemeData(),
+          child: MaterialApp.router(
+            routerConfig: MagicRouter.instance.routerConfig,
+          ),
+        ),
+      );
+      MagicRoute.push('/edit');
+      await tester.pumpAndSettle();
+      MagicFeedback.showLoading(message: 'saving');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      Magic.closeDialog();
+      await tester.pumpAndSettle();
+
+      expect(find.text('saving'), findsNothing);
+      expect(find.text('edit'), findsOneWidget);
+    });
+  });
+
   group('closeLoading', () {
     Future<void> settle(WidgetTester tester) =>
         tester.pump(const Duration(milliseconds: 500));
@@ -575,7 +617,7 @@ void main() {
       MagicFeedback.showLoading(message: 'saving');
       await settle(tester);
 
-      Magic.closeDialog();
+      Navigator.of(tester.element(find.text('saving'))).pop();
       MagicFeedback.closeLoading();
       await tester.pumpAndSettle();
       expect(find.text('saving'), findsNothing);

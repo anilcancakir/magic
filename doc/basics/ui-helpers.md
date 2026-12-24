@@ -128,7 +128,7 @@ final String? name = await Magic.dialog<String>(RenameForm());
 Magic.closeDialog('Living room');
 ```
 
-`Magic.closeDialog()` closes whatever is on top, a page too when no dialog is open. `MagicRoute.back()` closes an open dialog by itself, so do not call both for one dialog.
+`Magic.closeDialog()` closes whatever is on top, a page too when no dialog is open. A `Magic.loading()` overlay in front goes together with the dialog beneath it, so a form that saves under the overlay calls `closeDialog()` and `closeLoading()` in either order; without a dialog beneath, the page stays. `MagicRoute.back()` closes an open dialog by itself, so do not call both for one dialog.
 
 <a name="confirmation-dialogs"></a>
 ### Confirmation Dialogs
