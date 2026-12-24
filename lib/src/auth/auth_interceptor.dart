@@ -149,7 +149,8 @@ class AuthInterceptor extends MagicNetworkInterceptor
   /// had stored for the session: nobody has refused that one yet, so the retry
   /// decides.
   ///
-  /// The 401 of a request the running refresh makes is that refresh's to read.
+  /// The 401 of a request made inside a running refresh is that refresh's to
+  /// read, also when it has opened another session meanwhile.
   Future<dynamic> _refreshOrLogout(
     MagicError error,
     MagicRequest request,

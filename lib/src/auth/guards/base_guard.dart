@@ -421,7 +421,8 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// there, and then brings back the user [startSession] dropped; after a
   /// failure past the first step its stored refresh token is already gone.
   /// When a [clearTokens] emptied memory meanwhile there is no session to go
-  /// back to, and [stateNotifier] says that nobody is held.
+  /// back to: what the sign-in wrote as the stored access token is deleted, and
+  /// [stateNotifier] says that nobody is held.
   ///
   /// While a sign-in's writes are outstanding, [_signingIn] names it, and a
   /// restore's token read stands down rather than commit the previous
@@ -452,6 +453,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     var revertible = true;
     var reverted = false;
     var abandoned = false;
+    var beganToWrite = false;
     if (newSession) _signingIn = epoch;
 
     try {
@@ -469,6 +471,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
       }
 
       if (newSession) _storedTokenUnsettled = true;
+      beganToWrite = true;
       if (token == null) {
         await Vault.delete(tokenKey);
       } else {
@@ -507,7 +510,10 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
         reverted = _sessionEpoch == epoch;
       } else if (newSession && _sessionEpoch == epoch && _cachedToken == null) {
         _abandonDroppedUser();
-        abandoned = true;
+
+        // Written after the deletes of the [clearTokens] that emptied memory.
+        if (beganToWrite) await _restoreStoredToken(null);
+        abandoned = _sessionEpoch == epoch;
       }
 
       Error.throwWithStackTrace(error, stack);
@@ -806,8 +812,14 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// change: the new one takes over from it, and the cached user stays valid.
   ///
   /// Callers of one session share the request in the air and its answer, the
-  /// interceptor and a user sync included. A call from inside that refresh, as
-  /// an interceptor may make on the 401 of its request, answers false.
+  /// interceptor and a user sync included. A call from inside a running
+  /// refresh, as an interceptor may make on the 401 of its request, answers
+  /// false. An override that does not call this one is shared through
+  /// `Auth.refreshToken()`, the interceptor and a user sync only: a call on the
+  /// guard itself runs it again.
+  ///
+  /// With no refresh token stored it answers false, and the guard holds the
+  /// token stored for the session, which another tab may have replaced.
   ///
   /// Of two tabs that send the same refresh token, a server that takes it once
   /// refuses the later one. That one answers true as well, with the token the
@@ -837,10 +849,14 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
     // Read again after it: a sign-in writes its own last, so a token of the
     // held session here proves the refresh token is of it as well.
-    if (await _storedInSession(epoch) == null) return false;
+    final held = _cachedToken;
+    final stored = await _storedInSession(epoch);
+    if (stored == null) return false;
 
     if (refreshTokenValue == null) {
       Log.warning('Auth: No refresh token available');
+      _takeOver(stored.token, from: held);
+
       return false;
     }
 
@@ -939,14 +955,8 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
       final stored = await _storedInSession(epoch);
       if (stored == null) return false;
 
-      // Without a token of its own the guard cannot tell whose the stored is.
+      _takeOver(stored.token, from: before);
       if (before == null) break;
-
-      // Unless this tab moved it during the read.
-      if (_cachedToken == before) {
-        _cachedToken = stored.token;
-        _committedToken = stored.token;
-      }
 
       final spent = refreshToken == null || refreshToken == sent;
       if (stored.token == began && spent) continue;
@@ -959,6 +969,16 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     Log.warning('Auth: Token refresh failed');
 
     return false;
+  }
+
+  /// Hold [stored], the token of this session that [_storedInSession] read
+  /// while the guard held [from], unless this tab moved its own during the
+  /// read. Without one the guard cannot tell whose the stored is.
+  void _takeOver(String? stored, {required String? from}) {
+    if (from == null || _cachedToken != from) return;
+
+    _cachedToken = stored;
+    _committedToken = stored;
   }
 
   /// The stored token while it is of the session [epoch] names, or null when
@@ -985,11 +1005,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     final restoring = ++_sessionEpoch;
     _userPredatesToken = _userPredatesToken || check();
 
-    // Not awaited: its user sync may wait for the refresh this runs in. A
-    // vault that fails it leaves the held pair, and the next refresh retries.
-    // A restore this one overtook may have dropped the user already.
+    // Not awaited: the refresh this runs in has its answer. A vault that fails
+    // it leaves the held pair, and the next refresh retries. A restore this one
+    // overtook may have dropped the user already.
     unawaited(
-      restore().catchError((Object e) {
+      _outsideRefresh(restore).catchError((Object e) {
         Log.error('Auth: Could not restore the stored session: $e');
         if (_sessionEpoch == restoring) _announceDrop();
       }),
@@ -998,10 +1018,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     return null;
   }
 
-  /// Run [refreshToken] for the interceptor, which refreshes for one refused
-  /// request at a time and hands every other 401 back. A user sync among those
-  /// waits for this one before it reads its refusal as the server's verdict,
-  /// when both are of one session, and runs its own through this otherwise.
+  /// Run [refreshToken] for `Auth.refreshToken()` and for the interceptor,
+  /// which refreshes for one refused request at a time and hands every other
+  /// 401 back. A user sync among those waits for this one before it reads its
+  /// refusal as the server's verdict, when both are of one session, and runs
+  /// its own through this otherwise.
   ///
   /// Its callers share the refresh of a guard that overrides [refreshToken]
   /// too, which [refreshToken] itself then cannot promise.
@@ -1009,13 +1030,17 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   Future<bool> refreshForRequest() =>
       _shareRefresh(_requestRefreshes, refreshToken);
 
-  /// Whether the caller runs inside a refresh of the current session. That one
-  /// is waiting for it, so it must neither wait for it nor start another.
+  /// Whether the caller runs inside a running refresh. That one may be waiting
+  /// for it, so it must neither wait for it, nor start another, nor sign out
+  /// before it has its answer. Of any session: an override of [refreshToken]
+  /// that calls [storeToken] opens the next one while it runs.
   @internal
-  bool get isInsideRefresh => [
-    _tokenRefreshes[_sessionEpoch],
-    _requestRefreshes[_sessionEpoch],
-  ].nonNulls.any(_isInside);
+  bool get isInsideRefresh => _runningRefreshes.any(_isInside);
+
+  Iterable<_RunningRefresh> get _runningRefreshes => [
+    ..._tokenRefreshes.values,
+    ..._requestRefreshes.values,
+  ];
 
   /// The refreshes in the air by the [_sessionEpoch] each began under. Two
   /// maps, because an override of [refreshToken] that [refreshForRequest] runs
@@ -1025,15 +1050,16 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   final Map<int, _RunningRefresh> _requestRefreshes = <int, _RunningRefresh>{};
 
   /// The refresh of this session in [running], or [refresh] when there is none.
+  /// Answers false inside one of [running], which waits for its caller.
   Future<bool> _shareRefresh(
     Map<int, _RunningRefresh> running,
     Future<bool> Function() refresh,
   ) {
+    if (running.values.any(_isInside)) return Future<bool>.value(false);
+
     final epoch = _sessionEpoch;
     final shared = running[epoch];
-    if (shared != null) {
-      return _isInside(shared) ? Future<bool>.value(false) : shared.answer;
-    }
+    if (shared != null) return shared.answer;
 
     final zoneKey = Object();
     final answer = runZoned(refresh, zoneValues: {zoneKey: true}).whenComplete(
@@ -1048,6 +1074,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
 
   static bool _isInside(_RunningRefresh refresh) =>
       Zone.current[refresh.zoneKey] != null;
+
+  /// Run [work] as no part of the refreshes the caller is inside: none of them
+  /// waits for it, so a refusal it meets is its own to answer.
+  Future<void> _outsideRefresh(Future<void> Function() work) => runZoned(
+    work,
+    zoneValues: {
+      for (final refresh in _runningRefreshes) refresh.zoneKey: null,
+    },
+  );
 
   // ---------------------------------------------------------------------------
   // Session
@@ -1222,6 +1257,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   ///   verdict on the session, so the guard signs out, as [restore] does. A
   ///   refusal of a token that was refreshed meanwhile, or is being refreshed
   ///   for another request, is asked once more under the current one.
+  /// - It was called from inside a running refresh, by an override of
+  ///   [refreshToken] or an interceptor of its request, and the token was
+  ///   refused. The session stays: that refresh and its caller decide.
   @override
   Future<T?> refreshUser<T extends Model>() async {
     // The token of a sign-in still being stored goes back if a write fails,
@@ -1379,8 +1417,9 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
         // said "Token invalid" about a server that never spoke.
         if (response.statusCode == 401 || response.statusCode == 403) {
           // A refresh another caller started decides about this same token.
-          // One that this sync runs inside of is waiting for its answer.
-          if (!isInsideRefresh) {
+          // One that this sync runs inside of may be waiting for its answer.
+          final inside = isInsideRefresh;
+          if (!inside) {
             final running =
                 _requestRefreshes[sentEpoch] ?? _tokenRefreshes[sentEpoch];
             if (running != null) {
@@ -1403,6 +1442,14 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
               afterRotation: true,
               requested: requested,
             );
+          }
+
+          if (inside) {
+            Log.debug(
+              'Auth: user sync refused inside a refresh, which decides',
+            );
+
+            return null;
           }
 
           Log.warning('Auth: Token rejected by the server, logging out');

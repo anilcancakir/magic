@@ -63,6 +63,35 @@ class _WrappingTab extends _Tab {
   }
 }
 
+/// A [_Tab] whose first refresh still has work to do after its answer.
+class _LingeringTab extends _Tab {
+  final Completer<void> lingering = Completer<void>();
+  bool _lingered = false;
+
+  @override
+  Future<bool> refreshToken() async {
+    final lingers = !_lingered;
+    _lingered = true;
+    final refreshed = await super.refreshToken();
+    if (lingers) await lingering.future;
+
+    return refreshed;
+  }
+}
+
+/// A [SerialHoldingVault] that calls [onRemove] once a delete is issued.
+class _WatchedVault extends SerialHoldingVault {
+  void Function(String key)? onRemove;
+
+  @override
+  Future<void> remove(String key) {
+    final removing = super.remove(key);
+    onRemove?.call(key);
+
+    return removing;
+  }
+}
+
 /// A guard whose credential never reaches [BaseGuard].
 class _CookieGuard extends BaseGuard {
   _CookieGuard()
@@ -291,6 +320,33 @@ void main() {
 
       expect(rotations, 0);
       await expectSecondEverywhere(first);
+    });
+
+    test('leaves the sync of the stored session a refresh of its own, while '
+        'the caller still runs', () async {
+      final first = _LingeringTab();
+      await signedIn(1, 'First', tab: first);
+      await signedIn(2, 'Second');
+      Http.fake((MagicRequest request) {
+        if (request.url == '/refresh') {
+          return Http.response({
+            'token': 'rotated-2',
+            'refresh_token': 'refresh-2',
+          });
+        }
+
+        return first.cachedToken == 'rotated-2'
+            ? Http.response({'id': 2, 'name': 'Synced'})
+            : Http.response(null, 401);
+      });
+
+      final refreshing = first.refreshForRequest();
+      await pumpEventQueue();
+
+      expect(first.cachedToken, 'rotated-2');
+      expect(first.user<_User>()?.name, 'Synced');
+      first.lingering.complete();
+      expect(await refreshing, isFalse);
     });
 
     test('drops a user sync sent before it', () async {
@@ -1292,6 +1348,87 @@ void main() {
 
       expect((tab.cachedToken, tab.id()), ('token-1', 1));
       expect(await Vault.get('auth_token'), 'token-1');
+    });
+  });
+
+  group('a sign-in begun while the tokens are deleted, whose refresh token is '
+      'refused,', () {
+    late _WatchedVault vault;
+    late _Tab tab;
+    late List<(Object?, String?)> seen;
+
+    setUp(() async {
+      vault = _WatchedVault();
+      Magic.app.setInstance('vault', vault);
+      tab = await signedIn(1, 'First');
+      seen = [];
+      tab.stateNotifier.addListener(
+        () => seen.add((tab.id(), tab.cachedToken)),
+      );
+      vault
+        ..holdRemove = 'auth_token'
+        ..refuseValue = 'refresh-of-2';
+    });
+
+    for (final (String name, Future<void> Function() end) in [
+      ('a sign-out', () => tab.logout()),
+      ('cleared tokens', () => tab.clearTokens()),
+    ]) {
+      test('leaves no access token behind: $name', () async {
+        final ending = end();
+        await vault.started.future;
+        final signingIn = expectLater(
+          signedIn(2, 'Second', tab: tab),
+          throwsStateError,
+        );
+        vault.release.complete();
+        await Future.wait([ending, signingIn]);
+
+        expect((tab.id(), tab.cachedToken), (null, null));
+        expect(seen, [(null, null)]);
+        expect(await Vault.get('auth_token'), isNull);
+        expect((await restart()).cachedToken, isNull);
+      });
+    }
+
+    test('leaves the telling to a sign-in that begins as its token is '
+        'deleted', () async {
+      final ending = tab.clearTokens();
+      await vault.started.future;
+      late Future<_Tab> third;
+      vault.onRemove = (key) {
+        if (key != 'auth_token') return;
+
+        vault.onRemove = null;
+        third = signedIn(3, 'Third', tab: tab);
+      };
+      final signingIn = expectLater(
+        signedIn(2, 'Second', tab: tab),
+        throwsStateError,
+      );
+      vault.release.complete();
+      await Future.wait([ending, signingIn]);
+      await third;
+
+      expect(seen, [(3, 'token-3')]);
+      expect(await Vault.get('auth_token'), 'token-3');
+    });
+
+    test('leaves a token another tab stored before it wrote its '
+        'own', () async {
+      vault.refuseRemove = 'refresh_token';
+      final ending = expectLater(tab.clearTokens(), throwsStateError);
+      await vault.started.future;
+      final storing = Vault.put('auth_token', 'token-4');
+      final signingIn = expectLater(
+        signedIn(2, 'Second', tab: tab),
+        throwsStateError,
+      );
+      vault.release.complete();
+      await Future.wait([ending, storing, signingIn]);
+
+      expect(tab.cachedToken, isNull);
+      expect(await Vault.get('auth_token'), 'token-4');
     });
   });
 

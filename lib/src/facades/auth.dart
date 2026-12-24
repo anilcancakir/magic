@@ -5,6 +5,7 @@ import '../auth/authenticatable.dart';
 import '../auth/contracts/guard.dart';
 import '../auth/contracts/refreshes_user.dart';
 import '../auth/contracts/replaces_user.dart';
+import '../auth/guards/base_guard.dart';
 import '../database/eloquent/model.dart';
 import '../foundation/magic.dart';
 import '../testing/fake_auth_manager.dart';
@@ -156,12 +157,20 @@ class Auth {
 
   /// Manually refresh the authentication token.
   ///
-  /// Returns `true` if refresh was successful.
+  /// Returns `true` if refresh was successful. With a guard that extends
+  /// [BaseGuard], a refresh the interceptor or a user sync already runs for the
+  /// session is shared, not repeated.
   ///
   /// ```dart
   /// final success = await Auth.refreshToken();
   /// ```
-  static Future<bool> refreshToken() => guard().refreshToken();
+  static Future<bool> refreshToken() {
+    final current = guard();
+
+    return current is BaseGuard
+        ? current.refreshForRequest()
+        : current.refreshToken();
+  }
 
   // ---------------------------------------------------------------------------
   // Session Methods

@@ -56,6 +56,51 @@ class _OwnEndpointGuard extends _RefreshingGuard {
       (await Http.post('/own-refresh')).successful;
 }
 
+/// A [_RefreshingGuard] that asks whether its token is still good first.
+class _CheckingGuard extends _RefreshingGuard {
+  final List<Object?> checked = [];
+
+  @override
+  Future<bool> refreshToken() async {
+    checked.add(await refreshUser<_User>());
+
+    return super.refreshToken();
+  }
+}
+
+/// A [_RefreshingGuard] that opens a session with its new token, and then runs
+/// [afterwards] in it.
+class _StoringGuard extends _RefreshingGuard {
+  Future<void> Function()? afterwards;
+  int rotations = 0;
+
+  @override
+  Future<bool> refreshToken() async {
+    if (rotations == 5) throw StateError('A refresh that never ends');
+
+    rotations++;
+    await storeToken('stored-$rotations', 'refresh-$rotations');
+    await afterwards?.call();
+
+    return true;
+  }
+}
+
+/// Runs [hook] before a request to [path] goes on.
+class _HookInterceptor extends MagicNetworkInterceptor {
+  _HookInterceptor(this.path, this.hook);
+
+  final String path;
+  final Future<void> Function() hook;
+
+  @override
+  Future<dynamic> onRequest(MagicRequest request) async {
+    if (request.url == path) await hook();
+
+    return request;
+  }
+}
+
 /// Holds the [hold]-th request to [path] (counting from zero) before the
 /// interceptors added after it see it, as Dio's queued chain can.
 class _GateInterceptor extends MagicNetworkInterceptor {
@@ -462,6 +507,176 @@ void main() {
       expect(await Vault.get('auth_token'), isNull);
     });
   });
+
+  /// Signs [replacement] in with a token the server refuses.
+  Future<void> signInTo(BaseGuard replacement) async {
+    await signInRefreshable();
+    guard = replacement;
+    Auth.manager
+      ..extend('refreshing', (_) => replacement)
+      ..forgetGuards();
+    await replacement.login(<String, dynamic>{
+      'token': 'old-token',
+      'refresh_token': 'old-refresh',
+    }, _User()..setRawAttributes({'id': 1}, sync: true));
+  }
+
+  /// Runs [hook] before each request to [path].
+  void hookInto(String path, Future<void> Function() hook) {
+    final driver = DioNetworkDriver(baseUrl: panel.baseUrl)
+      ..addInterceptor(_HookInterceptor(path, hook))
+      ..addInterceptor(AuthInterceptor());
+    Magic.singleton('network', () => driver);
+  }
+
+  group('a refused request made inside a running refresh', () {
+    late List<(String, String?)> asked;
+
+    /// Answers `/refresh` and a rotated token, and [refusal] to any other.
+    void refuseOldTokens({int refusal = 401}) {
+      asked = [];
+      panel.answerWith = (path, authorization) {
+        asked.add((path, authorization));
+
+        return switch ((path, authorization)) {
+          ('/refresh', _) => (200, '{"token": "rotated-token"}'),
+          (_, 'Bearer rotated-token') => (200, '{"id": 1}'),
+          _ => (path == '/user' ? refusal : 401, '{}'),
+        };
+      };
+    }
+
+    for (final int refusal in [401, 403]) {
+      test('leaves a $refusal of the user sync to a refresh that checks its '
+          'token first', () async {
+        final checking = _CheckingGuard();
+        await signInTo(checking);
+        refuseOldTokens(refusal: refusal);
+
+        final response = await Http.get('/plans');
+
+        expect(response.statusCode, 200);
+        expect(asked, [
+          ('/plans', 'Bearer old-token'),
+          ('/user', 'Bearer old-token'),
+          ('/refresh', 'Bearer old-token'),
+          ('/plans', 'Bearer rotated-token'),
+        ]);
+        expect(checking.checked, [null]);
+        expect((guard.id(), guard.cachedToken), (1, 'rotated-token'));
+      });
+    }
+
+    for (final bool direct in [true, false]) {
+      test(
+        'keeps the answer to a ${direct ? 'direct' : 'needed'} refresh whose '
+        'request an interceptor reads the user before',
+        () async {
+          await signInTo(_RefreshingGuard());
+          refuseOldTokens();
+          final read = <Object?>[];
+          hookInto('/refresh', () async {
+            read.add(await Auth.refreshUser<_User>());
+          });
+
+          if (direct) {
+            expect(await Auth.refreshToken(), isTrue);
+          } else {
+            expect((await Http.get('/plans')).statusCode, 200);
+          }
+
+          expect(read, [null]);
+          expect((guard.id(), guard.cachedToken), (1, 'rotated-token'));
+          expect(await Vault.get('auth_token'), 'rotated-token');
+        },
+      );
+    }
+
+    for (final (String name, Future<void> Function() work) in [
+      ('a user sync', () => Auth.refreshUser<_User>()),
+      ('a request', () => Http.get('/plans')),
+      ('a request that refreshes first', () => Http.get('/hooked')),
+    ]) {
+      test('starts no second one under the session a refresh opened: '
+          '$name', () async {
+        final storing = _StoringGuard()..afterwards = work;
+        await signInTo(storing);
+        refuseOldTokens();
+        hookInto('/hooked', () => Auth.refreshToken());
+
+        final refreshed = await Auth.refreshToken().timeout(
+          const Duration(seconds: 5),
+        );
+
+        expect(refreshed, isTrue);
+        expect(storing.rotations, 1);
+        expect((guard.id(), guard.cachedToken), (1, 'stored-1'));
+      });
+    }
+  });
+
+  test('a direct refresh shares the one of a request, for a guard that asks '
+      'an endpoint of its own', () async {
+    await signInTo(_OwnEndpointGuard());
+    final gate = _GateInterceptor('/own-refresh', 0);
+    final driver = DioNetworkDriver(baseUrl: panel.baseUrl)
+      ..addInterceptor(gate)
+      ..addInterceptor(AuthInterceptor());
+    Magic.singleton('network', () => driver);
+    final asked = <String>[];
+    panel.answerWith = (path, _) {
+      asked.add(path);
+
+      // The server takes a refresh token once.
+      final first = asked.where((path) => path == '/own-refresh').length == 1;
+
+      return (path == '/own-refresh' && first ? 200 : 401, '{}');
+    };
+
+    final plans = Http.get('/plans');
+    await gate.arrived.future;
+    final direct = Auth.refreshToken();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    gate.open.complete();
+
+    expect(await direct, isTrue);
+    await plans;
+    expect(asked.where((path) => path == '/own-refresh'), hasLength(1));
+    expect((guard.id(), guard.cachedToken), (1, 'old-token'));
+  });
+
+  for (final bool good in [true, false]) {
+    test('a request refused with no refresh token stored tries the token '
+        'another tab stored, and ${good ? 'keeps' : 'ends'} the '
+        'session', () async {
+      await signInRefreshable();
+      final other = _RefreshingGuard();
+      await other.loadTokenToCache();
+      final user = _User()..setRawAttributes({'id': 1}, sync: true);
+      other.setUser(user);
+      await other.login(<String, dynamic>{'token': 'newer-token'}, user);
+      final asked = <(String, String?)>[];
+      panel.answerWith = (path, authorization) {
+        asked.add((path, authorization));
+
+        return (
+          good && authorization == 'Bearer newer-token' ? 200 : 401,
+          '{}',
+        );
+      };
+
+      final response = await Http.get('/plans');
+
+      expect(asked, [
+        ('/plans', 'Bearer old-token'),
+        ('/plans', 'Bearer newer-token'),
+      ]);
+      expect(response.statusCode, good ? 200 : 401);
+      expect(guard.check(), good);
+      expect(guard.cachedToken, good ? 'newer-token' : isNull);
+      expect(await Vault.get('auth_token'), good ? 'newer-token' : isNull);
+    });
+  }
 
   for (final bool good in [true, false]) {
     test('a user sync refused while a request of the session before it is '
