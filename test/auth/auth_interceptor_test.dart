@@ -473,6 +473,23 @@ void main() {
       },
     );
 
+    for (final String refused in ['a2-token', 'a2-refresh']) {
+      test('a vault that refuses to store $refused does not end the '
+          'session', () async {
+        // The server accepted the refresh token: nobody refused anything.
+        vault.refuseValue = refused;
+
+        await AuthInterceptor().onError(
+          _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
+        );
+
+        final token = refused == 'a2-token' ? 'a-token' : 'a2-token';
+        expect((guard.id(), guard.cachedToken), (1, token));
+        expect(await Vault.get('auth_token'), token);
+        expect(await Vault.get('refresh_token'), 'a-refresh');
+      });
+    }
+
     test('two 401s at once still refresh once', () async {
       holdRefresh = true;
       final interceptor = AuthInterceptor();

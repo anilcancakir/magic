@@ -56,6 +56,18 @@ class _OwnEndpointGuard extends _RefreshingGuard {
       (await Http.post('/own-refresh')).successful;
 }
 
+/// A [_RefreshingGuard] with an endpoint of its own that throws when the
+/// server breaks, which says that nobody refused the session.
+class _ThrowingGuard extends _RefreshingGuard {
+  @override
+  Future<bool> refreshToken() async {
+    final response = await Http.post('/own-refresh');
+    if (response.serverError) throw StateError('nobody answered');
+
+    return response.successful;
+  }
+}
+
 /// A [_RefreshingGuard] that asks whether its token is still good first.
 class _CheckingGuard extends _RefreshingGuard {
   final List<Object?> checked = [];
@@ -148,6 +160,9 @@ class _Panel {
   /// JSON body; returning null falls back to [statusFor].
   (int, String)? Function(String path, String? authorization)? answerWith;
 
+  /// Cuts the connection of the requests to a path it matches, unanswered.
+  bool Function(String path)? dropWhen;
+
   /// Requests this matches wait for [release] before they are answered.
   bool Function(String? authorization)? holdWhen;
 
@@ -176,6 +191,12 @@ class _Panel {
     presented.add(authorization);
     queries.add(request.uri.query);
     bodies.add(await utf8.decoder.bind(request).join());
+
+    if (dropWhen?.call(request.uri.path) ?? false) {
+      (await request.response.detachSocket(writeHeaders: false)).destroy();
+
+      return;
+    }
 
     if (holdWhen?.call(authorization) ?? false) {
       if (!heldArrived.isCompleted) heldArrived.complete();
@@ -528,6 +549,213 @@ void main() {
       ..addInterceptor(AuthInterceptor());
     Magic.singleton('network', () => driver);
   }
+
+  group('a refresh', () {
+    /// The answer to a refresh, or null for a connection that is cut.
+    late (int, String)? refreshAnswer;
+    late List<(String, String?)> asked;
+
+    int refreshes() => asked.where((e) => e.$1.endsWith('refresh')).length;
+
+    /// The session of [signInTo], with every token but the rotated one refused.
+    Future<void> signInExpired([BaseGuard? replacement]) async {
+      await signInTo(replacement ?? _RefreshingGuard());
+      asked = [];
+      panel
+        ..dropWhen = (path) {
+          final drops = path.endsWith('refresh') && refreshAnswer == null;
+          if (drops) asked.add((path, null));
+
+          return drops;
+        }
+        ..answerWith = (path, authorization) {
+          asked.add((path, authorization));
+          if (path.endsWith('refresh')) return refreshAnswer;
+
+          return authorization == 'Bearer rotated-token'
+              ? (200, '{"id": 1, "plan": "pro"}')
+              : (401, '{}');
+        };
+    }
+
+    Future<void> expectKept({String token = 'old-token'}) async {
+      expect((guard.id(), guard.cachedToken), (1, token));
+      expect(await Vault.get('auth_token'), token);
+      expect(await Vault.get('refresh_token'), 'old-refresh');
+    }
+
+    Future<void> expectEnded() async {
+      expect((guard.check(), guard.cachedToken), (false, null));
+      expect(await Vault.get('auth_token'), isNull);
+      expect(await Vault.get('refresh_token'), isNull);
+    }
+
+    for (final (String reason, (int, String)? answer) in [
+      ('loses its connection', null),
+      ('meets a 503', (503, '{}')),
+      ('meets a 500 that is a page', (500, '"<html>"')),
+      ('times out at the server', (408, '{}')),
+      ('is throttled', (429, '{}')),
+      ('is redirected', (302, '{}')),
+      ('is answered without a token', (200, '{"ok": true}')),
+      ('is answered by another machine', (200, '"<html>"')),
+    ]) {
+      test('that $reason keeps the session, and the next request refreshes '
+          'again', () async {
+        refreshAnswer = answer;
+        await signInExpired();
+
+        final response = await Http.get('/plans');
+
+        expect(response.statusCode, 401);
+        expect(refreshes(), 1);
+        await expectKept();
+
+        refreshAnswer = (200, '{"token": "rotated-token"}');
+        expect((await Http.get('/plans')).statusCode, 200);
+        expect(refreshes(), 2);
+        await expectKept(token: 'rotated-token');
+      });
+    }
+
+    for (final int refusal in [400, 401, 403, 422]) {
+      test('refused with a $refusal ends the session', () async {
+        refreshAnswer = (refusal, '{}');
+        await signInExpired();
+
+        expect((await Http.get('/plans')).statusCode, 401);
+
+        expect(refreshes(), 1);
+        await expectEnded();
+      });
+    }
+
+    test('that nobody answers is asked once for the requests sent before it '
+        'ended', () async {
+      refreshAnswer = (503, '{}');
+      await signInExpired();
+      var held = false;
+      panel.holdWhen = (_) => !held && (held = true);
+      final late = Http.get('/late');
+      await panel.heldArrived.future;
+
+      final together = await Future.wait([
+        for (var i = 0; i < 4; i++) Http.get('/plans'),
+      ]);
+      panel.release.complete();
+
+      expect(together.map((e) => e.statusCode), everyElement(401));
+      expect((await late).statusCode, 401);
+      expect(refreshes(), 1);
+      await expectKept();
+
+      await Http.get('/plans');
+      expect(refreshes(), 2);
+    });
+
+    group('of a user sync', () {
+      for (final (String reason, (int, String)? answer) in [
+        ('that loses its connection', null),
+        ('that meets a 503', (503, '{}')),
+      ]) {
+        test('$reason keeps the user, and is asked once', () async {
+          refreshAnswer = answer;
+          await signInExpired();
+          var notifications = 0;
+          guard.stateNotifier.addListener(() => notifications++);
+
+          expect(await Auth.refreshUser<_User>(), isNull);
+
+          expect(asked.map((e) => e.$1), ['/user', '/refresh']);
+          expect(notifications, 0);
+          await expectKept();
+        });
+      }
+
+      test('that is refused still signs out', () async {
+        refreshAnswer = (401, '{}');
+        await signInExpired();
+
+        expect(await Auth.refreshUser<_User>(), isNull);
+
+        await expectEnded();
+      });
+
+      test('that nobody answers for the token refreshed before it keeps the '
+          'session', () async {
+        // The first refresh rotates the token, the server refuses that one as
+        // well, and the refresh of the check that follows gets no answer.
+        refreshAnswer = (200, '{"token": "newer-token"}');
+        await signInExpired();
+        final answer = panel.answerWith!;
+        panel.answerWith = (path, authorization) {
+          final answered = answer(path, authorization);
+          if (path == '/refresh') refreshAnswer = (503, '{}');
+
+          return answered;
+        };
+
+        expect(await Auth.refreshUser<_User>(), isNull);
+
+        expect(refreshes(), 2);
+        await expectKept(token: 'newer-token');
+      });
+    });
+
+    test('that nobody answers keeps the session when the token another tab '
+        'rotated before it is refused too', () async {
+      refreshAnswer = (200, '{"token": "newer-token"}');
+      await signInExpired();
+      final other = _RefreshingGuard();
+      await other.loadTokenToCache();
+      expect(await other.refreshToken(), isTrue);
+      refreshAnswer = (503, '{}');
+      asked.clear();
+
+      expect((await Http.get('/plans')).statusCode, 401);
+
+      expect(asked, [
+        ('/plans', 'Bearer old-token'),
+        ('/refresh', 'Bearer old-token'),
+        ('/plans', 'Bearer newer-token'),
+      ]);
+      await expectKept(token: 'newer-token');
+    });
+
+    group('of a guard that overrides refreshToken()', () {
+      test('and calls super keeps the session when nobody answers', () async {
+        refreshAnswer = (503, '{}');
+        await signInExpired(
+          _HeldRefreshGuard(Completer<void>(), Completer<void>()..complete()),
+        );
+
+        expect((await Http.get('/plans')).statusCode, 401);
+
+        await expectKept();
+      });
+
+      test('and answers false is a refusal, whatever the reason', () async {
+        refreshAnswer = (503, '{}');
+        await signInExpired(_OwnEndpointGuard());
+
+        expect((await Http.get('/plans')).statusCode, 401);
+
+        await expectEnded();
+      });
+
+      test('and throws keeps the session', () async {
+        refreshAnswer = (503, '{}');
+        await signInExpired(_ThrowingGuard());
+
+        expect((await Http.get('/plans')).statusCode, 401);
+        await expectKept();
+
+        expect(await Auth.refreshUser<_User>(), isNull);
+        await expectKept();
+        expect(refreshes(), 2);
+      });
+    });
+  });
 
   group('a refused request made inside a running refresh', () {
     late List<(String, String?)> asked;
