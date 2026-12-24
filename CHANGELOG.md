@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-24
+
 ### Added
 
 - **An app under `flutter run -d flutter-tester` keeps its vault, so a login survives a hot restart.** Flutter's headless tester has no native plugins: every `Vault` call threw a `MissingPluginException`. A debug build there now keeps its items in one plain-text file with mode 600, in the directory `flutter run` makes for that run in the system temp directory and deletes when it ends. Two runs never share a file. The timezone lookup answers null without logging an error, as on tvOS, so `localization.timezone` applies. `MagicPlatform.isFlutterTester` says whether the app runs there. It is always false in profile and release builds, on the web, on a device and under `flutter test`, where nothing changes. (`lib/src/support/magic_platform.dart`, `lib/src/security/magic_vault_service.dart`, `lib/src/support/date_manager.dart`, `doc/security/vault.md`)
