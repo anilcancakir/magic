@@ -622,6 +622,17 @@ fake.stub('users/*', Http.response({'id': 1}, 200));
 fake.stub('users/99', Http.response({'error': 'Not found'}, 404)); // Takes priority
 ```
 
+### Holding One Response Back
+
+`fake.stubUsing(pattern, handler)` answers a pattern through a `FakeRequestHandler`, so one request stays in flight while the other stubs keep answering. A held request enters `recorded` only once it is answered.
+
+```dart
+final held = Completer<MagicResponse>();
+final fake = Http.fake()
+  ..stub('orders', Http.response({'data': []}))
+  ..stubUsing('orders/*', (request) => held.future);
+```
+
 ### Assertion Methods
 
 ```dart
@@ -711,6 +722,9 @@ fake.assertLoginCount(2);          // Exactly 2 login() calls
 // Script Auth.refreshUser(); unscripted it confirms the held user, null = unreachable
 fake.refreshUserUsing(() => proUser);
 fake.assertUserRefreshCount(1);    // Exactly 1 refreshUser() call, applied or not
+
+// A late answer for another account is dropped, as on the real guard
+expect(await Auth.replaceUser(otherUser), isFalse);
 ```
 
 `login()`/`logout()` on the fake guard dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, same as `BaseGuard`, so an `Event.listen` listener under test observes a faked session exactly as it would a real one. `login()`, `logout()` and `Auth.guard().setUser(user)` each bump `Auth.stateNotifier` once.

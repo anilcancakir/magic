@@ -4,6 +4,7 @@ import '../auth/auth_manager.dart';
 import '../auth/authenticatable.dart';
 import '../auth/contracts/guard.dart';
 import '../auth/contracts/refreshes_user.dart';
+import '../auth/contracts/replaces_user.dart';
 import '../auth/events/auth_events.dart';
 import '../database/eloquent/model.dart';
 import '../facades/event.dart';
@@ -132,7 +133,7 @@ class FakeAuthManager extends AuthManager {
 // Internal fake guard
 // ---------------------------------------------------------------------------
 
-class _FakeGuard implements Guard, RefreshesUser {
+class _FakeGuard implements Guard, RefreshesUser, ReplacesUser {
   Authenticatable? _user;
   String? _token;
   Authenticatable? Function()? _refreshAnswer;
@@ -211,6 +212,18 @@ class _FakeGuard implements Guard, RefreshesUser {
     await Event.dispatch(AuthRestored(user, changed: changed, refreshed: true));
 
     return user as T?;
+  }
+
+  /// Refuses what `BaseGuard.replaceUser` refuses. The fake stores nothing, so
+  /// a sign-in or a sign-out is never found halfway.
+  @override
+  Future<bool> replaceUser(Authenticatable user) async {
+    final held = id();
+    if (held == null || '$held' != '${user.authIdentifier}') return false;
+
+    setUser(user);
+
+    return true;
   }
 
   /// Reset all internal state.
