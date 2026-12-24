@@ -339,6 +339,8 @@ A request refused on an older token while the guard holds a newer one keeps the 
 
 A refresh does not run for a session another browser tab replaced in the shared vault: `refreshToken()` returns false, the refused request is handed back with no retry and no logout, and the guard restores the stored session in the background. A token that tab only refreshed is the same session.
 
+Two tabs that send the same refresh token at once both stay signed in: the refused one takes the token the other stored and returns true, after one more read of the vault a second later when it is not stored yet. A refresh that is refused for good therefore returns false one second after the answer; a widget test pumps that second.
+
 The driver notes the credential as a request is made, so a session that starts right after the call does not change it. A request made without one takes the token held when it is sent, and an app interceptor registered before the auth one can still sign in or rotate the token. A rotation through `storeToken()` starts a new session: a request made just before it keeps the old token and gets no retry on the 401.
 
 Manual refresh:

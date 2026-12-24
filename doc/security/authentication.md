@@ -326,6 +326,8 @@ MagicBuilder(
 
 **A refresh does not run for a session another browser tab replaced.** Every tab shares the vault, so by the time a request is refused another session can be stored there. The guard compares the stored token with its own before it asks, and again when the answer arrives. When another session is stored, `refreshToken()` returns `false` and stores nothing, the refused request is handed back with no retry and no logout, and the guard restores the stored session in the background. A token the other tab only refreshed is the same session, and the refresh goes on from it. When the other tab signed out, the refused request ends the session here too.
 
+**Two refreshes of one session at once keep it.** Browser tabs whose tokens expire together send the same refresh token, and a server that takes it once refuses the later one. A refresh that fails therefore looks at what is stored: when the session was rotated meanwhile, the guard goes on with the stored token, `refreshToken()` returns `true` and the refused request is retried with it. When the vault still holds the refused refresh token, it is read once more after one second, because the other tab's answer may still be on its way. Only then does the refresh return `false`, so the logout that follows a refused refresh comes a second after the refusal. An answer that takes longer than that to reach the other tab ends the session in both.
+
 **A request keeps the credential it was made with.** The driver notes the credential as the request is made, so a session that starts right after the call does not change it. A request made without a credential takes the token held when it is sent, and an interceptor of yours, registered before the auth one, can sign in or rotate the token for the request it holds. A guard that rotates its token through `storeToken()` starts a new session: a request made just before goes out with the old token, and its 401 is handed back without a retry, so rotate through `refreshToken()`.
 
 **A guard that does not extend `BaseGuard`** keeps no token the interceptor can compare against, so it is judged on presence alone: a 401 ends its session only when the request carried the header `auth.token.header` names. A cookie-based guard, or one that sends its credential under another header, stays signed in while calls return 401; such a guard has to end its own session.
@@ -508,7 +510,7 @@ It reads the `endpoints.user` route the restore sync reads, sets and caches the 
 | Nobody is signed in, or a sign-in is still storing its token | No request is sent |
 | The backend could not be reached, failed, or answered without a user | The user stays as it was |
 | A sign-in, a sign-out, a `setUser()` or a newer refresh landed before it answered | Theirs stays; the late answer is dropped |
-| The backend refused the token with a 401 or a 403 | It ends, as it does for a restore. A 401 gets the interceptor's [token refresh](#auto-token-refresh) first, one another request already started included; a 403 does not |
+| The backend refused the token with a 401 or a 403 | It ends, as it does for a restore. A 401 gets the interceptor's [token refresh](#auto-token-refresh) first, one another request already started included; a 403 does not. While the interceptor is busy with the refresh of an earlier session, the sync runs its own |
 
 A custom guard has it by extending `BaseGuard`. One that implements `Guard` alone adds the `RefreshesUser` contract; without it the call throws an `UnsupportedError`.
 

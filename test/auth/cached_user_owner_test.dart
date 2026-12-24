@@ -358,6 +358,313 @@ void main() {
     });
   });
 
+  group('a refresh another tab makes too', () {
+    late List<String> asked;
+
+    /// A backend that takes each refresh token once. The answer to a good one
+    /// waits for [answering], after the token has been spent.
+    void spendingBackend({Future<void>? answering}) {
+      var good = 'refresh-of-1';
+      Http.fake((MagicRequest request) async {
+        if (request.url != '/refresh') {
+          return Http.failure(MagicNetworkFailure.connection);
+        }
+
+        final sent =
+            (request.data as Map<String, dynamic>)['refresh_token'] as String;
+        asked.add(sent);
+        if (sent != good) return Http.response(null, 401);
+
+        rotations++;
+        good = 'refresh-$rotations';
+        final answer = Http.response({
+          'token': 'rotated-$rotations',
+          'refresh_token': good,
+        });
+        await answering;
+
+        return answer;
+      });
+    }
+
+    /// Two tabs of one session.
+    Future<(_Tab, _Tab)> twoTabs() async {
+      final first = await signedIn(1, 'First');
+      final second = await restart();
+
+      return (first, second);
+    }
+
+    Future<void> expectOneRotation(List<_Tab> tabs) async {
+      for (final tab in tabs) {
+        expect(tab.cachedToken, 'rotated-1');
+        expect(tab.user<_User>()?.name, 'First');
+      }
+      expect(rotations, 1);
+      expect(await Vault.get('auth_token'), 'rotated-1');
+      expect(await Vault.get('refresh_token'), 'refresh-1');
+    }
+
+    setUp(() => asked = []);
+
+    testWidgets('leaves both signed in when the answer to the refused one '
+        'comes first', (tester) async {
+      final (first, second) = await twoTabs();
+      final answering = Completer<void>();
+      spendingBackend(answering: answering.future);
+      var notifications = 0;
+      first.stateNotifier.addListener(() => notifications++);
+      second.stateNotifier.addListener(() => notifications++);
+
+      final refreshing = first.refreshToken();
+      final refused = second.refreshToken();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(asked, ['refresh-of-1', 'refresh-of-1']);
+      expect(second.cachedToken, 'token-1');
+
+      answering.complete();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await refreshing, isTrue);
+      expect(await refused, isTrue);
+      await expectOneRotation([first, second]);
+      expect(notifications, 0);
+    });
+
+    testWidgets('is taken over at once when it is stored', (tester) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.onRefreshTokenRead = first.refreshToken;
+
+      // No time passes here, so a wait would leave this unanswered.
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      expect(refreshed, isTrue);
+      expect(asked, ['refresh-of-1', 'refresh-of-1']);
+      await expectOneRotation([first, second]);
+      expect(await second.refreshToken(), isTrue);
+      expect(second.cachedToken, 'rotated-2');
+    });
+
+    testWidgets('is taken over when only its access token is stored yet', (
+      tester,
+    ) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.refuseKey = 'refresh_token';
+      disk.onRefreshTokenRead = first.refreshToken;
+
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      expect(refreshed, isTrue);
+      expect(second.cachedToken, 'rotated-1');
+      expect(second.id(), 1);
+    });
+
+    test('counts when only its refresh token was missing before', () async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.refuseKey = 'refresh_token';
+      await first.refreshToken();
+      disk.refuseKey = null;
+      offline();
+      await second.restore();
+      Http.fake((_) async {
+        await Vault.put('refresh_token', 'refresh-1');
+
+        return Http.response(null, 401);
+      });
+
+      expect(await second.refreshToken(), isTrue);
+      expect(second.cachedToken, 'rotated-1');
+    });
+
+    testWidgets('in the same tab leaves it signed in', (tester) async {
+      final tab = await signedIn(1, 'First');
+      spendingBackend();
+
+      final both = Future.wait([tab.refreshToken(), tab.refreshToken()]);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await both, [isTrue, isTrue]);
+      await expectOneRotation([tab]);
+    });
+
+    testWidgets('ends nothing by itself: a refused one that is still stored '
+        'answers false after one wait', (tester) async {
+      final (_, second) = await twoTabs();
+      Http.fake((MagicRequest request) {
+        asked.add(request.url);
+
+        return Http.response(null, 401);
+      });
+
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(refreshed, isNull);
+      await tester.pump(const Duration(milliseconds: 1));
+
+      expect(refreshed, isFalse);
+      expect(asked, ['/refresh']);
+      expect(second.cachedToken, 'token-1');
+    });
+
+    testWidgets('stands down for another session stored during the wait', (
+      tester,
+    ) async {
+      final (_, second) = await twoTabs();
+      Http.fake((_) => Http.response(null, 401));
+
+      final refused = second.refreshToken();
+      await tester.pump(const Duration(milliseconds: 500));
+      offline();
+      await signedIn(2, 'Second');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await refused, isFalse);
+      await tester.pump();
+      expect(second.cachedToken, 'token-2');
+      expect(second.user<_User>()?.name, 'Second');
+    });
+
+    testWidgets('answers false when that tab signs out during the wait', (
+      tester,
+    ) async {
+      final (first, second) = await twoTabs();
+      Http.fake((_) => Http.response(null, 401));
+
+      final refused = second.refreshToken();
+      await tester.pump(const Duration(milliseconds: 500));
+      await first.logout();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await refused, isFalse);
+      expect(await Vault.get('auth_token'), isNull);
+    });
+  });
+
+  group('a user sync refused during the refresh of an earlier session', () {
+    late Completer<MagicResponse> earlier;
+    late Completer<void> syncAnswer;
+    late List<String> asked;
+    late bool refreshTokenIsGood;
+    late _Tab tab;
+    late Future<bool> refreshing;
+
+    /// The first account's refresh is in the air, the second has signed in
+    /// over it, and the server takes only a rotated token.
+    Future<void> signInDuringRefresh() async {
+      // Here and not in setUp, which runs outside a widget test's fake time.
+      earlier = Completer<MagicResponse>();
+      syncAnswer = Completer<void>();
+      tab = await signedIn(1, 'First');
+      Http.fake((MagicRequest request) async {
+        if (request.url == '/refresh') {
+          final sent =
+              (request.data as Map<String, dynamic>)['refresh_token'] as String;
+          asked.add(sent);
+          if (sent == 'refresh-of-1') return earlier.future;
+          if (!refreshTokenIsGood) return Http.response(null, 401);
+
+          return Http.response({
+            'token': 'rotated-2',
+            'refresh_token': 'refresh-2',
+          });
+        }
+
+        asked.add('user of ${tab.cachedToken}');
+        if (tab.cachedToken == 'rotated-2') {
+          return Http.response({'id': 2, 'name': 'Synced'});
+        }
+        await syncAnswer.future;
+
+        return Http.response(null, 401);
+      });
+      refreshing = tab.refreshForRequest();
+      while (asked.isEmpty) {
+        await Future<void>.value();
+      }
+      await signedIn(2, 'Second', tab: tab);
+    }
+
+    setUp(() {
+      asked = [];
+      refreshTokenIsGood = true;
+    });
+
+    test('refreshes once for its own session and is asked again', () async {
+      await signInDuringRefresh();
+      syncAnswer.complete();
+
+      expect((await tab.refreshUser<_User>())?.name, 'Synced');
+
+      expect(asked, [
+        'refresh-of-1',
+        'user of token-2',
+        'refresh-of-2',
+        'user of rotated-2',
+      ]);
+      earlier.complete(Http.response(null, 401));
+      expect(await refreshing, isFalse);
+      expect(tab.id(), 2);
+      expect(await Vault.get('auth_token'), 'rotated-2');
+      expect(await Vault.get('refresh_token'), 'refresh-2');
+    });
+
+    test('does so too when that refresh has ended by then', () async {
+      // The interceptor handed the refusal back while it was still busy.
+      await signInDuringRefresh();
+
+      final syncing = tab.refreshUser<_User>();
+      earlier.complete(Http.response(null, 401));
+      await refreshing;
+      syncAnswer.complete();
+
+      expect((await syncing)?.name, 'Synced');
+    });
+
+    test('shares its refresh with a second sync', () async {
+      await signInDuringRefresh();
+
+      final both = Future.wait([
+        tab.refreshUser<_User>(),
+        tab.refreshUser<_User>(),
+      ]);
+      await pumpEventQueue();
+      syncAnswer.complete();
+      await both;
+
+      expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
+      expect(tab.id(), 2);
+    });
+
+    testWidgets('signs out when its own refresh token is refused', (
+      tester,
+    ) async {
+      await signInDuringRefresh();
+      refreshTokenIsGood = false;
+      syncAnswer.complete();
+
+      var ended = false;
+      unawaited(tab.refreshUser<_User>().whenComplete(() => ended = true));
+      await tester.pump();
+      expect(ended, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(ended, isTrue);
+      expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
+      expect(tab.check(), isFalse);
+      expect(await Vault.get('auth_token'), isNull);
+      earlier.complete(Http.response(null, 401));
+      expect(await refreshing, isFalse);
+    });
+  });
+
   group('a restore of a session another tab stored', () {
     late SerialHoldingVault vault;
 
