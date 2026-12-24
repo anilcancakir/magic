@@ -215,10 +215,17 @@ class MagicApplication extends StatefulWidget {
   ///
   /// The saved theme is still being read, so this screen follows [windTheme] as
   /// given: its brightness, or the platform's when it follows the system.
-  /// Someone who chose another brightness sees that one for these frames.
+  /// Someone who chose another brightness than the platform's sees the
+  /// platform's for these frames.
+  ///
+  /// The locale, and with it the text direction, is resolved as the running
+  /// app's is: [locale], else the translator's loaded one, else config. Only
+  /// material_ui's localizations are available, not [localizationsDelegates].
   ///
   /// It runs before [onInit] and outside the router, so it cannot use what
-  /// [onInit] registers or navigate with `MagicRoute`.
+  /// [onInit] registers or navigate with `MagicRoute`. A new builder handed
+  /// down by a parent rebuild is not picked up, so listen to a notifier inside
+  /// it for anything that changes during the boot.
   final WidgetBuilder? bootBuilder;
 
   /// Debug banner.
@@ -470,6 +477,11 @@ class _MagicApplicationState extends State<MagicApplication>
         ),
         theme: controller.toThemeData(),
         debugShowCheckedModeBanner: false,
+        // The app's locale, for direction and casing. Without [Lang.delegate]
+        // and the app's own delegates: one that loads async blanks the screen.
+        locale: widget.locale ?? _resolveRuntimeLocale(),
+        supportedLocales: _getSupportedLocalesFromConfig(),
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
       ),
     );
   }
@@ -492,6 +504,9 @@ class _MagicApplicationState extends State<MagicApplication>
     Widget home, {
     ThemeData? theme,
     bool debugShowCheckedModeBanner = true,
+    Locale? locale,
+    Iterable<Locale> supportedLocales = const <Locale>[Locale('en', 'US')],
+    Iterable<LocalizationsDelegate<dynamic>>? localizationsDelegates,
   }) {
     Route<void> homeRoute() =>
         MaterialPageRoute<void>(builder: (BuildContext context) => home);
@@ -499,6 +514,9 @@ class _MagicApplicationState extends State<MagicApplication>
     return MaterialApp(
       key: key,
       theme: theme,
+      locale: locale,
+      supportedLocales: supportedLocales,
+      localizationsDelegates: localizationsDelegates,
       debugShowCheckedModeBanner: debugShowCheckedModeBanner,
       onGenerateInitialRoutes: (String initialRoute) => <Route<dynamic>>[
         homeRoute(),

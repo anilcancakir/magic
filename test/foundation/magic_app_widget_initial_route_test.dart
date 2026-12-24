@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:magic/magic.dart';
+// The barrel re-exports intl's `TextDirection`, which would win over Flutter's.
+import 'package:magic/magic.dart' hide TextDirection;
 
 /// Where [MagicApplication] starts: `initialRoute`, and the boot-phase
 /// [MaterialApp]s ignoring the browser's deep path.
@@ -502,6 +503,84 @@ void main() {
       await finishBoot(tester, vault);
     });
 
+    /// Binds what `LocalizationServiceProvider` does, with [locale] loaded as
+    /// its boot leaves it.
+    Future<void> bootLocalisation(Locale locale) async {
+      Magic.singleton('translator', () => Translator.instance);
+      Magic.app.setInstance('localization.enabled', true);
+      Config.set('localization.supported_locales', <String>['en', 'ar', 'tr']);
+      addTearDown(Config.flush);
+      Translator.instance.setLoader(const _EmptyLoader());
+      await Translator.instance.load(locale);
+    }
+
+    testWidgets('gives way to the first page with no frame without a '
+        'Navigator, in a localised app', (tester) async {
+      await bootLocalisation(const Locale('en'));
+      final _HeldVault vault = holdVault();
+
+      await tester.pumpWidget(const MagicApplication(title: 'test'));
+      vault.answer.complete();
+      await tester.idle();
+
+      for (int frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          find.byType(Navigator),
+          findsWidgets,
+          reason: 'frame $frame after the boot is blank',
+        );
+      }
+
+      expect(find.byKey(loading), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byKey(home), findsOneWidget);
+    });
+
+    testWidgets('lays the bootBuilder out right to left in Arabic', (
+      tester,
+    ) async {
+      Config.set('localization.locale', 'ar');
+      Config.set('localization.supported_locales', <String>['en', 'ar']);
+      addTearDown(Config.flush);
+      final _HeldVault vault = holdVault();
+      TextDirection? seen;
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) {
+            seen = Directionality.of(context);
+
+            return const SizedBox();
+          },
+        ),
+      );
+
+      expect(seen, TextDirection.rtl);
+
+      await finishBoot(tester, vault);
+    });
+
+    testWidgets('draws the capitals of the loaded locale in the bootBuilder', (
+      tester,
+    ) async {
+      await bootLocalisation(const Locale('tr'));
+      final _HeldVault vault = holdVault();
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) =>
+              const WText('izleyici', className: 'uppercase'),
+        ),
+      );
+
+      expect(find.text('İZLEYİCİ'), findsOneWidget);
+
+      await finishBoot(tester, vault);
+    });
+
     testWidgets('leaves a deep link to the router', (tester) async {
       tester.binding.platformDispatcher.defaultRouteNameTestValue = deepPath;
       addTearDown(
@@ -581,6 +660,14 @@ void main() {
       reason: 'the failure screen must not take the deep path as its route',
     );
   });
+}
+
+/// Keeps [Translator.load] off the asset bundle.
+class _EmptyLoader implements TranslationLoader {
+  const _EmptyLoader();
+
+  @override
+  Future<Map<String, dynamic>> load(Locale locale) async => <String, dynamic>{};
 }
 
 /// A delegate whose load waits for [answer].
