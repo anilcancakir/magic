@@ -795,7 +795,7 @@ Launch.unfake();
 
 ### Reset Without Unfaking
 
-Use `fake.reset()` when reusing a fake across multiple tests in a group:
+Use `fake.reset()` when reusing a fake across multiple tests in a group (`FakeLaunchService` has none: call `Launch.fake()` again for each test):
 
 ```dart
 final logFake = Log.fake();

@@ -191,7 +191,7 @@ iOS has no public way to the Wi-Fi settings, so `connection` opens the app's pag
 <a name="testing"></a>
 ## Testing
 
-`Launch.fake()` replaces the service with a `FakeLaunchService` that opens nothing, so a widget test needs no method channel. It records each settings target; `url()`, `email()`, `phone()`, `sms()` and `canLaunch()` answer `true`.
+`Launch.fake()` replaces the service with a `FakeLaunchService` that opens nothing, so a widget test needs no method channel. It records each settings target; `url()`, `email()`, `phone()`, `sms()` and `canLaunch()` answer `true`, and `false` for input the real service refuses, such as an empty string.
 
 ```dart
 final fake = Launch.fake();
