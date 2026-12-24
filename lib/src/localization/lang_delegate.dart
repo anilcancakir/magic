@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 
 import 'translator.dart';
@@ -39,11 +40,17 @@ class LangDelegate extends LocalizationsDelegate<Translator> {
 
   /// Load translations for the given locale.
   ///
-  /// Delegates to [Translator.instance.load] and returns the singleton.
+  /// Answers with the singleton, at once when its catalogue is already
+  /// [locale]'s. Any pending future, even a completed one, makes
+  /// [Localizations] build nothing for a frame.
   @override
-  Future<Translator> load(Locale locale) async {
-    await Translator.instance.load(locale);
-    return Translator.instance;
+  Future<Translator> load(Locale locale) {
+    final Translator translator = Translator.instance;
+    if (translator.keepIfLoaded(locale)) {
+      return SynchronousFuture<Translator>(translator);
+    }
+
+    return translator.load(locale).then((_) => translator);
   }
 
   /// Whether the delegate should reload.
