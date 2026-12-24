@@ -1287,9 +1287,27 @@ class MagicRouter {
     final location = state.matchedLocation;
     final route = _resolveRoute(state);
     final List<RouteMatchList>? pushed = _pushedInBrowserEntry(state.uri);
-    final String? target = pushed == null
-        ? _redirectFor(route, state.uri, location)
-        : _redirectForRestored(route, state, pushed);
+    final String? target;
+    bool isAnswered = false;
+    try {
+      target = pushed == null
+          ? _redirectFor(route, state.uri, location)
+          : _redirectForRestored(route, state, pushed);
+      isAnswered = true;
+    } finally {
+      // The page on screen stays when the guard throws or redirects to no page,
+      // while a refresh for a changed auth state asks the entry that failed. An
+      // answer counts only a change the guard made: any other has the router
+      // ask again by itself, and a second time would cost back() its entry. A
+      // push leaves the page at the base unasked by itself.
+      if (pushed == null &&
+          browserBack != null &&
+          _refreshSignal?.isHeld == false &&
+          _refreshSignal?.changes != (isAnswered ? changes : _shownChanges) &&
+          !_isAskingPushedPage()) {
+        scheduleMicrotask(_followAuthChange);
+      }
+    }
 
     // A guard that changes the auth state has the router refreshed, and other
     // pages asked, before go_router applies this answer from before it.

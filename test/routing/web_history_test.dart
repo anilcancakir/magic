@@ -2400,6 +2400,60 @@ void main() {
           });
         }
 
+        for (final (String moment, bool isDuring) in [
+          ('while the guard is asked', true),
+          ('right after it threw', false),
+        ]) {
+          testWidgets('a change of the signed-in user $moment on Back to an '
+              'entry without a stack asks the page left showing', (
+            tester,
+          ) async {
+            // An address typed over the page, whose guard threw: the router
+            // never reported a stack for its entry.
+            bool isChanged = false;
+            void change() {
+              if (isChanged) return;
+              isChanged = true;
+              Auth.stateNotifier.value++;
+            }
+
+            registerKept();
+            await visit(tester, '/stock', ['/plain']);
+            browser.entries[0] = RouteInformation(uri: Uri.parse('/stock/1'));
+            _Keeper.answers['/plain'] = () => isChanged ? '/login' : null;
+            _Keeper.answers['/stock/1'] = () {
+              if (isDuring) change();
+
+              return broken();
+            };
+
+            browser.traverse(-1);
+            await Future<void>.value();
+            change();
+            await tester.pumpAndSettle();
+
+            expect(find.text('login'), findsOneWidget);
+            expect(builds, ['login']);
+            expect(address(), '/login');
+          });
+        }
+
+        testWidgets('a guard that throws on Back to an entry without a stack '
+            'leaves the page showing alone when nobody changed', (
+          tester,
+        ) async {
+          registerKept();
+          await visit(tester, '/stock', ['/plain']);
+          browser.entries[0] = RouteInformation(uri: Uri.parse('/stock/1'));
+          _Keeper.answers['/stock/1'] = broken;
+
+          await browser.pressBack(tester);
+
+          expect(find.text('plain'), findsOneWidget);
+          expect(_Keeper.asked, ['/stock/1']);
+          expect(address(), '/plain');
+        });
+
         testWidgets('the page left showing is asked once when it throws too', (
           tester,
         ) async {
