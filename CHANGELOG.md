@@ -10,6 +10,24 @@ All notable changes to this project will be documented in this file.
   - With two layouts that have `branches:`, a page of the second opened over the first erased the places of the first, so its tabs opened on their first page and a title set with `MagicRoute.setTitle()` was gone on return. Each layout now keeps its own places while it is in the stack. A sign-out or another account still drops those of every layout.
   - After a guard redirected the browser's Back or Forward out of a tab, the first tap on that tab met the same redirect again. It now opens the tab's first page.
   - A `redirectTarget` that threw for a page kept in a tab kept that tab closed for as long as it threw. The error is still logged and the tap still opens nothing, but the next one opens the tab's first page.
+- **`trans()` and `transChoice()` give each placeholder its own value, whatever the order of the map.** The entries were replaced one by one, so `first` ate into `:first_day` and left `_day` behind. The sentence is now read once and the longest matching key wins at each `:`, as in Laravel. `:count` inside `:counts` is still replaced when only `count` is given. A value that itself holds `:other` is no longer replaced a second time. (`lib/src/localization/translator.dart`, `doc/digging-deeper/localization.md`) [#426](https://github.com/anilcancakir/magic/issues/426), [#430](https://github.com/anilcancakir/magic/pull/430)
+- **A rule's own message replaces its placeholders the same way.** A message that is no translation key went through a second copy of the old replacement, in both `Validator` and `FormValidator`. (`lib/src/validation/validator.dart`, `lib/src/validation/form_validator.dart`) [#426](https://github.com/anilcancakir/magic/issues/426), [#430](https://github.com/anilcancakir/magic/pull/430)
+- **A new app shows a sentence for a failed `Min` or `Max`.** `magic:install` wrote `validation.min` and `validation.max` as flat strings, while the rules ask for `validation.min.string`, `.numeric` or `.list`, so the form showed the key. The stub now holds all three for both. (`assets/stubs/install/lang_en.stub`, `doc/digging-deeper/validation.md`) [#427](https://github.com/anilcancakir/magic/issues/427), [#430](https://github.com/anilcancakir/magic/pull/430)
+
+  An app installed earlier keeps its own catalogue: replace the two flat lines under `validation` in `assets/lang/en.json`, and in every other catalogue, with these, in that file's language:
+
+  ```json
+  "min": {
+    "string": "The :attribute must be at least :min characters.",
+    "numeric": "The :attribute must be at least :min.",
+    "list": "The :attribute must have at least :min items."
+  },
+  "max": {
+    "string": "The :attribute may not be greater than :max characters.",
+    "numeric": "The :attribute may not be greater than :max.",
+    "list": "The :attribute must not have more than :max items."
+  },
+  ```
 
 ## [1.16.1] - 2026-12-24
 
