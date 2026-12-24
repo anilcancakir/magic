@@ -192,10 +192,34 @@ class MagicApplication extends StatefulWidget {
   /// [MaterialApp], so the layer is remounted with a new State, and
   /// `Lang.setLocale` calls it unless passed `reload: false`.
   ///
-  /// Only the running app is wrapped: the loading and failure screens shown
+  /// Only the running app is wrapped: the boot and failure screens shown
   /// before initialization completes are separate [MaterialApp]s with no
   /// router. Left null, nothing is wrapped.
   final TransitionBuilder? builder;
+
+  /// The screen shown while the app boots, in place of the plain ground.
+  ///
+  /// It gets the whole screen and is built under a [WindTheme] made from
+  /// [windTheme], so `W` widgets, `dark:` classes and `context.windTheme` work
+  /// in it:
+  ///
+  /// ```dart
+  /// MagicApplication(
+  ///   bootBuilder: (context) => const Center(
+  ///     child: WText('Acme', className: 'text-black dark:text-white'),
+  ///   ),
+  /// )
+  /// ```
+  ///
+  /// Left null the boot screen is the theme's page ground with nothing on it.
+  ///
+  /// The saved theme is still being read, so this screen follows [windTheme] as
+  /// given: its brightness, or the platform's when it follows the system.
+  /// Someone who chose another brightness sees that one for these frames.
+  ///
+  /// It runs before [onInit] and outside the router, so it cannot use what
+  /// [onInit] registers or navigate with `MagicRoute`.
+  final WidgetBuilder? bootBuilder;
 
   /// Debug banner.
   final bool debugShowCheckedModeBanner;
@@ -222,6 +246,7 @@ class MagicApplication extends StatefulWidget {
     this.localizationsDelegates,
     this.pageTransitionsTheme,
     this.builder,
+    this.bootBuilder,
     this.debugShowCheckedModeBanner = false,
     this.onInit,
     this.onThemeChanged,
@@ -257,6 +282,10 @@ class _MagicApplicationState extends State<MagicApplication>
   /// a changed [MagicApplication.windTheme] hands it new data.
   WindThemeData? _themeData;
 
+  /// The data of the boot screen's [WindTheme]. Held, because new data from a
+  /// parent rebuild would replace the platform brightness it follows.
+  late final WindThemeData _bootThemeData = widget.windTheme ?? WindThemeData();
+
   /// Set while a changed [MagicApplication.windTheme] reaches the controller,
   /// which is not a choice to remember.
   bool _applyingParentTheme = false;
@@ -276,8 +305,8 @@ class _MagicApplicationState extends State<MagicApplication>
   @override
   void initState() {
     super.initState();
-    // Ahead of the loading screen's own observer, which would take a link,
-    // find no route for it and drop it.
+    // Ahead of the boot screen's own observer, which would take a link, find
+    // no route for it and drop it.
     WidgetsBinding.instance.addObserver(this);
     _initialize();
   }
@@ -401,13 +430,7 @@ class _MagicApplicationState extends State<MagicApplication>
       );
     }
 
-    if (!_initialized) {
-      return _buildBootApp(
-        const ValueKey<String>('magic-boot-loading'),
-        Scaffold(body: Center(child: CircularProgressIndicator())),
-        debugShowCheckedModeBanner: false,
-      );
-    }
+    if (!_initialized) return _buildLoadingApp();
 
     // 1. Apply the saved preference to WindThemeData, once.
     _themeData ??= _applyThemePreference(widget.windTheme ?? WindThemeData());
@@ -427,6 +450,30 @@ class _MagicApplicationState extends State<MagicApplication>
     );
   }
 
+  /// Build the boot screen under a [WindTheme] of its own, which reports and
+  /// saves nothing.
+  Widget _buildLoadingApp() {
+    final WidgetBuilder? bootBuilder = widget.bootBuilder;
+
+    // The key keeps the app's [WindTheme] from taking over this one's State,
+    // which would report and save the change to the saved theme as a choice.
+    return WindTheme(
+      key: const ValueKey<String>('magic-boot-theme'),
+      data: _bootThemeData,
+      builder: (context, controller) => _buildBootApp(
+        const ValueKey<String>('magic-boot-loading'),
+        Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: bootBuilder == null
+              ? null
+              : SizedBox.expand(child: Builder(builder: bootBuilder)),
+        ),
+        theme: controller.toThemeData(),
+        debugShowCheckedModeBanner: false,
+      ),
+    );
+  }
+
   /// Build the route-less [MaterialApp] shown while booting or after a failed
   /// boot.
   ///
@@ -439,11 +486,11 @@ class _MagicApplicationState extends State<MagicApplication>
   /// source, hence the `onGenerateRoute` that answers every name with [home].
   ///
   /// The initial routes are generated once per Navigator, so each boot state
-  /// carries its own [key]: without it the failure screen would reuse the
-  /// loading screen's Navigator and keep showing the spinner.
+  /// carries its own [key] and never shows the other's page.
   MaterialApp _buildBootApp(
     Key key,
     Widget home, {
+    ThemeData? theme,
     bool debugShowCheckedModeBanner = true,
   }) {
     Route<void> homeRoute() =>
@@ -451,6 +498,7 @@ class _MagicApplicationState extends State<MagicApplication>
 
     return MaterialApp(
       key: key,
+      theme: theme,
       debugShowCheckedModeBanner: debugShowCheckedModeBanner,
       onGenerateInitialRoutes: (String initialRoute) => <Route<dynamic>>[
         homeRoute(),
