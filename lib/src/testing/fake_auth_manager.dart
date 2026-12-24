@@ -6,6 +6,7 @@ import '../auth/contracts/guard.dart';
 import '../auth/contracts/refreshes_user.dart';
 import '../auth/contracts/replaces_user.dart';
 import '../auth/events/auth_events.dart';
+import '../auth/guards/auth_state_notifier.dart';
 import '../database/eloquent/model.dart';
 import '../facades/event.dart';
 import '../support/same_value.dart';
@@ -43,6 +44,12 @@ class FakeAuthManager extends AuthManager {
   @override
   void forgetGuards() {
     _fakeGuard.reset();
+  }
+
+  /// [forgetGuards] keeps the fake guard, so only this releases its notifier.
+  @override
+  void dispose() {
+    _fakeGuard.stateNotifier.dispose();
   }
 
   /// Script the backend's answer to every following `Auth.refreshUser()`.
@@ -141,7 +148,7 @@ class _FakeGuard implements Guard, RefreshesUser, ReplacesUser {
   final List<Map<String, dynamic>> _loginAttempts = [];
 
   @override
-  final ValueNotifier<int> stateNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> stateNotifier = AuthStateNotifier();
 
   _FakeGuard({this._user});
 

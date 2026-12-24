@@ -1,4 +1,5 @@
 import 'contracts/guard.dart';
+import 'guards/base_guard.dart';
 import 'guards/bearer_token_guard.dart';
 import 'guards/basic_auth_guard.dart';
 import 'guards/api_key_guard.dart';
@@ -155,6 +156,9 @@ class AuthManager {
 
   /// Register a custom guard driver.
   ///
+  /// [factory] builds a new guard on each call: the manager disposes a
+  /// [BaseGuard] it drops, which can then take no new listener.
+  ///
   /// ```dart
   /// Auth.manager.extend('firebase', (config) => FirebaseGuard());
   /// ```
@@ -165,8 +169,16 @@ class AuthManager {
     _customDrivers[driver] = factory;
   }
 
-  /// Reset all guards (useful for testing).
+  /// Drop all guards, disposing each [BaseGuard] among them (useful for
+  /// testing). A guard that only implements [Guard] is left as it is.
   void forgetGuards() {
+    for (final BaseGuard guard in _guards.values.whereType<BaseGuard>()) {
+      guard.dispose();
+    }
     _guards.clear();
   }
+
+  /// Release what this manager holds. The container calls it when it is
+  /// flushed, and `Auth` on a fake it replaces or removes.
+  void dispose() => forgetGuards();
 }
