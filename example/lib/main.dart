@@ -24,5 +24,13 @@ void main() async {
     ],
   );
 
-  runApp(MagicApplication(title: 'Example'));
+  runApp(
+    MagicApplication(
+      title: 'Example',
+      // Shown until the saved theme is read, before the first page.
+      bootBuilder: (context) => const Center(
+        child: WText('Example', className: 'text-black dark:text-white'),
+      ),
+    ),
+  );
 }

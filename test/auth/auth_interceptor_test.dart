@@ -473,6 +473,23 @@ void main() {
       },
     );
 
+    for (final String refused in ['a2-token', 'a2-refresh']) {
+      test('a vault that refuses to store $refused does not end the '
+          'session', () async {
+        // The server accepted the refresh token: nobody refused anything.
+        vault.refuseValue = refused;
+
+        await AuthInterceptor().onError(
+          _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
+        );
+
+        final token = refused == 'a2-token' ? 'a-token' : 'a2-token';
+        expect((guard.id(), guard.cachedToken), (1, token));
+        expect(await Vault.get('auth_token'), token);
+        expect(await Vault.get('refresh_token'), 'a-refresh');
+      });
+    }
+
     test('two 401s at once still refresh once', () async {
       holdRefresh = true;
       final interceptor = AuthInterceptor();
@@ -601,6 +618,28 @@ void main() {
       expect(guard.cachedToken, 'b-token');
       expect(await Vault.get('auth_token'), 'b-token');
       expect(await Vault.get('refresh_token'), 'b-refresh');
+    });
+
+    test('a refresh refused because another tab rotated the token is retried '
+        'with it', () async {
+      holdRefresh = true;
+      final refusal = AuthInterceptor().onError(
+        _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
+      );
+      await refreshArrived.future;
+      holdRefresh = false;
+      final other = _RefreshingGuard();
+      await other.restore();
+      expect(await other.refreshToken(), isTrue);
+      refreshAnswer = MagicResponse(data: null, statusCode: 401);
+      refreshRelease.complete();
+
+      expect(await refusal, isA<MagicResponse>());
+      expect(replays(), <Object?>['Bearer a2-token']);
+      expect(guard.id(), 1);
+      expect(guard.cachedToken, 'a2-token');
+      expect(await Vault.get('auth_token'), 'a2-token');
+      expect(await Vault.get('refresh_token'), 'a2-refresh');
     });
 
     test('a refusal after another tab signed out ends the session', () async {

@@ -288,6 +288,75 @@ void main() {
     expect(guard.cachedToken, isNull);
   });
 
+  group('tokens cleared during a sign-in to another account', () {
+    test('notify once that nobody is held', () async {
+      await signIn();
+      vault.holdPut = 'auth_token';
+
+      final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Second'));
+      await vault.started.future;
+      final cleared = guard.clearTokens();
+      vault.release.complete();
+      await Future.wait([signingIn, cleared]);
+
+      expect(seen, [(null, null)]);
+    });
+
+    test('notify once too when a sign-out ends the rest', () async {
+      await signIn();
+      vault.holdPut = 'auth_token';
+
+      final signingIn = guard.login({'token': 'token-2'}, _user(2, 'Second'));
+      await vault.started.future;
+      final cleared = guard.clearTokens();
+      final signingOut = guard.logout();
+      vault.release.complete();
+      await Future.wait([signingIn, cleared, signingOut]);
+
+      expect(seen, [(null, null)]);
+    });
+  });
+
+  group('a sign-in to another account begun while tokens are cleared', () {
+    /// Clears the tokens and signs in as `token-2` before the first delete
+    /// lands, then fails a sign-in as `token-3`.
+    Future<void> signInWhileClearing({bool refused = false}) async {
+      await signIn();
+      vault.holdRemove = 'auth_token';
+      final clearing = guard.clearTokens();
+      await vault.started.future;
+      if (refused) vault.refuseValue = 'token-2';
+      final login = guard.login({'token': 'token-2'}, _user(2, 'Second'));
+      final signingIn = refused ? expectLater(login, throwsStateError) : login;
+      vault.release.complete();
+      await Future.wait([clearing, signingIn]);
+      expect(seen, [(null, null)]);
+
+      vault.refuseValue = 'token-3';
+      await expectLater(
+        guard.login({'token': 'token-3'}, _user(3, 'Third')),
+        throwsStateError,
+      );
+    }
+
+    test('notifies once, and nobody comes back later', () async {
+      await signInWhileClearing();
+
+      expect(seen, [(null, null)]);
+      expect(guard.check(), isFalse);
+      expect(guard.cachedToken, isNull);
+      expect(await Vault.get('auth_token'), isNull);
+    });
+
+    test('does so too when its write fails', () async {
+      await signInWhileClearing(refused: true);
+
+      expect(seen, [(null, null)]);
+      expect(guard.check(), isFalse);
+      expect(guard.cachedToken, isNull);
+    });
+  });
+
   test('a sign-out during it names the account it ended', () async {
     await signIn();
     vault.holdPut = 'auth_token';

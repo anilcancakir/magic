@@ -3076,7 +3076,9 @@ class MagicRouter {
   /// steps back over all of them in one traversal, as [back] does for one,
   /// and the guards are asked again when it restores the target entry;
   /// otherwise they close in the app. A call while such a step has not been
-  /// answered does nothing.
+  /// answered does nothing. After a step a middleware's `redirectTarget` threw
+  /// on, the next call closes them in the app too, which asks no middleware, as
+  /// on a phone.
   ///
   /// A page not in the stack is opened as a fresh root with `go()`, at
   /// [fallback] when given and at [path] otherwise, however much history there

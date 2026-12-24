@@ -166,19 +166,29 @@ class Translator extends ChangeNotifier {
     await _load(locale);
   }
 
+  /// The part of [load] that needs no read: whether the catalogue in place is
+  /// already [locale]'s, with every registered source in it.
+  ///
+  /// `true` also keeps it there, so a pending load of another locale is
+  /// discarded. `false` changes nothing and [load] has to run.
+  @internal
+  bool keepIfLoaded(Locale locale) {
+    if (!_loaded ||
+        _mergedSourcesVersion != _sourcesVersion ||
+        _locale != locale) {
+      return false;
+    }
+
+    _loadGeneration++;
+    return true;
+  }
+
   /// [load], answering whether this call's catalogue is the one in place.
   ///
   /// `false` means a load that began later owns the catalogue and this one was
   /// discarded without publishing.
   Future<bool> _load(Locale locale) async {
-    if (_loaded &&
-        _mergedSourcesVersion == _sourcesVersion &&
-        _locale == locale) {
-      // This request is already satisfied, so a load of another locale that is
-      // still pending is stale and must not replace it when it lands.
-      _loadGeneration++;
-      return true;
-    }
+    if (keepIfLoaded(locale)) return true;
 
     // Taken before the reads start and stored only once the merge lands: a
     // source registered while they are in flight, or a host loader that

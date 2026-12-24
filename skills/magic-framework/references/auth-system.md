@@ -81,7 +81,7 @@ If API sync fails, the cached user remains authenticated. A sign-in or sign-out 
 final user = await Auth.refreshUser<User>();
 ```
 
-Same endpoint and sync as the restore above: it sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. Null means nothing was applied: nobody signed in, the request failed (the user stays), or a sign-in, sign-out, `setUser` or newer refresh landed meanwhile (theirs stays). A 401 or 403 about the current token signs out. Do not hand-write the request plus `setUser`: the race with a sign-out is what this handles. A guard that implements `Guard` without `BaseGuard` needs the `RefreshesUser` contract, else `UnsupportedError`. Never add a member to `Guard` itself: every class that implements it would stop compiling.
+Same endpoint and sync as the restore above: it sets and caches the user, bumps `Auth.stateNotifier` once and dispatches `AuthRestored`. Null means nothing was applied: nobody signed in, the request failed (the user stays), or a sign-in, sign-out, `setUser` or newer refresh landed meanwhile (theirs stays). A 401 or 403 about the current token signs out, except inside a running token refresh, which decides, and when nobody answered the refresh of that token (the user stays). Do not hand-write the request plus `setUser`: the race with a sign-out is what this handles. A guard that implements `Guard` without `BaseGuard` needs the `RefreshesUser` contract, else `UnsupportedError`. Never add a member to `Guard` itself: every class that implements it would stop compiling.
 
 ### Replacing the User
 
@@ -333,7 +333,10 @@ The `AuthInterceptor` automatically handles token refresh on 401:
 1. Guard returns 401 from API, **on a request that presented the token**
 2. Interceptor calls `Auth.refreshToken()`
 3. If successful, retries the original request once
-4. If refresh fails, calls `Auth.logout()` and user is redirected to login
+4. If the server refuses the refresh (a 4xx), or there is no refresh token, calls `Auth.logout()` and user is redirected to login
+5. If nobody answers it, keeps the session and hands the 401 back; the next refused request refreshes again
+
+Nobody answered means a lost connection, a timeout, a 5xx, a 408, a 429, a redirect, a 2xx without a token, or a token the vault refused to store. A user sync follows the same rule. An override of `refreshToken()` that calls `super` keeps the distinction; the `false` of any other override is a refusal, so throw there when no answer came.
 
 A 401 on a request that carried no auth header, or a token other than the one the guard holds now, does none of this. A call dispatched before a sign-in completed goes out anonymous and its refusal lands after the session exists, so reading it as a rejection logs out a session the server never saw. Only a credential the server was actually shown can end one.
 
@@ -341,18 +344,19 @@ A request refused on an older token while the guard holds a newer one keeps the 
 
 A refresh does not run for a session another browser tab replaced in the shared vault: `refreshToken()` returns false, the refused request is handed back with no retry and no logout, and the guard restores the stored session in the background. A token that tab only refreshed is the same session.
 
+Callers in one guard (`Auth.refreshToken()`, the interceptor, a user sync) share one refresh request and its answer. Inside a running refresh (an override of `refreshToken()`, an interceptor of its request) a refused `refreshUser()` answers null and a refused request is handed back, with no second refresh and no logout: that refresh decides. Two browser tabs that send the same refresh token at once both stay signed in: the refused one takes the token the other stored since it began and returns true, after one more read of the vault a second later when it is not stored yet. Only a browser waits that second; elsewhere, widget tests on the VM included, a refused refresh returns false at once. A direct `refreshToken()` that is refused returns false and does not sign out. When another tab had rotated the token before the refresh began, a refused refresh, or one that finds no refresh token stored, returns false but the guard holds that token, and the interceptor retries the request with it once before it signs out.
+
 The driver notes the credential as a request is made, so a session that starts right after the call does not change it. A request made without one takes the token held when it is sent, and an app interceptor registered before the auth one can still sign in or rotate the token. A rotation through `storeToken()` starts a new session: a request made just before it keeps the old token and gets no retry on the 401.
 
 Manual refresh:
 
 ```dart
-final refreshed = (Auth.guard() as BaseGuard).cachedToken;
-final success = await Auth.refreshToken();
-final stored = await Auth.getToken();
-// Another stored token is a session that replaced this one: leave it signed in
-if (!success && (stored == null || stored == refreshed)) {
-  await Auth.logout();
-  Route.to('/login');
+// False is no verdict: nobody may have answered. refreshUser() signs out only
+// when the server refuses the token, and only for a guard with a userEndpoint
+// (without one the next refused request decides).
+if (!await Auth.refreshToken()) {
+  await Auth.refreshUser<User>();
+  if (!Auth.check()) MagicRoute.to('/login');
 }
 ```
 
@@ -613,7 +617,7 @@ class User extends Model with Authenticatable {
 
 | Event | Fired | Data |
 |:------|:------|:-----|
-| `AuthLogin` | End of a successful `startSession` (token persisted, user set + cached). Not fired on a restore. Skipped when the session ended or was replaced while the user was being cached. | `user`, `guard` |
+| `AuthLogin` | End of a successful `startSession` (token persisted, user set + cached). Not fired on a restore. Skipped when the session ended or was replaced while the user was being cached; a newer copy of the same account does not skip it. | `user` (the one held then), `guard` |
 | `AuthLogout` | Every `logout()`, guest included, after the `stateNotifier` bump and before a rethrown Vault failure. Means "the in-memory session ended", not "the credentials are gone"; gate server-side release on `Auth.hasToken()`. | `user` (nullable for a guest), `guard` |
 | `AuthRestored` | API-confirmed sync only (the `/user` fetch of `BaseGuard`'s `restore()` and `refreshUser()`), never the cache-only step. | `user`, `guard`, `changed` (`false` when the synced user's `toMap()` deep-equals the held one; `true` when it moved, when none was held, and by default), `refreshed` (`true` when `refreshUser()` asked in a running session: a listener that remounts the app on a restore skips it) |
 | `GateAbilityDefined` | When ability is registered | `ability` |

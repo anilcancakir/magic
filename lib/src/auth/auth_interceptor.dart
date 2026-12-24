@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:dio/dio.dart' show FormData;
 
 import '../network/magic_response.dart';
@@ -8,6 +10,7 @@ import '../facades/config.dart';
 import '../facades/http.dart';
 import '../facades/log.dart';
 import 'guards/base_guard.dart';
+import 'guards/token_refresh_outcome.dart';
 
 /// Auth Interceptor.
 ///
@@ -16,6 +19,15 @@ import 'guards/base_guard.dart';
 class AuthInterceptor extends MagicNetworkInterceptor
     implements KeepsCredential {
   bool _isRefreshing = false;
+
+  /// The highest [MagicRequest.id] handed to [onRequest].
+  int _lastRequestId = 0;
+
+  /// The value of [_lastRequestId] when the last refresh that decided nothing
+  /// ended. The refresh was made for every request up to it: refused later, one
+  /// of them starts no other, or each request of a page would ask a server that
+  /// is down again. A request sent after it does.
+  int _undecidedThrough = 0;
 
   /// The credential a retry was sent with, which [onRequest] leaves in place.
   ///
@@ -73,6 +85,8 @@ class AuthInterceptor extends MagicNetworkInterceptor
   dynamic onRequest(MagicRequest request) {
     if (request.withoutSession) return request;
 
+    _lastRequestId = max(_lastRequestId, request.id ?? 0);
+
     final guard = Auth.guard();
     final pinned = _pinnedCredential;
 
@@ -116,9 +130,11 @@ class AuthInterceptor extends MagicNetworkInterceptor
   /// presented: an auth header on it is the caller's own, even one that equals
   /// the guard's token, and its refusal is the caller's to read.
   ///
-  /// This is the sibling of the rule [BaseGuard] already applies to a
-  /// transport failure: only the server may end a session, and only about a
-  /// credential it was actually shown.
+  /// The rule is that of [BaseGuard]: only the server may end a session, and
+  /// only about a credential it was actually shown. A refresh the server
+  /// refused (a 4xx) therefore signs out, while one that got no answer, a 5xx,
+  /// a 408, a 429 or an answer without a token leaves the session as it is. The
+  /// caller gets its 401, and the next request to be refused refreshes again.
   @override
   dynamic onError(MagicError error) async {
     if (!error.isUnauthorized) return error;
@@ -144,22 +160,48 @@ class AuthInterceptor extends MagicNetworkInterceptor
   /// new session) nor a retry (it would send this request with the new
   /// session's token). A retry answered after such a change is handed back
   /// refused too, since it may have gone out under the new session's token.
+  ///
+  /// A refused refresh signs out, unless the guard found a token another tab
+  /// had stored for the session: nobody has refused that one yet, so the retry
+  /// decides. After an undecided one that token is retried as well, but neither
+  /// refusal signs out. A guard that does not extend [BaseGuard] cannot say
+  /// why it failed, so its false is a refusal.
+  ///
+  /// The 401 of a request made inside a running refresh is that refresh's to
+  /// read, also when it has opened another session meanwhile.
   Future<dynamic> _refreshOrLogout(
     MagicError error,
     MagicRequest request,
   ) async {
-    if (_isRefreshing) return error;
+    final guard = Auth.guard();
+    if (_isRefreshing || (guard is BaseGuard && guard.isInsideRefresh)) {
+      return error;
+    }
+
+    final id = request.id;
+    if (id != null && id <= _undecidedThrough) return error;
 
     _isRefreshing = true;
 
     try {
-      final guard = Auth.guard();
       final epoch = guard is BaseGuard ? guard.sessionEpoch : null;
       bool sameSession() => guard is! BaseGuard || guard.sessionEpoch == epoch;
 
-      final refreshed = await (guard is BaseGuard
-          ? guard.refreshForRequest()
-          : guard.refreshToken());
+      final TokenRefreshOutcome outcome;
+      try {
+        if (guard is BaseGuard) {
+          outcome = await guard.refreshOutcome();
+        } else {
+          outcome = await guard.refreshToken()
+              ? TokenRefreshOutcome.refreshed
+              : TokenRefreshOutcome.refused;
+        }
+      } catch (_) {
+        // Undecided too, so the requests sent before it start no other.
+        if (sameSession()) _undecidedThrough = _lastRequestId;
+        rethrow;
+      }
+      final refused = outcome == TokenRefreshOutcome.refused;
 
       if (!sameSession()) {
         Log.debug('Auth: session changed during the refresh; not retrying');
@@ -167,22 +209,36 @@ class AuthInterceptor extends MagicNetworkInterceptor
         return error;
       }
 
-      if (!refreshed) {
-        Log.warning('Auth: Token refresh failed, logging out');
+      if (outcome == TokenRefreshOutcome.undecided) {
+        _undecidedThrough = _lastRequestId;
+      }
+
+      final current = guard is BaseGuard ? _currentCredential : null;
+      final untried =
+          current != null && current != _presentedCredential(request);
+
+      if (refused && !untried) {
+        Log.warning('Auth: Token refresh refused, logging out');
         await Auth.logout();
 
         return error;
       }
 
-      Log.info('Auth: Token refreshed, retrying request');
+      final hasTokenToTry = untried || outcome == TokenRefreshOutcome.refreshed;
+      if (current == null || !hasTokenToTry) return error;
 
-      final current = guard is BaseGuard ? _currentCredential : null;
-      if (current == null) return error;
+      Log.info('Auth: Retrying the request with the token held now');
 
       _pinnedCredential = current;
       final retried = await _retryRequest(_withCredential(request, current));
+      if (!sameSession()) return error;
 
-      return sameSession() ? retried ?? error : error;
+      if (refused && (retried?.unauthorized ?? false)) {
+        Log.warning('Auth: Token refresh refused, logging out');
+        await Auth.logout();
+      }
+
+      return retried ?? error;
     } catch (e) {
       Log.error('Auth: Error during token refresh: $e');
 

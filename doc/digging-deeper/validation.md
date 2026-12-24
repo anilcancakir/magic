@@ -8,6 +8,7 @@ Magic provides a client-side validation system that integrates with Flutter form
 - [Available Rules](#available-rules)
     - [Sizing a Numeric String](#sizing-a-numeric-string)
     - [The Url Rule](#the-url-rule)
+    - [The Password Rule](#the-password-rule)
     - [Custom Messages](#custom-messages)
 - [Form Requests](#form-request)
 - [Validating a Form Request Through a Controller](#validate-request)
@@ -156,6 +157,7 @@ Rules are evaluated in order. If any rule fails, validation stops and the error 
 | `Url()` | Valid http(s) address with a host | `[Url()]`, `[Url(schemes: ['https'])]` |
 | `Min(n)` | Minimum length/value | `[Min(8)]` |
 | `Max(n)` | Maximum length/value | `[Max(255)]` |
+| `Password.min(n)` | Length in characters, plus `letters()`, `mixedCase()`, `numbers()`, `symbols()` | `[Password.min(8).letters().numbers()]` |
 | `Confirmed()` | Must match `{field}_confirmation` | `[Confirmed()]` |
 | `Same('field')` | Must match another field | `[Same('password', valueGetter: ...)]` |
 | `Accepted()` | Must be true/1/"yes"/"on" | `[Accepted()]` |
@@ -183,6 +185,8 @@ Rules are evaluated in order. If any rule fails, validation stops and the error 
 'password': [Required(), Between(8, 64)],              // "12345678" passes: 8 characters
 ```
 
+A length counts code points, as PHP's `mb_strlen` does, so `🍋` is one character and `Max(10)` accepts ten of them. An emoji built from several code points, such as a family or a flag, counts as several, on the server too.
+
 The rules cannot see each other, so `Validator` and `FormValidator` pass the answer in through `SizeRule.passesSized`. A custom rule that sizes a value extends `SizeRule` to be read the same way; calling `passes()` on one directly, with no rule list around it, always sizes a string by its length.
 
 <a name="the-url-rule"></a>
@@ -201,6 +205,37 @@ It is not an RFC 3986 parser and does not try to be. It reaches no network, reso
 **The scheme allowlist is the part that matters.** `Uri.parse` accepts `javascript:alert(1)` and `file:///etc/passwd` without complaint; both have a scheme and parse cleanly. Nothing but the allowlist keeps them out of a field whose value becomes a request or a link. Narrow it to `['https']` for anything carrying a credential.
 
 Whitespace is rejected before parsing, because `Uri` does not treat it as an error: `Uri.tryParse('http://exa mple.com')` succeeds and percent-encodes the space into the host as `exa%20mple.com`, which no DNS lookup can resolve. Laravel's `url` rejects it too.
+
+<a name="the-password-rule"></a>
+### The Password Rule
+
+`Password` is the client side of Laravel's `Password::min(8)->letters()->mixedCase()->numbers()->symbols()`. Ask only for what your server asks for, so the form refuses exactly what the server would:
+
+```dart
+final Password password = Password.min(8).letters().mixedCase().numbers();
+
+'password': [Required(), password, Confirmed()],
+```
+
+| Condition | Asks for | Message key |
+|:---|:---|:---|
+| `min(n)` | At least `n` characters, counted as code points like PHP's `mb_strlen` (an emoji is one); `n` below 1 counts as 1 | `validation.min.string` |
+| `letters()` | A letter of any script (`\p{L}`) | `validation.password.letters` |
+| `mixedCase()` | An upper and a lower case letter (`\p{Lu}`, `\p{Ll}`) | `validation.password.mixed` |
+| `numbers()` | A number of any script (`\p{N}`) | `validation.password.numbers` |
+| `symbols()` | Punctuation, a symbol or a separator, a space included (`\p{P}`, `\p{S}`, `\p{Z}`) | `validation.password.symbols` |
+
+Every call returns a new rule, so a shared `Password.min(8)` is never changed by `base.symbols()`. `null` and empty pass, as with the other rules, so pair it with `Required()`; a value that is not a string fails. The length is always the string's own, also beside `Numeric()`.
+
+Laravel reports every unmet condition. A field here shows one message per rule, so it names the first unmet one, in the order of the table. `conditionsFor` answers each configured condition on its own, for a checklist that ticks as the person types (`null` and empty meet none):
+
+```dart
+final Map<PasswordCondition, bool> met = password.conditionsFor(typed);
+// {PasswordCondition.min: true, PasswordCondition.letters: true,
+//  PasswordCondition.mixedCase: false, PasswordCondition.numbers: true}
+```
+
+A [`messages` override](#custom-messages) is keyed by the last part of the failing condition's key: `string` for the minimum (as for `Min`), then `letters`, `mixed`, `numbers` and `symbols`.
 
 <a name="custom-messages"></a>
 ### Custom Messages
@@ -606,6 +641,12 @@ Define validation messages in your language files:
     },
     "confirmed": "The :attribute confirmation does not match.",
     "accepted": "The :attribute must be accepted.",
+    "password": {
+      "letters": "The :attribute field must contain at least one letter.",
+      "mixed": "The :attribute field must contain at least one uppercase and one lowercase letter.",
+      "numbers": "The :attribute field must contain at least one number.",
+      "symbols": "The :attribute field must contain at least one symbol."
+    },
     "uuid": "The :attribute must be a valid UUID.",
     "gt": {
       "numeric": "The :attribute must be greater than :value."

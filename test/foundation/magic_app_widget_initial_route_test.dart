@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:magic/magic.dart';
+// The barrel re-exports intl's `TextDirection`, which would win over Flutter's.
+import 'package:magic/magic.dart' hide TextDirection;
 
 /// Where [MagicApplication] starts: `initialRoute`, and the boot-phase
 /// [MaterialApp]s ignoring the browser's deep path.
@@ -47,7 +48,10 @@ void main() {
 
     await tester.pumpWidget(const MagicApplication(title: 'test'));
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('magic-boot-loading')),
+      findsOneWidget,
+    );
     final Object? error = tester.takeException();
     expect(
       isInitialRouteError(error),
@@ -294,7 +298,10 @@ void main() {
         await tester.pumpWidget(
           const MagicApplication(title: 'test', initialRoute: '/dashboard'),
         );
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('magic-boot-loading')),
+          findsOneWidget,
+        );
 
         await pushLink(tester, 'https://example.com/invite');
         vault.answer.complete();
@@ -356,6 +363,299 @@ void main() {
     }
   });
 
+  group('the boot screen', () {
+    const Key home = Key('home');
+    const Key mark = Key('boot-mark');
+    const ValueKey<String> loading = ValueKey<String>('magic-boot-loading');
+
+    final Map<Brightness, Color> grounds = <Brightness, Color>{
+      Brightness.light: const Color(0xFFF9FAFB),
+      Brightness.dark: const Color(0xFF07090C),
+    };
+
+    WindThemeData theme() => WindThemeData(
+      aliases: const <String, String>{
+        'bg-surface': 'bg-[#F9FAFB] dark:bg-[#07090C]',
+      },
+    );
+
+    void usePlatform(WidgetTester tester, Brightness brightness) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    }
+
+    /// Holds the theme preference read, which keeps the app booting.
+    _HeldVault holdVault() {
+      final _HeldVault vault = _HeldVault();
+      Magic.app.setInstance('vault', vault);
+      MagicRoute.page('/', () => const SizedBox(key: home));
+
+      return vault;
+    }
+
+    Future<void> finishBoot(WidgetTester tester, _HeldVault vault) async {
+      vault.answer.complete();
+      await tester.pumpAndSettle();
+    }
+
+    /// The colour the boot screen's page paints behind its content.
+    Color? ground(WidgetTester tester) => tester
+        .widget<Material>(
+          find
+              .descendant(
+                of: find.byKey(loading),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color;
+
+    testWidgets('shows the bootBuilder over the whole screen until the app has '
+        'booted', (tester) async {
+      final _HeldVault vault = holdVault();
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) => const ColoredBox(
+            key: mark,
+            color: Color(0xFF000000),
+            child: SizedBox(width: 10, height: 10),
+          ),
+        ),
+      );
+
+      expect(find.byKey(mark), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(mark)),
+        tester.view.physicalSize / tester.view.devicePixelRatio,
+      );
+
+      await finishBoot(tester, vault);
+
+      expect(find.byKey(mark), findsNothing);
+      expect(find.byKey(home), findsOneWidget);
+    });
+
+    testWidgets('builds the bootBuilder under the Wind theme, dark with the '
+        'platform', (tester) async {
+      usePlatform(tester, Brightness.dark);
+      final _HeldVault vault = holdVault();
+      Brightness? seen;
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          windTheme: theme(),
+          bootBuilder: (context) {
+            seen = context.windTheme.brightness;
+
+            return const WText('mark', className: 'text-black dark:text-white');
+          },
+        ),
+      );
+
+      expect(seen, Brightness.dark);
+      expect(
+        tester.widget<Text>(find.text('mark')).style?.color,
+        const Color(0xFFFFFFFF),
+      );
+      expect(ground(tester), grounds[Brightness.dark]);
+
+      await finishBoot(tester, vault);
+    });
+
+    for (final Brightness brightness in Brightness.values) {
+      testWidgets('is the empty ${brightness.name} ground of the theme without '
+          'a bootBuilder', (tester) async {
+        usePlatform(tester, brightness);
+        final _HeldVault vault = holdVault();
+
+        await tester.pumpWidget(
+          MagicApplication(title: 'test', windTheme: theme()),
+        );
+
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(ground(tester), grounds[brightness]);
+
+        await finishBoot(tester, vault);
+      });
+    }
+
+    testWidgets('stays on the platform ground when the parent rebuilds with a '
+        'new theme', (tester) async {
+      usePlatform(tester, Brightness.dark);
+      final _HeldVault vault = holdVault();
+
+      await tester.pumpWidget(
+        MagicApplication(title: 'test', windTheme: theme()),
+      );
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          windTheme: theme().copyWith(baseSpacingUnit: 8),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(ground(tester), grounds[Brightness.dark]);
+
+      await finishBoot(tester, vault);
+    });
+
+    /// Binds what `LocalizationServiceProvider` does, with [locale] loaded as
+    /// its boot leaves it.
+    Future<void> bootLocalisation(Locale locale) async {
+      Magic.singleton('translator', () => Translator.instance);
+      Magic.app.setInstance('localization.enabled', true);
+      Config.set('localization.supported_locales', <String>['en', 'ar', 'tr']);
+      addTearDown(Config.flush);
+      Translator.instance.setLoader(const _EmptyLoader());
+      await Translator.instance.load(locale);
+    }
+
+    testWidgets('gives way to the first page with no frame without a '
+        'Navigator, in a localised app', (tester) async {
+      await bootLocalisation(const Locale('en'));
+      final _HeldVault vault = holdVault();
+
+      await tester.pumpWidget(const MagicApplication(title: 'test'));
+      vault.answer.complete();
+      await tester.idle();
+
+      for (int frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          find.byType(Navigator),
+          findsWidgets,
+          reason: 'frame $frame after the boot is blank',
+        );
+      }
+
+      expect(find.byKey(loading), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byKey(home), findsOneWidget);
+    });
+
+    testWidgets('lays the bootBuilder out right to left in Arabic', (
+      tester,
+    ) async {
+      Config.set('localization.locale', 'ar');
+      Config.set('localization.supported_locales', <String>['en', 'ar']);
+      addTearDown(Config.flush);
+      final _HeldVault vault = holdVault();
+      TextDirection? seen;
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) {
+            seen = Directionality.of(context);
+
+            return const SizedBox();
+          },
+        ),
+      );
+
+      expect(seen, TextDirection.rtl);
+
+      await finishBoot(tester, vault);
+    });
+
+    testWidgets('draws the capitals of the loaded locale in the bootBuilder', (
+      tester,
+    ) async {
+      await bootLocalisation(const Locale('tr'));
+      final _HeldVault vault = holdVault();
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) =>
+              const WText('izleyici', className: 'uppercase'),
+        ),
+      );
+
+      expect(find.text('İZLEYİCİ'), findsOneWidget);
+
+      await finishBoot(tester, vault);
+    });
+
+    testWidgets('reports nothing for a language material_ui has no texts for', (
+      tester,
+    ) async {
+      Config.set('localization.locale', 'ku');
+      Config.set('localization.supported_locales', <String>['ku', 'en']);
+      addTearDown(Config.flush);
+      holdVault();
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) => const SizedBox(key: mark),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(mark), findsOneWidget);
+    });
+
+    testWidgets('leaves a deep link to the router', (tester) async {
+      tester.binding.platformDispatcher.defaultRouteNameTestValue = deepPath;
+      addTearDown(
+        tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
+      );
+      MagicRoute.page('/', () => const Text('home'));
+      MagicRoute.page(deepPath, () => const Text('incident form'));
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          bootBuilder: (context) => const SizedBox(key: mark),
+        ),
+      );
+
+      expect(find.byKey(mark), findsOneWidget);
+      expect(isInitialRouteError(tester.takeException()), isFalse);
+
+      await tester.pumpAndSettle();
+      expect(find.text('incident form'), findsOneWidget);
+    });
+
+    testWidgets('keeps its theme to itself: no callback, nothing saved, and '
+        'the app starts on the saved choice', (tester) async {
+      usePlatform(tester, Brightness.light);
+      final _HeldVault vault = holdVault();
+      await vault.put('theme_mode', 'dark');
+      final List<Brightness> changes = <Brightness>[];
+
+      await tester.pumpWidget(
+        MagicApplication(
+          title: 'test',
+          windTheme: theme(),
+          onThemeChanged: changes.add,
+        ),
+      );
+      usePlatform(tester, Brightness.dark);
+      await tester.pump();
+      usePlatform(tester, Brightness.light);
+      await tester.pump();
+      await finishBoot(tester, vault);
+
+      final WindThemeController controller = WindTheme.of(
+        tester.element(find.byKey(home)),
+      );
+      expect(controller.brightness, Brightness.dark);
+      expect(controller.data.syncWithSystem, isFalse);
+      expect(changes, isEmpty);
+      expect(
+        vault.recorded.where((entry) => entry.operation == 'put'),
+        hasLength(1),
+        reason: 'only the choice this test stored',
+      );
+    });
+  });
+
   testWidgets('the failure screen shows its own page on a deep link without an '
       'initial route error', (tester) async {
     tester.binding.platformDispatcher.defaultRouteNameTestValue = deepPath;
@@ -379,6 +679,14 @@ void main() {
       reason: 'the failure screen must not take the deep path as its route',
     );
   });
+}
+
+/// Keeps [Translator.load] off the asset bundle.
+class _EmptyLoader implements TranslationLoader {
+  const _EmptyLoader();
+
+  @override
+  Future<Map<String, dynamic>> load(Locale locale) async => <String, dynamic>{};
 }
 
 /// A delegate whose load waits for [answer].

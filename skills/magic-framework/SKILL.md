@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.47
+version: 0.4.53
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.16.1 | Skill v0.4.47 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.16.1 | Skill v0.4.53 (2026-12-24). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -69,7 +69,7 @@ void main() async {
 
 Lifecycle (`lib/src/foundation/magic.dart`): `Env.load()`, then `configFactories` evaluate, then `MagicApp.init` (config merge), then the web URL strategy when `routing.url_strategy == 'path'`, then core bindings, then providers `register()` (sync), then `await boot()` (async), then the router pre-builds, then ready.
 
-Use `configFactories` (not `configs`) whenever a config value reads `Env.get()`: `configs` is evaluated before Env is loaded. `MagicApplication` accepts `title`, `titleSuffix`, `windTheme`, `themeMode`, `locale`, `localizationsDelegates`, `onThemeChanged`, `onInit`, `initialRoute` and `builder`, which wraps the router like `MaterialApp.builder` so a layer above every page (a floating player) survives each navigation. `initialRoute` yields to a `setInitialLocation()` made before the router is built, a navigation issued since `Magic.init()` and a platform deep link.
+Use `configFactories` (not `configs`) whenever a config value reads `Env.get()`: `configs` is evaluated before Env is loaded. `MagicApplication` accepts `title`, `titleSuffix`, `windTheme`, `themeMode`, `locale`, `localizationsDelegates`, `onThemeChanged`, `onInit`, `initialRoute`, `bootBuilder` and `builder`, which wraps the router like `MaterialApp.builder` so a layer above every page (a floating player) survives each navigation. `bootBuilder` draws the boot screen under a `WindTheme` from `windTheme` (without it: the theme's empty page ground); it runs before `onInit`, outside the router, and before the saved theme is known, in the app's locale and direction but without `Lang.delegate` or the app's delegates. `initialRoute` yields to a `setInitialLocation()` made before the router is built, a navigation issued since `Magic.init()` and a platform deep link.
 
 ## 3. Mental model: Laravel to magic, and where it diverges
 
@@ -277,7 +277,7 @@ await user.save();
 
 Override `attributes()` (`{'url': 'Server address'}`) to name a field for `:attribute` in this request's messages ahead of the global `attributes.<key>`.
 
-Rules: `Required`, `Email`, `Min(n)`, `Max(n)`, `Confirmed`, `Same(other)`, `Accepted`, `In<T>(values)` (primitives), `InList<T extends Enum>(values, {caseInsensitive, wire})` (enums), `Unique(endpoint, {field, debounce})`. Async rules implement `AsyncRule.passesAsync` and run through `Validator.make(data, rules).validateAsync()`. `Unique` debounces (400 ms by default), passes on a network error and discards stale calls; swap the backend with `.via(resolver)`. More rules (`Numeric`, `Between`, `Regex`, `Date`, `Nullable`, `RequiredIf`, `ArrayRule` and others) are in `doc/digging-deeper/validation.md`.
+Rules: `Required`, `Email`, `Min(n)`, `Max(n)`, `Password.min(n)` (`letters`, `mixedCase`, `numbers`, `symbols`; `conditionsFor` for a checklist), `Confirmed`, `Same(other)`, `Accepted`, `In<T>(values)` (primitives), `InList<T extends Enum>(values, {caseInsensitive, wire})` (enums), `Unique(endpoint, {field, debounce})`. Async rules implement `AsyncRule.passesAsync` and run through `Validator.make(data, rules).validateAsync()`. `Unique` debounces (400 ms by default), passes on a network error and discards stale calls; swap the backend with `.via(resolver)`. More rules (`Numeric`, `Between`, `Regex`, `Date`, `Nullable`, `RequiredIf`, `ArrayRule` and others) are in `doc/digging-deeper/validation.md`.
 
 A controller with `ValidatesRequests` calls `validateRequest` or `validateRequestAsync`, not `FormRequest.validate()` directly: the latter never touches `validationErrors`, so the controller's error bag, its repaint and the stale-error clear on resubmit are skipped. Both run the same authorize and prepare sequence and return the full prepared map, not the rule-filtered one; use `validateRequestAsync` when `rules()` contains an `AsyncRule`.
 

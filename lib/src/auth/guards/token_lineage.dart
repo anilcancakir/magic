@@ -67,11 +67,18 @@ class TokenLineage {
   }
 
   /// Whether the vault records [stored] as a token of the session [held] is of.
+  ///
+  /// The record is then the newest this guard knows. Without it the stamp of
+  /// [stored] would miss the session's first token, and match nothing once the
+  /// record has dropped [stored] itself. [held] may be gone from it already.
   Future<bool> joins(String held, String stored) async {
     final record = await _read();
-
-    return record.contains(_fingerprint(stored)) &&
+    final joined =
+        record.contains(_fingerprint(stored)) &&
         stampFor(held).any(record.contains);
+    if (joined) _known = <String>{...record, _fingerprint(held)}.toList();
+
+    return joined;
   }
 
   /// Record that [to] takes over the session of [from], before [to] is stored.
