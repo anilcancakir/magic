@@ -203,6 +203,33 @@ void main() {
     expect(find.text('home 1 at /'), findsOneWidget);
   });
 
+  testWidgets('the page that is leaving may move its child meanwhile', (
+    WidgetTester tester,
+  ) async {
+    final ValueNotifier<bool> isWide = ValueNotifier<bool>(false);
+    addTearDown(isWide.dispose);
+    await pumpApp(
+      tester,
+      tabs: (Widget child) => Material(
+        child: ValueListenableBuilder<bool>(
+          valueListenable: isWide,
+          builder: (_, bool wide, _) =>
+              wide ? Center(child: child) : SizedBox(child: child),
+        ),
+      ),
+    );
+
+    MagicRoute.to('/plain');
+    await halfway(tester);
+    MagicRoute.to('/');
+    await tester.pump();
+    isWide.value = true;
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('home 1 at /'), findsOneWidget);
+  });
+
   for (final (String how, void Function() leave) in <(String, void Function())>[
     ('replaced', () => MagicRoute.replace('/plain')),
     ('left', () => MagicRoute.to('/plain')),

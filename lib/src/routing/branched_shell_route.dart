@@ -181,27 +181,38 @@ class _BranchPlaceState extends State<BranchPlace> {
     _stackChanges.addListener(_compareStack);
   }
 
+  /// A layout that moves its child while its page is leaving mounts this state
+  /// anew, after the change that let go of the page.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ModalRoute<Object?>? page = ModalRoute.of(context);
+    if (_hasToLetGo(page)) _left = page;
+  }
+
   @override
   void dispose() {
     _stackChanges.removeListener(_compareStack);
     super.dispose();
   }
 
-  /// A page that is leaving never comes back: a shell in the stack is another
-  /// page then, even under the same page key.
   void _compareStack() {
     final ModalRoute<Object?>? page = ModalRoute.of(context);
-    if (page == null || page == _left || page.isActive) return;
-    if (!widget.isInStack()) return;
+    if (page != _left && _hasToLetGo(page)) setState(() => _left = page);
+  }
+
+  /// Whether [page] has to let go. One that is leaving never comes back: a
+  /// shell in the stack is another page then, even under the same page key.
+  bool _hasToLetGo(ModalRoute<Object?>? page) {
+    if (page == null || page.isActive || !widget.isInStack()) return false;
 
     // Beneath another page the new one mounts only once that page has finished
     // its entrance, in the frame that takes this one away, unless this one was
     // popped and goes when its own animation ends. Letting go before would
     // leave the branches without a place, which ends them.
     final bool isPopped = !(page.animation?.isForwardOrCompleted ?? true);
-    if (!isPopped && !widget.isOnTop()) return;
 
-    setState(() => _left = page);
+    return isPopped || widget.isOnTop();
   }
 
   @override
