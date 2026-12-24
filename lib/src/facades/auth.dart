@@ -195,7 +195,8 @@ class Auth {
   ///
   /// Answers the new user, or null when nothing was applied. A failed request
   /// leaves the user alone; a 401 or a 403 ends the session, as it does for
-  /// [restore]. See `BaseGuard.refreshUser` for what drops an answer.
+  /// [restore], except a 401 whose token refresh nobody answered, which keeps
+  /// the user. See `BaseGuard.refreshUser` for what drops an answer.
   ///
   /// Throws an [UnsupportedError] when the guard does not implement
   /// [RefreshesUser], which every guard that extends `BaseGuard` does.
