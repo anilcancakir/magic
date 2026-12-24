@@ -350,7 +350,7 @@ Leave `defaultStacked` off on web: `go()` already gives a working browser Back. 
 
 `back()` still prefers the native pop (after the web step back above), so the history fallback keeps covering unstacked routes. A second `back()` before the browser answers a step back does nothing, and a `to()`/`push()`/`replace()` issued meanwhile waits for it.
 
-On the web the browser's Back and Forward, and a `back()`/`backTo()` that steps the browser back, ask the `redirectTarget` of every page they bring back before one shows. A guard that throws keeps the page on screen, and `back()` can be called again. On a phone a pop asks nothing.
+On the web the browser's Back and Forward, and a `back()`/`backTo()` that steps the browser back, ask the `redirectTarget` of every page they bring back before one shows. A guard that throws keeps the page on screen, and `back()` can be called again. On a phone `back()` asks the page at the base only, and `backTo()` to a page in the stack, a swipe or `Navigator.pop` asks nothing.
 
 `toNamed()` resolves the name to a location and hands it to `to()`, so a stacked route pushes whichever verb reaches it. The page type is `MagicPlatformPage`, exported for a type check and never constructed by hand.
 

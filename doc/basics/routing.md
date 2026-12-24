@@ -687,7 +687,7 @@ MagicRoute.back(fallback: '/dashboard');
 On the web the browser's history keeps step with it:
 
 - The browser's own Back and Forward ask the `redirectTarget` of every page in the stack they bring back, once each and before one shows. The page a redirect leads to, or the page that stays when a guard throws, is a new browser entry.
-- `back()` and `backTo()` ask the pages beneath in the same way when they step the browser back. On a phone a pop does not ask the page it returns to.
+- `back()` and `backTo()` ask the pages beneath in the same way when they step the browser back. On a phone `back()` asks the page at the base only, and `backTo()` to a page in the stack, a swipe or `Navigator.pop` asks nothing.
 - When a guard throws on the way of `back()`, the page stays and the history keeps its record, so `back()` can be called again.
 - A change of the signed-in user while a page is being asked is followed: the pages are asked again, up to five times, and when a guard then throws, the page that stays is asked as on any auth change.
 - `back()` from a page `to()` opened steps the browser back when the entry before is known to be the page it was opened from. Settings, `to('/auth/login')`, `back()` leaves `[/settings, /auth/login]` with `/settings` current, so the browser's Back does not reopen the sign-in page; Forward does.
