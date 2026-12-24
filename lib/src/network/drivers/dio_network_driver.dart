@@ -13,13 +13,17 @@ import '../magic_response.dart';
 /// The Dio-based Network Driver.
 ///
 /// Translates between Dio types and Magic types for interceptors.
-class DioNetworkDriver implements NetworkDriver, SendsRequests {
+class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
   /// Where a request's id travels in [RequestOptions.extra], so every hop
   /// that only sees Dio's options (an error, a response) can still name it.
   static const String _requestIdKey = 'magic.request_id';
 
   /// Where a request's [_CredentialNote] travels in [RequestOptions.extra].
   static const String _credentialKey = 'magic.credential';
+
+  /// Where [MagicRequest.withoutSession] travels in [RequestOptions.extra],
+  /// which every interceptor, attempt and error of the request shares.
+  static const String _withoutSessionKey = 'magic.without_session';
 
   /// Where the [MagicNetworkFailure] of an interceptor's own answer travels in
   /// [Response.extra]: Dio's response has nowhere else to say why it is empty.
@@ -117,6 +121,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
           queryParameters: options.queryParameters,
           id: _requestId(options),
           keptCredential: note?.kept,
+          withoutSession: _isWithoutSession(options),
         );
 
         final result = await interceptor.onRequest(magicRequest);
@@ -150,6 +155,7 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
           data: error.requestOptions.data,
           queryParameters: error.requestOptions.queryParameters,
           id: _requestId(error.requestOptions),
+          withoutSession: _isWithoutSession(error.requestOptions),
         );
 
         MagicResponse? magicResponse;
@@ -381,7 +387,10 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
         options: Options(
           method: request.method,
           headers: request.headers,
-          extra: _noteCredential(),
+          // No credential is noted for a request that is to carry none.
+          extra: request.withoutSession
+              ? {_withoutSessionKey: true}
+              : _noteCredential(),
           connectTimeout: options.timeout,
           // Dio's web adapter warns about a send timeout with nothing to send.
           sendTimeout: request.data == null ? null : options.timeout,
@@ -505,6 +514,9 @@ class DioNetworkDriver implements NetworkDriver, SendsRequests {
 
   int? _requestId(RequestOptions options) =>
       options.extra[_requestIdKey] as int?;
+
+  static bool _isWithoutSession(RequestOptions options) =>
+      options.extra[_withoutSessionKey] == true;
 
   /// The [RequestOptions.extra] of a request being made now.
   Map<String, dynamic>? _noteCredential() {
