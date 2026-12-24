@@ -69,7 +69,7 @@ if (Auth.check()) {
 
 **Restoration process:**
 1. Load token from Vault (secure storage)
-2. Load user from local cache (instant UI); it holds the user's `toMap()` with an enum as its name (one with its own `toJson()` in that form, which `EnumCast` cannot read back). A user that cannot be cached leaves no other user behind, while an older copy of the same one stays
+2. Load user from local cache (instant UI); it holds the user's `toMap()` with an enum as its name (one with its own `toJson()` in that form, which `EnumCast` cannot read back). A user that cannot be cached leaves no other user behind, while an older copy of the same one stays. The stored user carries a SHA-256 of its token (`_magic_session` in the JSON), and one from another session (a second browser tab signed in to another account) is ignored as if nothing were cached; a user that tab already holds is dropped in the turn the token changes, so `Auth.check()` is false and `Auth.id()` null until the cached user is read, with one notification at the end of it. A token refresh keeps the cached and the held user. A stored user without the key, from an earlier version or seeded by a test, is always read
 3. Fetch fresh user from API endpoint in background (syncs data)
 
 If API sync fails, the cached user remains authenticated. A sign-in or sign-out that lands while it is in the air wins over a late 401 or 200 about the restored token; a token refresh does not count as one, so a 200 under the refreshed token is still applied, and a 401 or 403 about a replaced token is re-checked once under the current one.
@@ -322,7 +322,7 @@ await Auth.login({
 
 The `login()` method extracts tokens from the data map and persists them securely. On subsequent API calls, the `AuthInterceptor` automatically injects the token into request headers.
 
-A custom `BaseGuard` implements `login()` with `await startSession(user, token: ..., refreshToken: ...)`, not `storeToken` then `setUser`: `startSession` marks the session as opened before its first await, so a boot sync answering mid-sign-in ignores its answer instead of applying the previous account or logging out the new token.
+A custom `BaseGuard` implements `login()` with `await startSession(user, token: ..., refreshToken: ...)`, not `storeToken` then `setUser`: `startSession` marks the session as opened before its first await, so a boot sync answering mid-sign-in ignores its answer instead of applying the previous account or logging out the new token. An app killed between `storeToken` and `cacheUser` also restores the earlier user beside the new token.
 
 ### Token Refresh
 
@@ -337,14 +337,19 @@ A 401 on a request that carried no auth header, or a token other than the one th
 
 A request refused on an older token while the guard holds a newer one keeps the session but is handed back refused, never replayed: a rotation and a different account signing in look the same from the interceptor, so the caller re-issues if its request still stands. A guard that does not extend `BaseGuard` is judged on whether the `auth.token.header` header was present at all, so a cookie-based or differently headered guard stays signed in on a 401 and must end its own session.
 
+A refresh does not run for a session another browser tab replaced in the shared vault: `refreshToken()` returns false, the refused request is handed back with no retry and no logout, and the guard restores the stored session in the background. A token that tab only refreshed is the same session.
+
 The driver notes the credential as a request is made, so a session that starts right after the call does not change it. A request made without one takes the token held when it is sent, and an app interceptor registered before the auth one can still sign in or rotate the token. A rotation through `storeToken()` starts a new session: a request made just before it keeps the old token and gets no retry on the 401.
 
 Manual refresh:
 
 ```dart
+final refreshed = (Auth.guard() as BaseGuard).cachedToken;
 final success = await Auth.refreshToken();
-if (!success) {
-  // Refresh failed, user is logged out
+final stored = await Auth.getToken();
+// Another stored token is a session that replaced this one: leave it signed in
+if (!success && (stored == null || stored == refreshed)) {
+  await Auth.logout();
   Route.to('/login');
 }
 ```
