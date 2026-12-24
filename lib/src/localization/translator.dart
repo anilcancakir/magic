@@ -512,18 +512,25 @@ class Translator extends ChangeNotifier {
 
   /// Substitutes every `:name` in [sentence] from [replace].
   ///
-  /// A plain `replaceAll` with no word boundary, so `:count` inside `:counts`
-  /// is replaced too. That is Laravel's behaviour and it is what lets a
-  /// catalogue abut a unit to its number, which several languages need.
+  /// One pass over the sentence, taking the longest matching key at each `:`,
+  /// as Laravel's `strtr` does: `:first` never eats into `:first_day`, the
+  /// order of the map does not matter, and a value that holds `:other` is not
+  /// replaced again. There is no word boundary, so `:count` inside `:counts`
+  /// is replaced when no longer key matches, which lets a catalogue abut a
+  /// unit to its number.
   String _replace(String sentence, Map<String, dynamic>? replace) {
-    if (replace == null) return sentence;
+    // An empty alternation would match every `:`.
+    if (replace == null || replace.isEmpty) return sentence;
 
-    var out = sentence;
-    for (final entry in replace.entries) {
-      out = out.replaceAll(':${entry.key}', entry.value.toString());
-    }
+    // A RegExp takes the first alternative that matches, so longest goes first.
+    final keys = replace.keys.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    final placeholder = RegExp(':(${keys.map(RegExp.escape).join('|')})');
 
-    return out;
+    return sentence.replaceAllMapped(
+      placeholder,
+      (match) => replace[match[1]].toString(),
+    );
   }
 
   /// Get a translation by key, choosing the form that suits [number].

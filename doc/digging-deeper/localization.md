@@ -213,6 +213,13 @@ String trans(String key, [Map<String, dynamic>? replace])
 - Returns the key itself if neither catalogue defines it
 - Replaces `:param` placeholders with provided values
 
+Placeholders are replaced in one pass over the sentence, taking the longest
+matching key at each `:`, as in Laravel. So `:first` never eats into
+`:first_day`, the order of the map does not matter, and a value that holds
+`:other` is not replaced again. There is no word boundary: with only `count`
+given, `:counts` renders the number followed by `s`. `transChoice` replaces
+the same way.
+
 The fallback catalogue is loaded once, alongside the locale's own, and the
 locale's strings are layered over it. A fallback that will not load is a
 logged warning rather than a failure: the locale's own strings still render.
