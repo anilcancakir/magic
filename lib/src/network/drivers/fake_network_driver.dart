@@ -40,7 +40,7 @@ class StrayRequestException extends StateError implements Exception {
 /// final response = await fake.get('/users/42');
 /// fake.assertSent((r) => r.url.contains('users'));
 /// ```
-class FakeNetworkDriver implements NetworkDriver, SendsRequests {
+class FakeNetworkDriver implements NetworkDriver, LeavesSessionOut {
   /// Recorded request/response pairs.
   final List<(MagicRequest, MagicResponse)> recorded = [];
 

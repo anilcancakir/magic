@@ -33,8 +33,11 @@ class _MagicTitleState extends State<MagicTitle> {
     _setOverride(widget.title);
   }
 
-  void _setOverride(String? title) =>
-      MagicRouter.instance.setTitleOverride(title, branch: _branch);
+  void _setOverride(String? title) => MagicRouter.instance.setTitleOverride(
+    title,
+    branch: _branch,
+    owner: this,
+  );
 
   @override
   void didUpdateWidget(covariant MagicTitle oldWidget) {

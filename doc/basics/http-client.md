@@ -14,6 +14,7 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
 - [Timeout and Retry](#timeout-and-retry)
     - [A Timeout for One Request](#a-timeout-for-one-request)
     - [Retrying a Read](#retrying-a-read)
+- [A Request Without the Session](#a-request-without-the-session)
 - [RESTful Resources](#restful-resources)
 - [Paginated Collections](#paginated-collections)
     - [A Source That Is Not a URL](#a-source-that-is-not-a-url)
@@ -254,7 +255,30 @@ The wait after the first attempt is 200 ms, or the `delay` you pass, and it doub
 Every attempt also carries the headers that one `onRequest` wrote. When another request refreshes the token during a wait, the next attempt still presents the old one, is refused with a 401 and is not sent again: the caller reads the 401.
 
 > [!NOTE]
-> `Http.patch`, `Http.timeout`, `Http.retry` and an `Http.delete` with `data` or a `query` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other call keeps working.
+> `Http.patch`, `Http.timeout`, `Http.retry` and an `Http.delete` with `data` or a `query` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other call keeps working. `Http.withoutSession` needs [a further contract](#a-request-without-the-session).
+
+<a name="a-request-without-the-session"></a>
+## A Request Without the Session
+
+A sign-in can be sent while a session is already open, a guest's for example. It says nothing about that session, so it must not carry its token, and a refused password must not end it. `Http.withoutSession` sends such a request:
+
+```dart
+final response = await Http.withoutSession.post('/auth/login', data: {
+  'email': email,
+  'password': password,
+});
+```
+
+- The guard's token is not attached, whoever signs in or out while the request is on its way.
+- A 401 comes back to you as it is: no token refresh, no retry, no sign-out.
+- An auth header you pass yourself in `headers` is sent as you wrote it. Its 401 is yours to read too, and never touches the open session.
+- Your own interceptors still run, so a tenant header or tracing stays. They can read `request.withoutSession`; an interceptor of yours that attaches a session's credential has to skip such a request, as `AuthInterceptor` does. One that sends the request again itself has to use `Http.withoutSession` for it.
+- A cookie is not removed: the browser, or a cookie jar of yours, still sends the one it holds for that address.
+
+It is a `PendingRequest`, so it takes the same verbs and combines with `timeout` and `retry` in any order. The next ordinary request carries the token again.
+
+> [!WARNING]
+> `Http.withoutSession` needs a driver that implements `LeavesSessionOut`, as `DioNetworkDriver` and `FakeNetworkDriver` do. With any other the call throws an `UnsupportedError` and sends nothing, so the token never goes out unnoticed. `LeavesSessionOut` extends `SendsRequests` and adds no member: implement it on a driver of your own once it copies `withoutSession` onto every `MagicRequest` it builds for its interceptors.
 
 <a name="restful-resources"></a>
 ## RESTful Resources
@@ -729,6 +753,7 @@ The fake ignores `Http.timeout()`: stub a `timeout` failure rather than a slow a
 | Showing `response.errorMessage` or `response.firstError` on a screen | Show `response.userMessage ?? yourCopy`: the first two carry the HTTP client's and the framework's own English text |
 | `Http.retry(3).post(...)` | Throws a `StateError`: a repeated write may act twice. Retry a `get`, or let the user send the write again |
 | Expecting `retry(3)` to mean three more attempts | It is the total: one request and at most two repeats |
+| Building a second driver so that a public sign-in leaves the open session's token out | Send it with `Http.withoutSession`: a second driver also loses your own interceptors |
 | `Http.fake()` with a callback that may answer `null`, or with a map of callbacks | Throws an `ArgumentError`: pass one callback that answers a `MagicResponse` from every branch, or a map of responses |
 | Passing a file path to `Http.upload()` without a `try`/`catch` | The files are read before the request, outside the driver's `DioException` handling, so an unreadable path throws a `FileSystemException`. Catch it around `upload()` |
 | Looking for `Http.addInterceptor` or passing a Dio `Interceptor` to the driver | Extend `MagicNetworkInterceptor` and call `addInterceptor` on `Magic.make<NetworkDriver>('network')`; reach Dio's own types through `DioNetworkDriver.configureDriver` |

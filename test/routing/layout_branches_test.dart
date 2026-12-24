@@ -432,6 +432,301 @@ void main() {
       expect(MagicRoute.currentTitle, 'Home of Ann');
     });
 
+    /// A page above the first layout, with [title] on its `MagicTitle` when
+    /// given, and a route title of its own name.
+    void registerCover(String name, {String? title}) => MagicRoute.page(
+      '/$name',
+      () => title == null
+          ? Text(name)
+          : MagicTitle(title: title, child: Text(name)),
+    ).title('Route $name').stacked();
+
+    Future<void> back(WidgetTester tester) async {
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+    }
+
+    for (final (String how, String? widgetTitle) in [
+      ('a MagicTitle', 'Cover'),
+      ('setTitle()', null),
+    ]) {
+      testWidgets('leaves the title $how set on a page above the first', (
+        tester,
+      ) async {
+        registerCover('cover', title: widgetTitle);
+        register();
+        registerShop();
+        await mount(tester);
+        await go(tester, '/cover');
+        if (widgetTitle == null) MagicRoute.setTitle('Cover');
+
+        await go(tester, '/shop');
+        expect(MagicRoute.currentTitle, isNot('Cover'));
+        await back(tester);
+        expect(MagicRoute.currentTitle, 'Cover');
+
+        await back(tester);
+        expect(MagicRoute.currentTitle, 'Home');
+      });
+    }
+
+    testWidgets('gives each page above a layout its own title back', (
+      tester,
+    ) async {
+      registerCover('cover', title: 'Cover');
+      registerCover('second');
+      register();
+      registerShop();
+      MagicRoute.group(
+        layout: (child) => _TabLayout(tabs: 1, child: child),
+        branches: ['/archive'],
+        routes: () => MagicRoute.page(
+          '/archive',
+          () => const _Scrolling('archive'),
+        ).stacked(),
+      );
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      MagicRoute.setTitle('Shop of Ann');
+      await go(tester, '/second');
+      MagicRoute.setTitle('Second');
+      await go(tester, '/archive');
+
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Second');
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Shop of Ann');
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Cover');
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Home');
+    });
+
+    testWidgets('keeps the title of a page as those above it close at once', (
+      tester,
+    ) async {
+      registerCover('cover', title: 'Cover');
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await go(tester, '/second');
+
+      MagicRoute.backTo('/cover');
+      await tester.pumpAndSettle();
+
+      expect(find.text('second'), findsNothing);
+      expect(MagicRoute.currentTitle, 'Cover');
+    });
+
+    testWidgets('forgets the title of a page that closed while hidden', (
+      tester,
+    ) async {
+      MagicRoute.page('/plain', () => const Text('plain')).title('Plain');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/plain');
+      MagicRoute.setTitle('Plain of Ann');
+      await go(tester, '/shop');
+      expect(MagicRoute.currentTitle, isNot('Plain of Ann'));
+
+      await go(tester, '/shop/cart');
+      expect(find.text('plain', skipOffstage: false), findsNothing);
+      await go(tester, '/plain');
+
+      expect(MagicRoute.currentTitle, 'Plain');
+    });
+
+    for (final (String how, String? widgetTitle, String kept) in [
+      ('drops the title set by hand on', null, 'Route cover'),
+      ('keeps the MagicTitle of', 'Cover', 'Cover'),
+    ]) {
+      testWidgets('a sign-in $how a page it covers', (tester) async {
+        registerCover('cover', title: widgetTitle);
+        register();
+        registerShop();
+        await mount(tester);
+        await go(tester, '/cover');
+        if (widgetTitle == null) MagicRoute.setTitle('Cover of Ann');
+        await go(tester, '/shop');
+
+        await Auth.login(const {'token': 't'}, _User(2));
+        await tester.pumpAndSettle();
+        await back(tester);
+
+        expect(MagicRoute.currentTitle, kept);
+      });
+    }
+
+    testWidgets('never takes the title of a page still closing for the one '
+        'beneath it', (tester) async {
+      registerCover('cover', title: 'Cover');
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/second');
+
+      MagicRoute.back();
+      await go(tester, '/shop');
+      await back(tester);
+
+      expect(find.text('cover'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Route cover');
+    });
+
+    testWidgets('leaves the title of a covered page when another page of the '
+        'same title closes', (tester) async {
+      registerCover('cover', title: 'Product');
+      registerCover('second', title: 'Product');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await go(tester, '/second');
+
+      await back(tester);
+      await back(tester);
+
+      expect(find.text('cover'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Product');
+    });
+
+    testWidgets('keeps the MagicTitle of a covered page over a sign-in after '
+        'another titled page closed', (tester) async {
+      registerCover('cover', title: 'Cover');
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await go(tester, '/second');
+      await back(tester);
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Cover');
+    });
+
+    testWidgets('leaves the page that got its title back to clear it', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isTitled = ValueNotifier(true);
+      addTearDown(isTitled.dispose);
+      MagicRoute.page(
+        '/cover',
+        () => ValueListenableBuilder<bool>(
+          valueListenable: isTitled,
+          builder: (_, bool value, _) => value
+              ? const MagicTitle(title: 'Cover', child: Text('cover'))
+              : const Text('cover'),
+        ),
+      ).title('Route cover').stacked();
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await go(tester, '/second');
+      await back(tester);
+      await back(tester);
+      expect(MagicRoute.currentTitle, 'Cover');
+
+      isTitled.value = false;
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Route cover');
+    });
+
+    testWidgets('keeps the title on top when a page it covers drops its own', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isTitled = ValueNotifier(true);
+      addTearDown(isTitled.dispose);
+      MagicRoute.page(
+        '/cover',
+        () => ValueListenableBuilder<bool>(
+          valueListenable: isTitled,
+          builder: (_, bool value, _) => value
+              ? const MagicTitle(title: 'Cover', child: Text('cover'))
+              : const Text('cover'),
+        ),
+      ).title('Route cover').stacked();
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await go(tester, '/second');
+
+      isTitled.value = false;
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Second');
+      await back(tester);
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Route cover');
+    });
+
+    testWidgets('keeps no title of a page opened later over the one that got '
+        'its own back', (tester) async {
+      registerCover('cover');
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await back(tester);
+
+      await go(tester, '/second');
+      MagicRoute.setTitle('Second by hand');
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Route cover');
+    });
+
+    for (final bool isSignIn in [false, true]) {
+      testWidgets('a MagicTitle that changes on a page it covers waits'
+          '${isSignIn ? ', also at a sign-in' : ''}', (tester) async {
+        final ValueNotifier<String> title = ValueNotifier('Cover of Ann');
+        addTearDown(title.dispose);
+        MagicRoute.page(
+          '/cover',
+          () => ValueListenableBuilder<String>(
+            valueListenable: title,
+            builder: (_, String text, _) =>
+                MagicTitle(title: text, child: const Text('cover')),
+          ),
+        ).title('Route cover').stacked();
+        register();
+        registerShop();
+        await mount(tester);
+        await go(tester, '/cover');
+        await go(tester, '/shop');
+        final String? over = MagicRoute.currentTitle;
+
+        if (isSignIn) await Auth.login(const {'token': 't'}, _User(2));
+        title.value = 'Cover of Bob';
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, over);
+        await back(tester);
+
+        expect(MagicRoute.currentTitle, 'Cover of Bob');
+      });
+    }
+
     testWidgets('closes for a page of the first, over its place', (
       tester,
     ) async {

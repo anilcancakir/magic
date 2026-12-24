@@ -6,10 +6,11 @@ import 'contracts/sends_requests.dart';
 import 'magic_request_options.dart';
 import 'magic_response.dart';
 
-/// A request with its own timeout or retry, waiting for a verb to send it.
+/// A request with its own options, waiting for a verb to send it.
 ///
-/// `Http.timeout` and `Http.retry` start one. It is immutable, so one instance
-/// can be kept and sent from many times; the driver is resolved on each send.
+/// `Http.timeout`, `Http.retry` and `Http.withoutSession` start one. It is
+/// immutable, so one instance can be kept and sent from many times; the driver
+/// is resolved on each send.
 ///
 /// ```dart
 /// final response = await Http.timeout(const Duration(seconds: 4))
@@ -18,18 +19,27 @@ import 'magic_response.dart';
 /// ```
 ///
 /// A verb throws an [UnsupportedError] when the bound driver does not
-/// implement [SendsRequests].
+/// implement [SendsRequests], and after [withoutSession] when it does not
+/// implement [LeavesSessionOut].
 @immutable
 class PendingRequest {
   final MagicRequestOptions _options;
 
-  const PendingRequest([this._options = const MagicRequestOptions()]);
+  /// Written on the [MagicRequest] each verb builds, which is where the driver
+  /// and its interceptors read it.
+  final bool _withoutSession;
+
+  const PendingRequest([
+    MagicRequestOptions options = const MagicRequestOptions(),
+  ]) : this._(options, false);
+
+  const PendingRequest._(this._options, this._withoutSession);
 
   /// Limit connecting, sending and each wait for data to [duration], on every
   /// attempt. A body that keeps arriving may take longer in all.
   /// [Duration.zero] means no limit.
   PendingRequest timeout(Duration duration) =>
-      PendingRequest(_options.copyWith(timeout: duration));
+      PendingRequest._(_options.copyWith(timeout: duration), _withoutSession);
 
   /// Send a [get] up to [times] times in total, while it ends in a transport
   /// failure ([MagicNetworkFailure.connection] or
@@ -38,8 +48,24 @@ class PendingRequest {
   /// [delay] is the wait after the first attempt, 200 ms unless given; see
   /// [MagicRequestOptions.delayBeforeRetry] for how it grows. The last answer
   /// is returned as it is.
-  PendingRequest retry(int times, {Duration? delay}) =>
-      PendingRequest(_options.copyWith(attempts: times, retryDelay: delay));
+  PendingRequest retry(int times, {Duration? delay}) => PendingRequest._(
+    _options.copyWith(attempts: times, retryDelay: delay),
+    _withoutSession,
+  );
+
+  /// Leave the open session out of the request, as a public sign-in sent while
+  /// a guest is signed in needs.
+  ///
+  /// `AuthInterceptor` attaches no credential to it, whatever signs in or out
+  /// on the way, and hands its 401 back without a refresh or a sign-out. An
+  /// auth header passed to the verb is sent as it is, and a 401 about it is the
+  /// caller's to read. Every other interceptor runs as usual and reads
+  /// [MagicRequest.withoutSession].
+  ///
+  /// ```dart
+  /// await Http.withoutSession.post('/auth/login', data: payload);
+  /// ```
+  PendingRequest get withoutSession => PendingRequest._(_options, true);
 
   /// Perform a GET request.
   Future<MagicResponse> get(
@@ -52,6 +78,7 @@ class PendingRequest {
         url: url,
         headers: headers ?? const {},
         queryParameters: query,
+        withoutSession: _withoutSession,
       ),
     );
   }
@@ -106,12 +133,22 @@ class PendingRequest {
         headers: headers ?? const {},
         data: data,
         queryParameters: query,
+        withoutSession: _withoutSession,
       ),
     );
   }
 
   Future<MagicResponse> _send(MagicRequest request) async {
     final Object driver = Magic.make<NetworkDriver>('network');
+
+    // First, as sending it unmarked would give the session's token away.
+    if (_withoutSession && driver is! LeavesSessionOut) {
+      throw UnsupportedError(
+        'Http.withoutSession needs a network driver that implements '
+        'LeavesSessionOut, and ${driver.runtimeType} does not.',
+      );
+    }
+
     if (driver is! SendsRequests) {
       throw UnsupportedError(
         'Http.patch, Http.timeout, Http.retry and Http.delete with data or a '

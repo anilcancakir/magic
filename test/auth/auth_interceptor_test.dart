@@ -540,6 +540,81 @@ void main() {
       expect(replays(), isEmpty);
     });
 
+    for (final String? refreshToken in ['b-refresh', null]) {
+      test('a write refused after another tab signed in '
+          '(${refreshToken == null ? 'without' : 'with'} a refresh token) is '
+          'handed back, and that session stays', () async {
+        _RefreshingGuard tab() => _RefreshingGuard(
+          userFactory: (data) => _User()..setRawAttributes(data, sync: true),
+        );
+        Auth.manager
+          ..extend('refreshing', (_) => tab())
+          ..forgetGuards();
+        guard = Auth.guard() as BaseGuard;
+        await guard.restore();
+        expect(guard.id(), 1);
+        await tab().login(<String, dynamic>{
+          'token': 'b-token',
+          'refresh_token': refreshToken,
+        }, _User()..setRawAttributes({'id': 2}, sync: true));
+
+        final error = MagicError(
+          request: MagicRequest(
+            url: '/notifications',
+            method: 'POST',
+            headers: <String, dynamic>{'Authorization': 'Bearer a-token'},
+            data: <String, dynamic>{'text': 'written before'},
+          ),
+          response: MagicResponse(data: null, statusCode: 401),
+        );
+        final result = await AuthInterceptor().onError(error);
+        await pumpEventQueue();
+
+        expect(identical(result, error), isTrue);
+        expect(http.recorded, isEmpty);
+        expect(guard.id(), 2);
+        expect(guard.cachedToken, 'b-token');
+        expect(await Vault.get('auth_token'), 'b-token');
+        expect(await Vault.get('refresh_token'), refreshToken);
+        expect(await Vault.get('auth_user'), contains('"id":2'));
+      });
+    }
+
+    test('a refused refresh does not end a session another tab opened during '
+        'it', () async {
+      holdRefresh = true;
+      refreshAnswer = MagicResponse(data: null, statusCode: 401);
+
+      final refusal = AuthInterceptor().onError(
+        _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
+      );
+      await refreshArrived.future;
+      await _RefreshingGuard().login(<String, dynamic>{
+        'token': 'b-token',
+        'refresh_token': 'b-refresh',
+      }, _User()..setRawAttributes({'id': 2}, sync: true));
+      refreshRelease.complete();
+
+      expect(await refusal, isA<MagicError>());
+      await pumpEventQueue();
+      expect(replays(), isEmpty);
+      expect(guard.cachedToken, 'b-token');
+      expect(await Vault.get('auth_token'), 'b-token');
+      expect(await Vault.get('refresh_token'), 'b-refresh');
+    });
+
+    test('a refusal after another tab signed out ends the session', () async {
+      await _RefreshingGuard().logout();
+
+      await AuthInterceptor().onError(
+        _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
+      );
+
+      expect(refreshCount, 0);
+      expect(guard.check(), isFalse);
+      expect(guard.cachedToken, isNull);
+    });
+
     test('a sign-out during the refresh request stays signed out', () async {
       holdRefresh = true;
 
@@ -627,14 +702,15 @@ void main() {
         // refresh-token write, so the next 401 refreshed with a token the
         // server had rotated away and the account was logged out.
         holdRefresh = true;
-        vault
-          ..holdReadKey = 'auth_token'
-          ..holdValue = 'a2-token';
+        vault.holdValue = 'a2-token';
 
         final refusal = AuthInterceptor().onError(
           _unauthorized(<String, dynamic>{'Authorization': 'Bearer a-token'}),
         );
         await refreshArrived.future;
+        // Armed only now: the refresh reads the stored token before it asks,
+        // and the read to hold is the restore's.
+        vault.holdReadKey = 'auth_token';
         final restoring = guard.restore();
         await vault.readTaken.future;
         refreshRelease.complete();
@@ -1098,13 +1174,11 @@ void main() {
       'a refresh that read a lost sign-in\'s refresh token stores nothing',
       () async {
         // The refresh started after the losing sign-in queued its refresh
-        // token, read it, and found the session unchanged when it answered:
-        // forgetting the sign-in's tokens did not end anything, so the
-        // refreshed pair was written back after the sign-out.
+        // token and read it. Forgetting the sign-in's tokens ends the session
+        // before the refresh asks, so no request is sent for it.
         vault
           ..holdRemoveKey = 'auth_token'
           ..holdValue = 's-refresh';
-        holdRefresh = true;
         refreshAnswer = MagicResponse(
           data: <String, dynamic>{
             'token': 's2-token',
@@ -1123,10 +1197,9 @@ void main() {
         final refreshing = guard.refreshToken();
         vault.release.complete();
         await Future.wait<void>([signingOut, signingIn]);
-        await refreshArrived.future;
-        refreshRelease.complete();
-        await refreshing;
 
+        expect(await refreshing, isFalse);
+        expect(refreshCount, 0);
         expect(guard.check(), isFalse);
         expect(guard.cachedToken, isNull);
         expect(await Vault.get('auth_token'), isNull);
