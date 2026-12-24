@@ -477,6 +477,10 @@ void main() async {
 
 A restore loads the cached user for a fast startup, then syncs with the API in the background. The cache holds the user's `toMap()` with an enum as its name, so `userFactory` reads the name back. An enum with a `toJson()` of its own is stored in that form instead, which `EnumCast` cannot read back unless it is the name. A user that cannot be cached leaves no other user behind, while an older copy of the same one stays.
 
+In a browser every tab shares the vault, while each tab holds its own user and token. A tab of one account can therefore cache its user after another tab signed in to a second account. The stored user carries a SHA-256 of the token it was cached under (`_magic_session` in the JSON), and a restore ignores one from another session: it waits for the sync, as it does when nothing is cached, and offline it shows nobody rather than the wrong person. A token refresh keeps the cached user, also when another tab made it or the app is killed during it. For that the guard stores the hashes of a session's tokens under the cache key plus `_tokens`, and a sign-out deletes them. A user stored by an earlier version has no hash and is restored as before.
+
+`cacheUser()` and `loadCachedUser()` do this for a custom guard too, with the token `BaseGuard` holds. A guard that keeps its credential elsewhere stores no hash, and neither does an override of `cacheUser()` that writes the entry itself: their user is always read. A token rotated through `storeToken()` keeps the cached user, until `cacheUser()` is given another account.
+
 A sign-in or a sign-out that completes while the sync is in the air wins: a late 401 about the restored token does not log out the new session, and a late 200 does not put the previous account back. A token refresh is not a new session, so a 200 that arrives under a refreshed token is still applied, and a 401 or 403 about a token that has since been refreshed is re-checked once under the current token, whose answer decides.
 
 If `userFactory` is not set on the guard, the cache load and API sync steps are skipped gracefully (no error is thrown). Set `userFactory` via `Auth.manager.setUserFactory()` (or pass it to `BaseGuard`'s constructor) during the boot phase to enable full session restore.
@@ -524,7 +528,7 @@ The write can answer late, so the call answers `false` when the user is not the 
 |:---|:---|
 | Nobody is signed in, or another account is (ids are compared as strings, and a user without an id matches nobody) | Nothing changes |
 | A sign-in is storing its token, or a sign-out is running | Nothing changes |
-| A restore found another token (another browser tab signed in), and its user is not known yet | Nothing changes |
+| A restore or a token refresh found another token (another browser tab signed in), and its user is not known yet | Nothing changes |
 | A sign-in or a sign-out began while the user was being cached | Theirs stays, in memory and in the cache. Listeners saw the user before that |
 | `setUser()` set another account while the user was being cached | That one stays in memory. Listeners saw the user before that |
 
