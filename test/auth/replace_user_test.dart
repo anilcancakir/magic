@@ -392,6 +392,129 @@ void main() {
       },
     );
 
+    test('stays when a restore was reading the older copy', () async {
+      final vault = holdingVault();
+      final driver = manualDriver();
+      await signIn();
+      final after = guard.user<_User>()!;
+      await guard.replaceUser(after);
+
+      // The same object again, changed in place, as `fill()` leaves it.
+      vault.holdGet = 'auth_user';
+      final restoring = guard.restore();
+      await vault.started.future;
+      after.setRawAttributes({'id': 1, 'name': 'After'}, sync: true);
+      final replacing = guard.replaceUser(after);
+      vault.release.complete();
+
+      expect(await replacing, isTrue);
+      await restoring;
+      expect(guard.user<_User>()?.name, 'After');
+      expect(await cachedName(), 'After');
+      expect(driver.requests, hasLength(1));
+    });
+
+    test(
+      'drops the account before a restored token, reading the cache',
+      () async {
+        final vault = holdingVault();
+        final driver = manualDriver();
+        await signIn();
+        // Another browser tab signed in as the second account.
+        await vault.put('auth_token', 'token-2');
+        await vault.put('auth_user', jsonEncode({'id': 2, 'name': 'Other'}));
+        vault.holdGet = 'auth_user';
+
+        final restoring = guard.restore();
+        await vault.started.future;
+        final replacing = guard.replaceUser(_user(1, 'After'));
+        vault.release.complete();
+
+        expect(await replacing, isFalse);
+        await restoring;
+        expect(guard.user<_User>()?.name, 'Other');
+        expect(await cachedName(), 'Other');
+
+        expect(await guard.replaceUser(_user(2, 'Edited')), isTrue);
+        expect(driver.requests, hasLength(1));
+      },
+    );
+
+    test(
+      'drops the account before a restored token until one is known',
+      () async {
+        final driver = manualDriver();
+        await signIn();
+        await Vault.put('auth_token', 'token-2');
+        await Vault.delete('auth_user');
+
+        // Nobody answers: the token's account stays unknown.
+        final offline = guard.restore();
+        await pumpEventQueue();
+        expect(await guard.replaceUser(_user(1, 'After')), isFalse);
+        driver.requests.single.complete(
+          Http.failure(MagicNetworkFailure.connection),
+        );
+        await offline;
+        expect(await guard.replaceUser(_user(1, 'After')), isFalse);
+        expect(await cachedName(), isNull);
+
+        final refreshing = guard.refreshUser<_User>();
+        driver.answer(1, 2, 'Other');
+        await refreshing;
+        expect(guard.user<_User>()?.name, 'Other');
+        expect(await guard.replaceUser(_user(2, 'Edited')), isTrue);
+      },
+    );
+
+    test('works again after a sign-out from a token not known yet', () async {
+      manualDriver();
+      await signIn();
+      await Vault.put('auth_token', 'token-2');
+      await guard.loadTokenToCache();
+      expect(await guard.replaceUser(_user(1, 'After')), isFalse);
+
+      await guard.logout();
+      await guard.login({'token': 'token-3'}, _user(1, 'Again'));
+
+      expect(await guard.replaceUser(_user(1, 'After')), isTrue);
+    });
+
+    test('answers false when another user was set during the write', () async {
+      final vault = holdingVault();
+      await signIn();
+      vault.holdPut = 'auth_user';
+
+      final replacing = guard.replaceUser(_user(1, 'After'));
+      await vault.started.future;
+      guard.setUser(_user(2, 'Other'));
+      vault.release.complete();
+
+      expect(await replacing, isFalse);
+    });
+
+    test('a sync it overtakes restores the newer user', () async {
+      final restored = _RecordingListener<AuthRestored>();
+      EventDispatcher.instance.register(AuthRestored, [() => restored]);
+      final vault = holdingVault();
+      await signIn();
+      vault.holdPut = 'auth_user';
+      // The sync confirms the held user; only the replacement changed it.
+      Http.fake({
+        'user': Http.response({'id': 1, 'name': 'Before'}),
+      });
+      final after = _user(1, 'After');
+
+      final refreshing = guard.refreshUser<_User>();
+      await vault.started.future;
+      final replacing = guard.replaceUser(after);
+      vault.release.complete();
+      await Future.wait([refreshing, replacing]);
+
+      expect(restored.received.single.user, same(after));
+      expect(restored.received.single.changed, isTrue);
+    });
+
     test('a sign-out during the cache write leaves nothing behind', () async {
       final vault = holdingVault();
       await signIn();

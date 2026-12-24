@@ -9,6 +9,9 @@ class SerialHoldingVault extends FakeVaultService {
   String? holdPut;
   String? holdRemove;
 
+  /// The key whose next read answers late, with the value it read at once.
+  String? holdGet;
+
   /// The value whose write fails as a locked keychain's does, or null.
   String? refuseValue;
 
@@ -27,7 +30,12 @@ class SerialHoldingVault extends FakeVaultService {
   });
 
   @override
-  Future<String?> get(String key) => _inOrder(() => super.get(key));
+  Future<String?> get(String key) => _inOrder(() async {
+    final value = await super.get(key);
+    if (key == holdGet) await _hold();
+
+    return value;
+  });
 
   @override
   Future<void> remove(String key) => _inOrder(() async {

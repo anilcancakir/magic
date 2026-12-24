@@ -508,9 +508,11 @@ The write can answer late, so the call answers `false` when the user is not the 
 |:---|:---|
 | Nobody is signed in, or another account is (ids are compared as strings, and a user without an id matches nobody) | Nothing changes |
 | A sign-in is storing its token, or a sign-out is running | Nothing changes |
+| A restore found another token (another browser tab signed in), and its user is not known yet | Nothing changes |
 | A sign-in or a sign-out began while the user was being cached | Theirs stays, in memory and in the cache. Listeners saw the user before that |
+| `setUser()` set another account while the user was being cached | That one stays in memory. Listeners saw the user before that |
 
-In every other case it answers `true`, also when the cache write failed: that is logged, and the older copy of the same account stays for the next start. Of two calls close together the last one stays. A restore's sync or an `Auth.refreshUser()` sent before the call is dropped when it answers, because it may have read the user as it was before the write.
+In every other case it answers `true`, also when the cache write failed: that is logged, and the older copy of the same account stays for the next start. Of two calls close together the last one stays, which is the last call and not the last write: when another change may have landed since the write was sent, call `Auth.refreshUser()` instead. A restore's sync or an `Auth.refreshUser()` sent before the call is dropped when it answers, because it may have read the user as it was before the write.
 
 `Auth.stateNotifier` moves once. `AuthRestored` is not dispatched, because a listener may remount the app on it while the page that made the write is still open. When the call drops the sync of a restore, no `AuthRestored` follows that restore until the next `Auth.refreshUser()` or `Auth.restore()`.
 
