@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-25
+
 ### BREAKING
 
 - **A title set with `MagicRoute.setTitle()` goes with the page it was set on.** It used to stay over the next pages when no `MagicTitle` cleared it. A `setTitle()` before a `to()` therefore no longer names the page that opens, and one title set for several pages shows on the first only. An overlay without a title no longer borrows the one of the page beneath: it shows the app's until its route gets a `.title()`. Set a title by hand from the page it names, in `initState` or later, or give the route a `.title()`; a page a layout with `branches:` can cover takes a `MagicTitle` instead, because a tab change mounts it again beneath the layout. (`lib/src/routing/magic_router.dart`, `lib/src/routing/title_manager.dart`, `doc/basics/routing.md`) [#482](https://github.com/anilcancakir/magic/issues/482), [#488](https://github.com/anilcancakir/magic/pull/488)
