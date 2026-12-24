@@ -53,10 +53,9 @@ enum PasswordCondition {
 class Password extends Rule {
   static final RegExp _letters = RegExp(r'\p{L}', unicode: true);
 
-  static final RegExp _mixedCase = RegExp(
-    r'(\p{Ll}+.*\p{Lu})|(\p{Lu}+.*\p{Ll})',
-    unicode: true,
-  );
+  static final RegExp _lowerCase = RegExp(r'\p{Ll}', unicode: true);
+
+  static final RegExp _upperCase = RegExp(r'\p{Lu}', unicode: true);
 
   static final RegExp _numbers = RegExp(r'\p{N}', unicode: true);
 
@@ -142,7 +141,14 @@ class Password extends Rule {
   bool _meets(PasswordCondition condition, String value) => switch (condition) {
     PasswordCondition.min => value.runes.length >= minLength,
     PasswordCondition.letters => _letters.hasMatch(value),
-    PasswordCondition.mixedCase => _mixedCase.hasMatch(value),
+    // Laravel looks for both cases on one line. Its single pattern takes
+    // seconds on a long run of one case, so each case is looked for alone.
+    PasswordCondition.mixedCase =>
+      value
+          .split('\n')
+          .any(
+            (line) => _lowerCase.hasMatch(line) && _upperCase.hasMatch(line),
+          ),
     PasswordCondition.numbers => _numbers.hasMatch(value),
     PasswordCondition.symbols => _symbols.hasMatch(value),
   };

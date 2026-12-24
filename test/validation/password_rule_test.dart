@@ -54,6 +54,22 @@ void main() {
       expect(check(rule, 'ΑΒΓΔΕΖΗΘ'), isFalse);
     });
 
+    test('mixedCase wants both cases on one line, as Laravel does', () {
+      final Password rule = Password.min(7).mixedCase();
+
+      expect(check(rule, 'abcd\nDEFG'), isFalse);
+      expect(check(rule, 'abcd\nefGH'), isTrue);
+      expect(check(rule, 'abcd\rDEFG'), isTrue);
+      expect(check(rule, 'abcd\u2028DEFG'), isTrue);
+    });
+
+    test('mixedCase answers at once for a long run of one case', () {
+      final Stopwatch watch = Stopwatch()..start();
+
+      expect(check(Password.min(8).mixedCase(), 'a' * 2000), isFalse);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+    });
+
     test('numbers accepts a digit of any script', () {
       final Password rule = Password.min(1).numbers();
 
