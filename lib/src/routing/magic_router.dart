@@ -302,12 +302,10 @@ class MagicRouter {
   >
   _branchPlaces = {};
 
-  /// The title of the `MagicTitle` mounted outside every branch, or null. That
-  /// can be one around the layout, which no page sets again.
-  String? _outerTitle;
-
-  /// The [TitleManager.overrideOwner] of [_outerTitle], the State that set it.
-  Object? _outerOwner;
+  /// Every `MagicTitle` mounted outside the branches, as a
+  /// [TitleManager.overrideOwner]. One around a layout keeps its title at a
+  /// sign-in, since it stays mounted and no page sets it again.
+  final Set<Object> _outerOwners = {};
 
   /// The page on top while no branch shows, by page key and location, or null.
   (LocalKey, String)? _topPage;
@@ -1020,9 +1018,12 @@ class MagicRouter {
         // beneath it after, so the page would otherwise overwrite the sheet:
         // the title, `currentPath` and the same-path check in `to()` would
         // all answer for the page, and a second `to()` would stack a second
-        // sheet. Only an overlay on top is special-cased; a page pushed over
-        // another shell keeps the documented last-built answer.
-        if (route.isOverlay || !_isOverlayOnTop()) {
+        // sheet. The same goes for a page under an open branch, which mounts
+        // again with the stack of its tab, while [_followBranches] recorded
+        // the page on top. Any other page pushed over a shell keeps the
+        // documented last-built answer.
+        if (route.isOverlay ||
+            !(_isOverlayOnTop() || _isUnderOpenBranch(state.pageKey))) {
           _currentState = state;
           _currentRoute = route;
 
@@ -1076,6 +1077,11 @@ class MagicRouter {
 
     return top != null && _overlayGoRoutes.contains(top.route);
   }
+
+  /// Whether the page keyed [key] lies beneath the one the open branch shows.
+  bool _isUnderOpenBranch(LocalKey key) =>
+      _shownBranch != null &&
+      _router!.routerDelegate.currentConfiguration.last.pageKey != key;
 
   /// Build the page with appropriate transition.
   ///
@@ -2415,7 +2421,10 @@ class MagicRouter {
     required LocalKey? page,
     required Object owner,
   }) {
+    GlobalKey<NavigatorState>? place = branch;
     if (branch == null) {
+      title == null ? _outerOwners.remove(owner) : _outerOwners.add(owner);
+
       // The title of a covered page changes where it waits, not on screen. One
       // that goes takes only its own away: another may have mounted in its
       // place first.
@@ -2442,33 +2451,55 @@ class MagicRouter {
         }
       }
 
+      // The title of a covered layout waits with the branch it shows. One that
+      // goes leaves a title a page of that branch set since.
+      place = _coveredBranchOf(page);
+      if (title == null &&
+          place != null &&
+          _branchPlaces[place]?.owner != owner) {
+        return;
+      }
+
       // A page above the shell disposes after its close animation, when the
       // open branch, or a page the layout covered, already has its title back.
       if (title == null &&
+          place == null &&
           (_shownBranch != null ||
               (_restoredPage != null && _restoredPage == _topPage)) &&
           TitleManager.instance.overrideOwner != owner) {
-        // Its own title goes with it all the same, or a tab with an equal one
-        // would keep that for the next person.
-        if (_outerOwner == owner) _outerTitle = null;
         return;
       }
-      _outerTitle = title;
-      _outerOwner = title == null ? null : owner;
     }
-    if (branch == null || branch == _shownBranch) {
+    if (place == null || place == _shownBranch) {
       TitleManager.instance.setOverride(title, owner: owner);
       return;
     }
 
-    final place = _branchPlaces[branch];
-    if (place != null) {
-      _branchPlaces[branch] = (
-        stack: place.stack,
+    final waiting = _branchPlaces[place];
+    if (waiting != null) {
+      _branchPlaces[place] = (
+        stack: waiting.stack,
         title: title,
         owner: title == null ? null : owner,
       );
     }
+  }
+
+  /// The branch of the layout whose page is keyed [page], when something shows
+  /// over that layout.
+  GlobalKey<NavigatorState>? _coveredBranchOf(LocalKey? page) {
+    if (!_hasBranches) return null;
+
+    return _router!.routerDelegate.currentConfiguration.matches
+        .whereType<ShellRouteMatch>()
+        .where(
+          (shell) =>
+              shell.route is BranchedShellRoute &&
+              shell.pageKey == page &&
+              shell.navigatorKey != _shownBranch,
+        )
+        .firstOrNull
+        ?.navigatorKey;
   }
 
   /// Follow the stack the delegate just took, in an app with branches.
@@ -2531,6 +2562,15 @@ class MagicRouter {
       title: place?.title,
       owner: place?.owner,
     );
+
+    // A shell beneath that mounts with this stack sets its titles while it is
+    // covered, and they need a place to wait in.
+    for (final GlobalKey<NavigatorState> branch in _branchesInStack()) {
+      _branchPlaces.putIfAbsent(
+        branch,
+        () => (stack: stack, title: null, owner: null),
+      );
+    }
     _restoreCoveredTitle();
     if (open == left) return;
 
@@ -2603,7 +2643,7 @@ class MagicRouter {
 
       final place = _branchPlaces.remove(branch)!;
       if (shown.contains(branch)) {
-        final bool isOuter = place.title == _outerTitle;
+        final bool isOuter = _outerOwners.contains(place.owner);
         _branchPlaces[branch] = (
           stack: place.stack,
           title: isOuter ? place.title : null,
@@ -2623,15 +2663,16 @@ class MagicRouter {
     if (_shownBranch == null) return;
 
     final TitleManager titles = TitleManager.instance;
-    if (titles.overrideTitle != _outerTitle) titles.setOverride(null);
+    if (!_outerOwners.contains(titles.overrideOwner)) titles.setOverride(null);
   }
 
-  /// The branch each shell in the stack on screen shows, covered shells
-  /// included. A shell never sits inside another one.
+  /// The branch each shell with branches in the stack on screen shows, covered
+  /// shells included. A shell never sits inside another one.
   Set<GlobalKey<NavigatorState>> _branchesInStack() => {
     for (final RouteMatchBase match
         in _router!.routerDelegate.currentConfiguration.matches)
-      if (match is ShellRouteMatch) match.navigatorKey,
+      if (match is ShellRouteMatch && match.route is BranchedShellRoute)
+        match.navigatorKey,
   };
 
   /// The pages a guard refused to the browser while the stack on screen may
