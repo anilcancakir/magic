@@ -169,8 +169,10 @@ void main() {
       const Nullable(),
       RequiredIf('other', 'value'),
       const ArrayRule(),
+      Password.min(8),
     ];
 
-    expect(rules, hasLength(14));
+    expect(rules, hasLength(15));
+    expect(PasswordCondition.values, hasLength(5));
   });
 }

@@ -212,6 +212,7 @@ export 'src/validation/rules/date.dart';
 export 'src/validation/rules/nullable.dart';
 export 'src/validation/rules/required_if.dart';
 export 'src/validation/rules/array_rule.dart';
+export 'src/validation/rules/password.dart';
 
 // Events
 export 'src/events/magic_event.dart';
