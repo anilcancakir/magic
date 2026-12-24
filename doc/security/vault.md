@@ -4,6 +4,7 @@ The `Vault` facade provides a simple interface for reading and writing sensitive
 
 - [Introduction](#introduction)
 - [macOS: Which Keychain](#macos-which-keychain)
+- [On the Flutter Tester](#on-the-flutter-tester)
 - [Storing Items](#storing-items)
 - [Retrieving Items](#retrieving-items)
 - [Removing Items](#removing-items)
@@ -18,6 +19,8 @@ The `Vault` facade provides a simple interface for securely storing sensitive da
 - **iOS**: Keychain
 - **macOS**: Keychain, the data protection one wherever the build may use it and the legacy login keychain where it may not. The vault chooses on first use; see below.
 - **Other platforms**: the store `flutter_secure_storage` provides
+
+An app run with `flutter run -d flutter-tester` is the exception: it has no secure store, and the vault [keeps its items in a file](#on-the-flutter-tester).
 
 <a name="macos-which-keychain"></a>
 ## macOS: Which Keychain
@@ -96,6 +99,18 @@ Two more consequences of the fallback:
 - The legacy keychain ties an item's access rule to the code signature that wrote it. An ad-hoc signature differs on every build, so after a rebuild each stored item can raise a system keychain prompt on the next launch, and the app waits behind it until someone answers. Sign local builds with a stable identity (an Apple Development certificate) and rebuilds read their items without a prompt.
 
 The vault also passes `first_unlock_this_device` accessibility on macOS: readable after the first unlock, so a refresh on launch works before anyone has touched the machine, and never restored onto a different Mac from a backup. That attribute belongs to the data protection keychain, so it has no effect on the legacy one.
+
+<a name="on-the-flutter-tester"></a>
+## On the Flutter Tester
+
+`flutter run -d flutter-tester` runs an app in Flutter's headless tester, which has no native plugins and therefore no secure storage. The vault keeps its items in a file there, and you configure nothing. **The file is plain text**, so sign in with test accounts only.
+
+- The file is `magic_vault.json`, in the directory that `flutter run` makes for this run in the system temp directory. Its mode is 600, so only your user can read it. Windows has no such mode; there the file is as private as your user's temp directory.
+- A hot restart keeps the items, so a login survives it. A new `flutter run` starts empty, and two runs at the same time never share a file.
+- `flutter run` deletes the directory when it ends normally or on Ctrl+C. If it is killed with `SIGKILL`, or its terminal or SSH session closes, the file stays until the system clears its temp directory.
+- An operation that fails throws a `MagicVaultException`. The vault also refuses a file or a directory that is a symbolic link or that other users can open.
+
+The file is used only while [`MagicPlatform.isFlutterTester`](../digging-deeper/helpers.md#magicplatform-and-magicpaths) is true. That is never the case in a profile or release build, on the web, on a device or under `flutter test`. A failed call to the native store never switches to the file.
 
 <a name="storing-items"></a>
 ## Storing Items

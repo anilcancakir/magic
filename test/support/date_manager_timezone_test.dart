@@ -154,6 +154,47 @@ void main() {
     });
   });
 
+  group('DateManager on the Flutter tester', () {
+    setUp(() {
+      MagicPlatform.debugFlutterTesterOverride = true;
+    });
+
+    tearDown(() {
+      MagicPlatform.debugFlutterTesterOverride = null;
+    });
+
+    test('answers null without a lookup or a logged error', () async {
+      var asked = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(_timezoneChannel, (MethodCall call) async {
+            asked++;
+            return 'Pacific/Auckland';
+          });
+      final List<String?> printed = <String?>[];
+      final DebugPrintCallback original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) => printed.add(message);
+      addTearDown(() => debugPrint = original);
+
+      final String? detected = await DateManager.instance
+          .detectPlatformTimezone();
+
+      expect(detected, isNull);
+      expect(asked, 0);
+      expect(printed, isEmpty);
+      expect(DateManager.instance.detectTimezone(), isNull);
+    });
+
+    test('boot keeps the configured timezone', () async {
+      Config.set('localization.auto_detect_timezone', true);
+      Config.set('localization.timezone', 'Asia/Tokyo');
+      _mockPlatformTimezone('Pacific/Auckland');
+
+      await DateManager.instance.boot();
+
+      expect(DateManager.instance.timezoneName, 'Asia/Tokyo');
+    });
+  });
+
   group('DateManager.detectTimezone', () {
     test('never guesses a zone from the UTC offset', () async {
       _mockPlatformTimezone('Mars/Olympus_Mons');

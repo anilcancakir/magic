@@ -98,6 +98,8 @@ final subscription = AppLifecycle.states().listen((state) {
 
 flutter-tvos reports an Apple TV as iOS (`Platform.isIOS`, `defaultTargetPlatform`), so ask `MagicPlatform.isTvOS` (`lib/src/support/magic_platform.dart`) before any iOS gate; it is always `false` on web. Tests set `MagicPlatform.debugTvOSOverride = true` and restore it in `addTearDown`, never a `Platform` hack. Never read `Platform.isTvOS` (it exists only in the patched SDK). `MagicPaths.appData()` (`lib/src/support/magic_paths.dart`) is the directory an app keeps its files in: documents everywhere, `app_data` under the cache directory on tvOS (only `Library/Caches` and `tmp` are writable there), created when missing on every platform with a file system. On tvOS the system may purge that directory when storage runs low and never backs it up, so keep only data the app can rebuild. `FileStore` and `LocalAdapter` resolve through it. It throws `UnsupportedError` on web. On tvOS `DateManager` bypasses timezone detection entirely, so the configured `localization.timezone` always applies, and the `User-Agent` platform reads `tvOS`. flutter-tvos loads only plugins that declare a tvOS platform and `path_provider` has none: a tvOS app adds `path_provider_tvos` (and `flutter_secure_storage_tvos` when it uses the vault or secure storage), or `appData()` throws `MissingPluginException`.
 
+`MagicPlatform.isFlutterTester` is true for a debug app run with `flutter run -d flutter-tester` (Flutter's headless tester, no native plugins) and always `false` in profile and release, on web, under `flutter test` and before the app has a binding. There the vault uses a temporary file (see Vault, Platform Notes) and timezone detection is bypassed as on tvOS. Guard your own calls to a native plugin with it. Tests set `MagicPlatform.debugFlutterTesterOverride` and restore it in `addTearDown`.
+
 ## Cache System
 
 The Cache system provides a unified key-value caching API with TTL (time-to-live) support. Backed by the `CacheManager` and resolved via the `Cache` facade.
@@ -661,6 +663,7 @@ await Vault.flush();
 - **iOS**: Uses Keychain.
 - **Android**: Uses EncryptedSharedPreferences.
 - **Web**: Uses the browser's storage through `flutter_secure_storage` (not hardware-backed).
+- **`flutter run -d flutter-tester`** (debug only): a plain-text file, `magic_vault.json`, mode 600 (not on Windows), in the directory `flutter run` makes for that run in the system temp directory. It survives a hot restart, a new run starts empty, and `flutter run` deletes it when it ends; a kill or a closed terminal leaves it behind. Use test accounts only. Decided by `MagicPlatform.isFlutterTester`, never by a failed plugin call.
 
 ## Carbon (Date Manipulation)
 

@@ -4,6 +4,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../facades/log.dart';
 import '../foundation/magic.dart';
+import '../support/magic_platform.dart';
+import 'tester_vault_file.dart'
+    if (dart.library.io) 'tester_vault_file_io.dart';
 
 /// Exception thrown when a Vault operation fails.
 class MagicVaultException implements Exception {
@@ -46,6 +49,10 @@ class MagicVaultException implements Exception {
 ///
 /// Provides a secure, hardware-backed storage for sensitive data using
 /// [FlutterSecureStorage].
+///
+/// The one exception is an app under `flutter run -d flutter-tester`
+/// ([MagicPlatform.isFlutterTester]), where no secure storage exists: the
+/// items lie in plain text in a temporary file ([TesterVaultFile]).
 class MagicVaultService {
   /// An item the probe writes and removes again; never read by anyone.
   static const String _probeKey = 'magic.vault.keychain_probe';
@@ -105,31 +112,41 @@ class MagicVaultService {
   /// otherwise what the probe found.
   ///
   /// `null` until the first operation has resolved it, after a probe that
-  /// failed for another reason (the next operation probes again), and on
-  /// every platform other than macOS when no value was given.
+  /// failed for another reason (the next operation probes again), on every
+  /// platform other than macOS when no value was given, and always on the
+  /// Flutter tester, which uses no keychain.
   bool? get usesDataProtectionKeychain => _usesDataProtection;
 
   /// Store a value in the vault.
   Future<void> put(String key, String value) => _run(
     'Failed to write to vault',
     (storage) => storage.write(key: key, value: value),
+    onTester: (file) => file.write(key, value),
   );
 
   /// Retrieve a value from the vault.
-  Future<String?> get(String key) =>
-      _run('Failed to read from vault', (storage) => storage.read(key: key));
+  Future<String?> get(String key) => _run(
+    'Failed to read from vault',
+    (storage) => storage.read(key: key),
+    onTester: (file) => file.read(key),
+  );
 
   /// Remove a value from the vault.
   Future<void> remove(String key) => _run(
     'Failed to remove from vault',
     (storage) => storage.delete(key: key),
+    onTester: (file) => file.remove(key),
   );
 
   /// Flush all values from the vault.
-  Future<void> flush() =>
-      _run('Failed to flush vault', (storage) => storage.deleteAll());
+  Future<void> flush() => _run(
+    'Failed to flush vault',
+    (storage) => storage.deleteAll(),
+    onTester: (file) => file.clear(),
+  );
 
-  /// Runs [operation] once every operation issued before it has finished.
+  /// Runs [operation] once every operation issued before it has finished, or
+  /// [onTester] in its place on the Flutter tester.
   ///
   /// The platforms do not keep issue order on their own: on the web a delete
   /// runs `removeItem` at once while a write first awaits its key and
@@ -140,9 +157,14 @@ class MagicVaultService {
   /// platform call that never answers stalls every later Vault call.
   Future<T> _run<T>(
     String failure,
-    Future<T> Function(FlutterSecureStorage storage) operation,
-  ) {
-    final result = _tail.then((_) => _perform(failure, operation));
+    Future<T> Function(FlutterSecureStorage storage) operation, {
+    required T Function(TesterVaultFile file) onTester,
+  }) {
+    final result = _tail.then(
+      (_) => MagicPlatform.isFlutterTester
+          ? _performOnTester(failure, onTester)
+          : _perform(failure, operation),
+    );
     _tail = result.then<void>((_) {}, onError: (Object _) {});
 
     return result;
@@ -158,6 +180,19 @@ class MagicVaultService {
       return await operation(storage);
     } on PlatformException catch (e) {
       throw MagicVaultException(_explain(failure, e), e);
+    }
+  }
+
+  Future<T> _performOnTester<T>(
+    String failure,
+    T Function(TesterVaultFile file) operation,
+  ) async {
+    try {
+      // The file answers at once. On an event of its own, as a platform call
+      // is, the caller of the operation before this one hears its result first.
+      return await Future<T>(() => operation(TesterVaultFile.ofProcess()));
+    } on Exception catch (e) {
+      throw MagicVaultException(failure, e);
     }
   }
 
