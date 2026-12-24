@@ -6,8 +6,8 @@ import '../routing/title_manager.dart';
 /// A widget that applies a temporary title override through [TitleManager]
 /// while mounted. The configured suffix is applied automatically.
 ///
-/// In a layout with branches the title belongs to the branch the widget sits
-/// in: while another one is open a change waits, and shows with the branch.
+/// The title belongs to the page the widget sits in: while another page is on
+/// top, or another branch of the layout is open, it waits for its own.
 class MagicTitle extends StatefulWidget {
   /// The page title to display.
   final String title;
@@ -22,12 +22,9 @@ class MagicTitle extends StatefulWidget {
 }
 
 class _MagicTitleState extends State<MagicTitle> {
-  /// The branch the widget sits in, read on mount because `dispose` has no
+  /// The page the widget sits in, read on mount because `dispose` has no
   /// ancestors to ask any more.
-  late final GlobalKey<NavigatorState>? _branch;
-
-  /// The key of the page the widget sits in, read on mount as [_branch] is.
-  LocalKey? _page;
+  late final ({LocalKey? page, bool isInBranch}) _place;
 
   bool _isMounting = true;
 
@@ -38,17 +35,14 @@ class _MagicTitleState extends State<MagicTitle> {
     if (!_isMounting) return;
 
     _isMounting = false;
-    _branch = MagicRouter.instance.branchOf(context);
-    if (ModalRoute.settingsOf(context) case Page(:final LocalKey? key)) {
-      _page = key;
-    }
+    _place = MagicRouter.instance.titlePlaceOf(context);
     _setOverride(widget.title);
   }
 
   void _setOverride(String? title) => MagicRouter.instance.setTitleOverride(
     title,
-    branch: _branch,
-    page: _page,
+    page: _place.page,
+    isInBranch: _place.isInBranch,
     owner: this,
   );
 

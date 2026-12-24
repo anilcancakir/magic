@@ -586,7 +586,7 @@ void main() {
       await back(tester);
 
       expect(find.text('cover'), findsOneWidget);
-      expect(MagicRoute.currentTitle, 'Route cover');
+      expect(MagicRoute.currentTitle, 'Cover');
     });
 
     testWidgets('leaves the title of a covered page when another page of the '
@@ -996,6 +996,61 @@ void main() {
         expect(MagicRoute.currentTitle, kept);
       });
     }
+
+    testWidgets('the title of a first layout without branches waits as it '
+        'mounts again beneath it', (tester) async {
+      MagicRoute.group(
+        layout: (child) => MagicTitle(title: 'Plain layout', child: child),
+        routes: () =>
+            MagicRoute.page('/', () => const _Scrolling('home')).title('Home'),
+      );
+      registerShop();
+      await mount(tester);
+      expect(MagicRoute.currentTitle, 'Plain layout');
+      await go(tester, '/shop');
+      expect(MagicRoute.currentTitle, 'Shop');
+
+      await tab(tester, 1);
+      expect(page('home', skipOffstage: false), findsNothing);
+      await tab(tester, 0);
+      expect(page('home', skipOffstage: false), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Shop');
+
+      await back(tester);
+      expect(page('home'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Plain layout');
+    });
+
+    testWidgets('the title of a layout that changes over another tab shows in '
+        'each tab it was set in', (tester) async {
+      final ValueNotifier<String?> title = registerTitled();
+      await mount(tester);
+      expect(MagicRoute.currentTitle, 'Main layout');
+      await tab(tester, 1);
+
+      title.value = 'Second name';
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Orders of Ann');
+
+      await tab(tester, 0);
+      expect(MagicRoute.currentTitle, 'Second name');
+    });
+
+    testWidgets('the title of a page set by hand waits as the pages of a tab '
+        'close over it', (tester) async {
+      register();
+      await mount(tester, '/orders');
+      MagicRoute.setTitle('Orders of Ann');
+      await go(tester, '/orders/7');
+      expect(MagicRoute.currentTitle, 'Order');
+      await tab(tester, 0);
+      await tab(tester, 1);
+      expect(MagicRoute.currentTitle, 'Order');
+
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Orders of Ann');
+    });
 
     for (final String location in ['/shop', '/shop/cart']) {
       testWidgets(

@@ -1115,7 +1115,9 @@ class ProjectPage extends StatelessWidget {
 }
 ```
 
-`MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own. A page with its own `MagicTitle` stacked over another gives that one's the title back as it closes, and a title that changes on the page beneath waits until then.
+`MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own.
+
+The page on top decides the title. A stacked page without a `MagicTitle` shows its own `.title()`, or the app's, never that of the page beneath, whose title waits and comes back as the pages above it close. A `MagicTitle` inside a nested `Navigator` belongs to the page around that navigator, and one in a dialog to the page the dialog opened over.
 
 ### Imperative Title API
 
@@ -1129,13 +1131,16 @@ MagicRoute.setTitle('User Profile: John');
 final title = MagicRoute.currentTitle;
 ```
 
+`setTitle()` names the page on top as it is called and goes with that page: it waits while another page covers it, and is gone once the page closes. Call it from the page it names (`initState` works), or after the `to()` that opens it, not before. Called before the first page opens, it names that one.
+
 ### Title Resolution Priority
 
 Highest to lowest:
 
-1. `MagicTitle` widget / `MagicRoute.setTitle()`: explicit override
-2. `RouteDefinition.title()`: static route title
-3. `MagicApplication.title`: app-level fallback
+1. `MagicTitle` widget / `MagicRoute.setTitle()` on the page on top: explicit override, the one set last
+2. `MagicTitle` around the layout of that page; in a layout with `branches:`, only in the branches that were open when it was set
+3. `RouteDefinition.title()` of that page: static route title
+4. `MagicApplication.title`: app-level fallback
 
 When a higher-priority source is cleared (e.g., `MagicTitle` disposes), the next level takes over automatically.
 

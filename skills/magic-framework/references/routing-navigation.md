@@ -793,7 +793,7 @@ MagicTitle(
 )
 ```
 
-Sets override on mount, updates on rebuild, clears its own on dispose (never another `MagicTitle`'s). As a page with its own `MagicTitle` stacked over another closes, the title beneath comes back.
+Sets override on mount, updates on rebuild, clears its own on dispose (never another `MagicTitle`'s). The page on top decides the title: a stacked page without a `MagicTitle` shows its `.title()` or the app's, and the title beneath comes back as it closes.
 
 ### Imperative API
 
@@ -802,11 +802,14 @@ MagicRoute.setTitle('Custom Title');
 final title = MagicRoute.currentTitle; // without suffix
 ```
 
+`setTitle()` names the page on top as it is called and goes with that page: call it from the page (`initState` works) or after the `to()` that opens it, never before.
+
 ### Resolution Priority
 
-1. `MagicTitle` / `MagicRoute.setTitle()`: override
-2. `RouteDefinition.title()`: route-level
-3. `MagicApplication.title`: fallback
+1. `MagicTitle` / `MagicRoute.setTitle()` on the page on top: override, the one set last
+2. `MagicTitle` around its layout (with `branches:`, only in the branches open when it was set)
+3. `RouteDefinition.title()` of that page: route-level
+4. `MagicApplication.title`: fallback
 
 ### TitleManager (Internal)
 
