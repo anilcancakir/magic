@@ -15,7 +15,8 @@ import 'local_adapter_contract.dart';
 /// ## Storage Location
 ///
 /// Files are stored in: `{AppDataDir}/{root}/{path}`, where the data directory
-/// is the documents directory, or `app_data` under the cache directory on tvOS.
+/// is the documents directory, `app_data` under the cache directory on tvOS, or
+/// `app_data` in the run's own directory under `flutter run -d flutter-tester`.
 ///
 /// For example, with root `storage`:
 /// - iOS: `/var/mobile/.../Documents/storage/avatars/user.jpg`
