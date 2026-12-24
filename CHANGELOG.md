@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-24
+
 ### Fixed
 
 - **A layout with `branches:` opens again while it is still leaving, and after a sign-in.** Opening it within the transition that takes it away reported "Duplicate GlobalKey detected in widget tree", because the leaving page and the new one both built the branches; the leaving page now lets go of them, and the branch that was showing goes on with what is on its page. The other branches open on their first page, as after any return to a layout that was left. A sign-in during that transition left the layout blank when it opened again a frame later; it now shows, with new branches. ([#478](https://github.com/anilcancakir/magic/issues/478), [#480](https://github.com/anilcancakir/magic/issues/480)) (`lib/src/routing/branched_shell_route.dart`, `lib/src/routing/magic_router.dart`)
