@@ -7,6 +7,24 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A `Countdown` counts the time an app spent suspended.** It counted ticks, and a backgrounded app gets none, so a user who left for two minutes during a 58 second wait came back to the rest of it. Each key now also keeps its end, and the seconds left are the smaller of the tick count and the time until that end: the first tick after a resume reports 0 once and stops, and `remaining` says the same between ticks. A widget test that pumps fake timers counts down as before, a clock set back does not lengthen the wait, and a negative count now reads as 0. (`lib/src/support/countdown.dart`, `doc/digging-deeper/helpers.md`) [#421](https://github.com/anilcancakir/magic/issues/421), [#431](https://github.com/anilcancakir/magic/pull/431)
+- **`trans()` and `transChoice()` give each placeholder its own value, whatever the order of the map.** The entries were replaced one by one, so `first` ate into `:first_day` and left `_day` behind. The sentence is now read once and the longest matching key wins at each `:`, as in Laravel. `:count` inside `:counts` is still replaced when only `count` is given. A value that itself holds `:other` is no longer replaced a second time. (`lib/src/localization/translator.dart`, `doc/digging-deeper/localization.md`) [#426](https://github.com/anilcancakir/magic/issues/426), [#430](https://github.com/anilcancakir/magic/pull/430)
+- **A rule's own message replaces its placeholders the same way.** A message that is no translation key went through a second copy of the old replacement, in both `Validator` and `FormValidator`. (`lib/src/validation/validator.dart`, `lib/src/validation/form_validator.dart`) [#426](https://github.com/anilcancakir/magic/issues/426), [#430](https://github.com/anilcancakir/magic/pull/430)
+- **A new app shows a sentence for a failed `Min` or `Max`.** `magic:install` wrote `validation.min` and `validation.max` as flat strings, while the rules ask for `validation.min.string`, `.numeric` or `.list`, so the form showed the key. The stub now holds all three for both. (`assets/stubs/install/lang_en.stub`, `doc/digging-deeper/validation.md`) [#427](https://github.com/anilcancakir/magic/issues/427), [#430](https://github.com/anilcancakir/magic/pull/430)
+
+  An app installed earlier keeps its own catalogue: replace the two flat lines under `validation` in `assets/lang/en.json`, and in every other catalogue, with these, in that file's language:
+
+  ```json
+  "min": {
+    "string": "The :attribute must be at least :min characters.",
+    "numeric": "The :attribute must be at least :min.",
+    "list": "The :attribute must have at least :min items."
+  },
+  "max": {
+    "string": "The :attribute may not be greater than :max characters.",
+    "numeric": "The :attribute may not be greater than :max.",
+    "list": "The :attribute must not have more than :max items."
+  },
+  ```
 
 ## [1.16.1] - 2026-12-24
 

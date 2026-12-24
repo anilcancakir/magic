@@ -12,6 +12,7 @@ import 'package:magic/src/validation/rules/confirmed.dart';
 import 'package:magic/src/validation/rules/same.dart';
 import 'package:magic/src/validation/rules/accepted.dart';
 import 'package:magic/src/validation/exceptions/validation_exception.dart';
+import 'package:magic/src/validation/form_validator.dart';
 import 'package:magic/src/validation/validator.dart';
 
 /// Mock loader for testing with validation messages.
@@ -567,6 +568,20 @@ void main() {
       expect(errors['name'], 'This is a custom raw message for name.');
     });
 
+    test('gives each placeholder of a raw message its own value', () {
+      final rule = _LengthRule();
+      final validator = Validator.make(
+        {'name': 'a'},
+        {
+          'name': [rule],
+        },
+      );
+      validator.fails();
+
+      expect(validator.errors()['name'], '8, 2');
+      expect(FormValidator.rules<String>([rule], field: 'name')('a'), '8, 2');
+    });
+
     test('replaces :attribute placeholder', () {
       final validator = Validator.make(
         {'user_email': ''},
@@ -611,6 +626,20 @@ class _CountingRule extends Rule {
 
   @override
   String message() => 'counting';
+}
+
+/// Helper rule whose raw message holds a parameter that opens another one.
+class _LengthRule extends Rule {
+  @override
+  bool passes(String attribute, dynamic value, Map<String, dynamic> data) {
+    return false;
+  }
+
+  @override
+  String message() => ':min_length, :min';
+
+  @override
+  Map<String, dynamic> params() => {'min': 2, 'min_length': 8};
 }
 
 /// Helper rule that returns a raw message (not a Lang key).
