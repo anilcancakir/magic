@@ -400,6 +400,8 @@ Magic core stays small, and realtime, payments and the other layers below are of
 | [`magic_sentry`](https://anilcancakir.com/magic/sentry) | Sentry for Magic apps: a web-safe boot, HTTP failure reports and an auth-synced user scope. |
 | [`magic_starter`](https://anilcancakir.com/magic/starter) | A starter kit: auth, profile, teams and notifications as opt-in features with overridable views. |
 | [`magic_device`](https://anilcancakir.com/magic/device) | Gate background work on mains power, viewer idle and macOS window fullscreen. |
+| [`magic_analytics`](https://anilcancakir.com/magic/analytics) | GA4 through Google Tag Manager on web and Firebase on iOS and Android, behind one `Analytics` facade. |
+| [`magic_speech`](https://anilcancakir.com/magic/speech) | On-device dictation and a wake phrase on Android, iOS and macOS through the `Speech` facade. |
 | [`magic_devtools`](https://anilcancakir.com/magic/devtools) | Magic adapters for the `tapir` and `crumbs` dev tools. |
 
 ## For AI coding agents
