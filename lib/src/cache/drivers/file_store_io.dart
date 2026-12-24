@@ -33,7 +33,8 @@ class FileStore implements CacheStore, StoresForever {
   /// The number the last store opened on each path took for its temporary file.
   ///
   /// Two stores on one file must not write to the same one. Counted, not
-  /// random, so the next start overwrites what a killed write left behind.
+  /// random, so the next start overwrites what a killed write left behind. It
+  /// tells the stores of one isolate apart, not two isolates or processes.
   static final Map<String, int> _storesOf = {};
 
   /// The name of the file (without extension).
@@ -66,10 +67,12 @@ class FileStore implements CacheStore, StoresForever {
       _temporary = File('$path.$number.tmp');
     }
 
-    if (await _file!.exists()) {
+    // Read in the turn the wait above ended: a change stored while an
+    // asynchronous read ran would be replaced by the older content.
+    if (_file!.existsSync()) {
       try {
         // An empty file fails to decode as well, so it is reported too.
-        final content = await _file!.readAsString();
+        final content = _file!.readAsStringSync();
         _memory = json.decode(content) as Map<String, dynamic>;
       } catch (e) {
         // Starting fresh is the right answer for a cache: the data is by

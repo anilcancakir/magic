@@ -46,11 +46,11 @@ class _DiskFile implements File {
   String get path => _file.path;
 
   @override
-  Future<bool> exists() => _file.exists();
+  bool existsSync() => _file.existsSync();
 
   @override
-  Future<String> readAsString({Encoding encoding = utf8}) {
-    return _file.readAsString(encoding: encoding);
+  String readAsStringSync({Encoding encoding = utf8}) {
+    return _file.readAsStringSync(encoding: encoding);
   }
 
   @override
@@ -328,6 +328,20 @@ void main() {
 
     expect(store.get('a'), 1);
     expect(store.get('b'), 2);
+  });
+
+  test('init again keeps a change stored while it runs', () async {
+    // The path comes from a channel, so the turn init reads in is not known.
+    for (int turns = 0; turns < 40; turns++) {
+      final Future<void> again = store.init();
+      for (int turn = 0; turn < turns; turn++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await store.put('during_$turns', turns);
+      await again;
+
+      expect(store.get('during_$turns'), turns);
+    }
   });
 
   testWidgets('a write begun in fake time does not hold up later ones', (
