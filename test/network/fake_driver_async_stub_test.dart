@@ -69,4 +69,116 @@ void main() {
       expect(driver.recorded.single.$2.data, {'n': 1});
     });
   });
+
+  group('FakeNetworkDriver.stubUsing', () {
+    MagicResponse named(String name) =>
+        MagicResponse(data: {'name': name}, statusCode: 200);
+
+    test(
+      'answers with the handler Future, in flight until it completes',
+      () async {
+        final held = Completer<MagicResponse>();
+        final driver = FakeNetworkDriver()
+          ..stubUsing('orders/*', (request) => held.future);
+
+        var answered = false;
+        final inFlight = driver.get('/orders/1').whenComplete(() {
+          answered = true;
+        });
+        await pumpEventQueue();
+
+        expect(answered, isFalse);
+
+        held.complete(named('held'));
+
+        expect((await inFlight).data, {'name': 'held'});
+      },
+    );
+
+    test('the other stubs keep answering while one request is held', () async {
+      final held = Completer<MagicResponse>();
+      final driver = FakeNetworkDriver()
+        ..stub('orders', named('list'))
+        ..stubUsing('orders/*', (request) => held.future);
+
+      final inFlight = driver.get('/orders/1');
+
+      expect((await driver.get('/orders')).data, {'name': 'list'});
+
+      held.complete(named('held'));
+
+      expect((await inFlight).data, {'name': 'held'});
+    });
+
+    test('a later stub wins, whichever kind it is', () async {
+      final driver = FakeNetworkDriver()
+        ..stub('a', named('pattern'))
+        ..stubUsing('a', (request) => named('handler'))
+        ..stubSequence('b', [named('sequence')])
+        ..stubUsing('b', (request) => named('handler'))
+        ..stubUsing('c', (request) => named('handler'))
+        ..stub('c', named('pattern'))
+        ..stubUsing('d', (request) => named('handler'))
+        ..stubSequence('d', [named('sequence')]);
+
+      expect((await driver.get('/a')).data, {'name': 'handler'});
+      expect((await driver.get('/b')).data, {'name': 'handler'});
+      expect((await driver.get('/c')).data, {'name': 'pattern'});
+      expect((await driver.get('/d')).data, {'name': 'sequence'});
+    });
+
+    test('a URL outside the pattern never reaches the handler', () async {
+      final seen = <String>[];
+      final driver = FakeNetworkDriver()
+        ..stubUsing('orders/*', (request) {
+          seen.add(request.url);
+          return named('handler');
+        })
+        ..preventStrayRequests();
+
+      await driver.get('/orders/1');
+
+      await expectLater(
+        driver.get('/users'),
+        throwsA(isA<StrayRequestException>()),
+      );
+      expect(seen, ['/orders/1']);
+    });
+
+    test(
+      'a stub added while a request is in flight does not break it',
+      () async {
+        final driver = FakeNetworkDriver()
+          ..stub('orders', named('list'))
+          ..stub('users', named('users'));
+
+        final inFlight = driver.get('/orders');
+        driver.stubUsing('teams', (request) => named('teams'));
+
+        expect((await inFlight).data, {'name': 'list'});
+        expect((await driver.get('/teams')).data, {'name': 'teams'});
+      },
+    );
+
+    test('records the response the handler gave, once it is given', () async {
+      final held = Completer<MagicResponse>();
+      final driver = FakeNetworkDriver()
+        ..stub('orders', named('list'))
+        ..stubUsing('orders/*', (request) => held.future);
+
+      final inFlight = driver.get('/orders/1');
+      await driver.get('/orders');
+
+      expect(driver.recorded.map((entry) => entry.$1.url), ['/orders']);
+
+      held.complete(named('held'));
+      await inFlight;
+
+      expect(driver.recorded.map((entry) => entry.$1.url), [
+        '/orders',
+        '/orders/1',
+      ]);
+      expect(driver.recorded.last.$2.data, {'name': 'held'});
+    });
+  });
 }
