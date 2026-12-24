@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.50
+version: 0.4.52
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.16.1 | Skill v0.4.50 (2026-12-24). API surface verified against lib/src. -->
+<!-- magic 1.16.1 | Skill v0.4.52 (2026-12-24). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -69,7 +69,7 @@ void main() async {
 
 Lifecycle (`lib/src/foundation/magic.dart`): `Env.load()`, then `configFactories` evaluate, then `MagicApp.init` (config merge), then the web URL strategy when `routing.url_strategy == 'path'`, then core bindings, then providers `register()` (sync), then `await boot()` (async), then the router pre-builds, then ready.
 
-Use `configFactories` (not `configs`) whenever a config value reads `Env.get()`: `configs` is evaluated before Env is loaded. `MagicApplication` accepts `title`, `titleSuffix`, `windTheme`, `themeMode`, `locale`, `localizationsDelegates`, `onThemeChanged`, `onInit`, `initialRoute` and `builder`, which wraps the router like `MaterialApp.builder` so a layer above every page (a floating player) survives each navigation. `initialRoute` yields to a `setInitialLocation()` made before the router is built, a navigation issued since `Magic.init()` and a platform deep link.
+Use `configFactories` (not `configs`) whenever a config value reads `Env.get()`: `configs` is evaluated before Env is loaded. `MagicApplication` accepts `title`, `titleSuffix`, `windTheme`, `themeMode`, `locale`, `localizationsDelegates`, `onThemeChanged`, `onInit`, `initialRoute`, `bootBuilder` and `builder`, which wraps the router like `MaterialApp.builder` so a layer above every page (a floating player) survives each navigation. `bootBuilder` draws the boot screen under a `WindTheme` from `windTheme` (without it: the theme's empty page ground); it runs before `onInit`, outside the router, and before the saved theme is known, in the app's locale and direction but without `Lang.delegate` or the app's delegates. `initialRoute` yields to a `setInitialLocation()` made before the router is built, a navigation issued since `Magic.init()` and a platform deep link.
 
 ## 3. Mental model: Laravel to magic, and where it diverges
 

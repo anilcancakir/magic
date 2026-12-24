@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart' show Log, Magic, MagicApp;
 import 'package:magic/src/localization/contracts/translation_loader.dart';
+import 'package:magic/src/localization/lang_delegate.dart';
 import 'package:magic/src/localization/loaders/json_asset_loader.dart';
 import 'package:magic/src/localization/translator.dart';
 
@@ -595,6 +597,46 @@ void main() {
       await pending;
 
       expect(Translator.instance.get('k'), 'English');
+    });
+
+    test('the delegate answers at once for the catalogue in place and drops a '
+        'pending load of another locale', () async {
+      final host = _GatedLocaleLoader({
+        'en': {'k': 'English'},
+        'tr': {'k': 'Turkish'},
+      }, gated: 'tr');
+      Translator.instance.setLoader(host);
+      await Translator.instance.load(const Locale('en'));
+
+      final pending = Translator.instance.load(const Locale('tr'));
+      final answer = const LangDelegate().load(const Locale('en'));
+      expect(answer, isA<SynchronousFuture<Translator>>());
+
+      host.release.complete();
+      await pending;
+
+      expect(Translator.instance.get('k'), 'English');
+    });
+
+    test('the delegate waits for a source registered since the last load, and '
+        'passes on a load that fails', () async {
+      Translator.instance.setLoader(_RecordingLoader({'en': {}}));
+      await Translator.instance.load(const Locale('en'));
+      Translator.instance.addSource(
+        'starter',
+        _RecordingLoader({
+          'en': {'starter.title': 'Starter'},
+        }),
+      );
+
+      await const LangDelegate().load(const Locale('en'));
+      expect(Translator.instance.get('starter.title'), 'Starter');
+
+      Translator.instance.setLoader(_SyncThrowingLoader());
+      await expectLater(
+        const LangDelegate().load(const Locale('tr')),
+        throwsStateError,
+      );
     });
 
     test('a host loader that throws is reported without waiting for a hung '

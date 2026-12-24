@@ -7,6 +7,7 @@ Add the `magic` package, scaffold the app with `dart run magic:dowel magic:insta
 - [Requirements](#requirements)
 - [Installing Magic](#installing-magic)
 - [Bootstrapping Your Application](#bootstrapping-your-application)
+    - [The Boot Screen](#the-boot-screen)
 - [Wind UI Plugin](#wind-ui-plugin)
 - [Upgrading from 0.0.x](#upgrading-from-0-0-x)
 - [Related Documentation](#related-documentation)
@@ -239,6 +240,26 @@ runApp(
 ```
 
 To keep a widget on screen across every page, such as a floating player, pass a `builder`; see [A Layer Above Every Page](../basics/routing.md#a-layer-above-every-page).
+
+<a name="the-boot-screen"></a>
+### The Boot Screen
+
+While `MagicApplication` reads the saved theme from the Vault it shows a boot screen: the page ground of your `windTheme`, with nothing on it. Pass a `bootBuilder` to draw your own, for example the mark your launch screen shows:
+
+```dart
+MagicApplication(
+  windTheme: WindThemeData(),
+  bootBuilder: (context) => const Center(
+    child: WText('Acme', className: 'text-black dark:text-white'),
+  ),
+)
+```
+
+The builder gets the whole screen, under a `WindTheme` made from `windTheme`, so `W` widgets, `dark:` classes and `context.windTheme` work in it. It runs before `onInit` and outside the router, so it cannot use what `onInit` registers or navigate with `MagicRoute`.
+
+The saved theme is not known yet, so the boot screen follows `windTheme` as given: its brightness, or the platform's when it follows the system (`syncWithSystem`, the default). Someone who chose another theme than the platform's sees the platform's ground for these frames, and their own theme from the first page on.
+
+The locale, and with it the text direction, is resolved as the running app's is: the `locale` you pass to `MagicApplication`, else the translator's loaded locale, else `localization.locale`. So an Arabic app lays the screen out right to left, and `uppercase` follows Turkish casing. Only material_ui's localizations are available there, not `Lang.delegate` or your `localizationsDelegates`, so a language they lack falls back to the first supported one they have. `trans()` still reads the translator, which `Magic.init()` has already loaded.
 
 <a name="wind-ui-plugin"></a>
 ## Wind UI Plugin

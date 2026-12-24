@@ -185,6 +185,8 @@ Rules are evaluated in order. If any rule fails, validation stops and the error 
 'password': [Required(), Between(8, 64)],              // "12345678" passes: 8 characters
 ```
 
+A length counts code points, as PHP's `mb_strlen` does, so `🍋` is one character and `Max(10)` accepts ten of them. An emoji built from several code points, such as a family or a flag, counts as several, on the server too.
+
 The rules cannot see each other, so `Validator` and `FormValidator` pass the answer in through `SizeRule.passesSized`. A custom rule that sizes a value extends `SizeRule` to be read the same way; calling `passes()` on one directly, with no rule list around it, always sizes a string by its length.
 
 <a name="the-url-rule"></a>
