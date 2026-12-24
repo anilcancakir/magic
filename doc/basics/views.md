@@ -183,7 +183,7 @@ The two alternate, one call per change. They run after the frame is built, so bo
 | The view is built already covered (an offstage branch, the lower page of a deep link) | `onCovered` after its first frame, since `onInit` may have opened the resource |
 | The view's own page closes or is replaced, or the view is disposed while covered | `onClose` only. When an outer page replaces the whole layout with no transition, `onCovered` may come before it |
 
-A painted view inside `TickerMode(enabled: false)` counts as covered. So does a view inside a `Hero` while the hero flies, because Flutter turns its tickers off for the flight.
+A painted view inside `TickerMode(enabled: false)` counts as covered. A view inside a `Hero` is covered when a push starts a flight from it. In any other flight Flutter removes the view and builds it again, so it gets `onClose` and then a new `onInit`.
 
 `ModalRoute.isCurrentOf(context)` cannot replace these hooks. It is false under a dialog that leaves the view painted, and it stays true when the page opens on an outer navigator.
 

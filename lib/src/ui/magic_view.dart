@@ -459,8 +459,9 @@ abstract class MagicStatefulViewState<
   /// built already covered (an offstage branch, the lower page of a deep link)
   /// gets this after its first frame, since [onInit] may have opened the
   /// resource. A painted view inside `TickerMode(enabled: false)` counts as
-  /// covered, and so does a view inside a `Hero` while the hero flies, because
-  /// Flutter turns its tickers off for the flight.
+  /// covered. A view inside a `Hero` is covered when a push starts a flight
+  /// from it. In any other flight Flutter removes the view and builds it again,
+  /// so it gets [onClose] and then a new [onInit].
   ///
   /// The view's own page closing, or being replaced, is no cover: only
   /// [onClose] runs, once the transition has ended. When an outer page replaces
