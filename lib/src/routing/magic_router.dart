@@ -3688,9 +3688,17 @@ class MagicRouter {
     MapEntry<Object, _Title>? last(bool Function(_Title title) isWanted) =>
         _titles.entries.where((entry) => isWanted(entry.value)).lastOrNull;
 
-    final LocalKey? top = _topPage?.$1;
+    final _PageId? top = _topPage;
     if (top != null) {
-      final ofPage = last((title) => title.page == top);
+      // A title set by hand names one page, and the next one of the same route
+      // has the same key.
+      final ofPage = _titles.entries
+          .where(
+            (entry) =>
+                entry.value.page == top.$1 &&
+                (entry.key is! _PageId || entry.key == top),
+          )
+          .lastOrNull;
       if (ofPage != null) return ofPage;
     }
 

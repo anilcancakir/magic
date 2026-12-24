@@ -305,6 +305,30 @@ void main() {
       });
     }
 
+    testWidgets(
+      'a title set by hand does not name the next page of its route',
+      (tester) async {
+        MagicRoute.page(
+          '/orders/:id',
+          (id) => Text('order $id'),
+        ).title('Route order');
+        await mount(tester);
+        MagicRoute.to('/orders/1');
+        await tester.pumpAndSettle();
+        MagicRoute.setTitle('Order 1');
+
+        MagicRoute.to('/orders/2');
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Route order');
+
+        MagicRoute.setTitle('Order 2');
+        MagicRoute.to('/orders/3');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Order 2');
+      },
+    );
+
     testWidgets('a title set by hand and cleared again stays off', (
       tester,
     ) async {
