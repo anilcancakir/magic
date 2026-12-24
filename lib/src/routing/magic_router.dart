@@ -2053,7 +2053,18 @@ class MagicRouter {
     String? title, {
     required GlobalKey<NavigatorState>? branch,
   }) {
-    if (branch == null) _outerTitle = title;
+    if (branch == null) {
+      final String? before = _outerTitle;
+      _outerTitle = title;
+
+      // A page above the shell disposes after its close animation, when the
+      // open branch already has its own title back.
+      if (title == null &&
+          _shownBranch != null &&
+          TitleManager.instance.overrideTitle != before) {
+        return;
+      }
+    }
     if (branch == null || branch == _shownBranch) {
       TitleManager.instance.setOverride(title);
       return;

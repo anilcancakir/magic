@@ -1038,6 +1038,36 @@ void main() {
       expect(MagicRoute.currentTitle, 'Of 2');
     });
 
+    testWidgets('a page above the shell takes only its own title away', (
+      tester,
+    ) async {
+      MagicRoute.page(
+        '/cover',
+        () => const MagicTitle(title: 'Cover', child: Text('cover')),
+      ).stacked();
+      MagicRoute.group(
+        layout: (child) => _TabLayout(tabs: 1, child: child),
+        branches: ['/'],
+        routes: () => MagicRoute.page(
+          '/',
+          () => const MagicTitle(title: 'Order 7', child: _Scrolling('home')),
+        ).title('Home'),
+      );
+      await mount(tester);
+
+      for (final String title in ['Order 7', 'Set by hand']) {
+        MagicRoute.setTitle(title);
+        MagicRoute.push('/cover');
+        await tester.pumpAndSettle();
+        expect(MagicRoute.currentTitle, 'Cover');
+
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+
+        expect(MagicRoute.currentTitle, title);
+      }
+    });
+
     testWidgets('the title of a layout comes back from under a page', (
       tester,
     ) async {
