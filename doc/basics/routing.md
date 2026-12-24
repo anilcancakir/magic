@@ -1117,7 +1117,7 @@ class ProjectPage extends StatelessWidget {
 
 `MagicTitle` sets the title on mount, updates on rebuild, and clears on dispose (falling back to the route title). It never clears the title of another `MagicTitle`, so a page that replaces one keeps its own.
 
-The page on top decides the title. A stacked page without a `MagicTitle` shows its own `.title()`, or the app's, never that of the page beneath, whose title waits and comes back as the pages above it close. A `MagicTitle` inside a nested `Navigator` belongs to the page around that navigator, and one in a dialog to the page the dialog opened over.
+The page on top decides the title. A stacked page without a `MagicTitle` shows its own `.title()`, or the app's, never that of the page beneath, whose title waits and comes back as the pages above it close. Give a route whose page has a `MagicTitle` a `.title()` too: it shows until the page has mounted, where the app's title would. A `MagicTitle` inside a nested `Navigator` belongs to the page around that navigator, and one in a dialog to the page the dialog opened over.
 
 ### Imperative Title API
 
@@ -1131,7 +1131,7 @@ MagicRoute.setTitle('User Profile: John');
 final title = MagicRoute.currentTitle;
 ```
 
-`setTitle()` names the page on top as it is called and goes with that page: it waits while another page covers it, and is gone once the page closes. Call it from the page it names; `initState` works. Beside a `to()` it is not safe: before it, it names the page being left, and so does one after it when the navigation has to wait, for a page with a `canDismiss` guard or for the browser's answer to a `back()`. Called before the first page opens, it names that one.
+`setTitle()` names the page on top as it is called and goes with that page: it waits while another page covers it, and is gone once the page closes. Call it from the page it names; `initState` works, except on a page a layout with `branches:` can cover: a tab change mounts that page again beneath the layout, so give it a `MagicTitle`. Beside a `to()` it is not safe: before it, it names the page being left, and so does one after it when the navigation has to wait, for a page with a `canDismiss` guard or for the browser's answer to a `back()`. Called before the first page opens, it names that one.
 
 ### Title Resolution Priority
 

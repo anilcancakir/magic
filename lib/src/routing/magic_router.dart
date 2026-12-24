@@ -1008,10 +1008,11 @@ class MagicRouter {
         // the sheet first and a layout's nested navigator builds the page
         // beneath it after, so the page would otherwise overwrite the sheet:
         // `currentPath` and the same-path check in `to()` would answer for
-        // the page, and a second `to()` would stack a second sheet. The same goes for a page under an open branch, which mounts
-        // again with the stack of its tab, while [_followBranches] recorded
-        // the page on top. Any other page pushed over a shell keeps the
-        // documented last-built answer.
+        // the page, and a second `to()` would stack a second sheet. The same
+        // goes for a page under an open branch, which mounts again with the
+        // stack of its tab, while [_followBranches] recorded the page on top.
+        // Any other page pushed over a shell keeps the documented last-built
+        // answer.
         if (route.isOverlay ||
             !(_isOverlayOnTop() || _isUnderOpenBranch(state.pageKey))) {
           _currentState = state;
