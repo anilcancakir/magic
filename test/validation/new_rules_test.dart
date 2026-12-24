@@ -164,6 +164,25 @@ void main() {
     test('null passes (let Required handle null)', () {
       expect(Regex(r'^[A-Z]{3}$').passes('code', null, {}), isTrue);
     });
+
+    test('unicode matches by code point', () {
+      final Regex bio = Regex(r'^.{1,10}$', unicode: true);
+
+      expect(bio.passes('bio', '🍋' * 10, {}), isTrue);
+      expect(bio.passes('bio', '🍋' * 11, {}), isFalse);
+    });
+
+    test('unicode takes a property class', () {
+      final Regex letters = Regex(r'^\p{L}+$', unicode: true);
+
+      expect(letters.passes('name', 'çığ', {}), isTrue);
+      expect(letters.passes('name', 'çığ1', {}), isFalse);
+    });
+
+    test('without unicode a pattern matches by code unit', () {
+      expect(Regex(r'^.{1,10}$').passes('bio', '🍋' * 10, {}), isFalse);
+      expect(Regex(r'^a\-b$').passes('code', 'a-b', {}), isTrue);
+    });
   });
 
   group('Date', () {
