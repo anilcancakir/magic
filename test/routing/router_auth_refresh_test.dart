@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
+import '../auth/_serial_holding_vault.dart';
+
 /// Tests for wiring the GoRouter `refreshListenable` to the auth guard's
 /// `stateNotifier`.
 ///
@@ -120,6 +122,89 @@ void main() {
 
     expect(MagicRouter.instance.currentPath, '/');
   });
+
+  group('a sign-in over a live session', () {
+    late SerialHoldingVault vault;
+    late List<String?> visited;
+
+    /// Shows the protected `/inbox` for account 1 on a real guard, whose
+    /// token write for the next sign-in is held open.
+    Future<void> showInbox(WidgetTester tester) async {
+      vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+      Magic.singleton('auth', AuthManager.new);
+      Config.set('auth', <String, dynamic>{
+        'defaults': <String, dynamic>{'guard': 'api'},
+        'guards': <String, dynamic>{
+          'api': <String, dynamic>{'driver': 'bearer'},
+        },
+      });
+      Auth.manager.forgetGuards();
+      addTearDown(() {
+        Auth.manager.forgetGuards();
+        Config.set('auth', <String, dynamic>{});
+        Vault.unfake();
+      });
+      await Auth.login(const {'token': 'token-1'}, _fakeUser());
+
+      Kernel.register('auth', () => _LiveAuthGuard());
+      Kernel.register('guest', () => _LiveGuestGuard());
+      MagicRoute.page('/', () => const Text('home')).middleware(['auth']);
+      MagicRoute.page('/inbox', () => const Text('inbox')).middleware(['auth']);
+      MagicRoute.page(
+        '/login',
+        () => const Text('login'),
+      ).middleware(['guest']);
+      MagicRouter.instance.setInitialLocation('/inbox');
+
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+      expect(MagicRouter.instance.currentPath, '/inbox');
+
+      visited = <String?>[];
+      final delegate = MagicRouter.instance.routerConfig.routerDelegate;
+      void visit() => visited.add(MagicRouter.instance.currentPath);
+      delegate.addListener(visit);
+      addTearDown(() => delegate.removeListener(visit));
+      vault.holdPut = 'auth_token';
+    }
+
+    testWidgets('keeps the protected page while the account switches', (
+      tester,
+    ) async {
+      await showInbox(tester);
+
+      final signingIn = Auth.login(const {'token': 'token-2'}, _fakeUser(2));
+      await tester.pumpAndSettle();
+      expect(Auth.check(), isFalse);
+      expect(MagicRouter.instance.currentPath, '/inbox');
+
+      vault.release.complete();
+      await signingIn;
+      await tester.pumpAndSettle();
+
+      expect(Auth.id(), 2);
+      expect(MagicRouter.instance.currentPath, '/inbox');
+      expect(visited, isNot(contains('/login')));
+    });
+
+    testWidgets('leaves the page when a sign-out ends the switch', (
+      tester,
+    ) async {
+      await showInbox(tester);
+
+      final signingIn = Auth.login(const {'token': 'token-2'}, _fakeUser(2));
+      await tester.pumpAndSettle();
+      final signingOut = Auth.logout();
+      vault.release.complete();
+      await Future.wait([signingIn, signingOut]);
+      await tester.pumpAndSettle();
+
+      expect(MagicRouter.instance.currentPath, '/login');
+    });
+  });
 }
 
 /// Auth guard reading live auth state: redirects a guest off protected routes.
@@ -158,9 +243,9 @@ class _FakeUser extends Model with Authenticatable {
   List<String> get fillable => ['id', 'name'];
 }
 
-_FakeUser _fakeUser() {
+_FakeUser _fakeUser([int id = 1]) {
   final user = _FakeUser();
-  user.fill({'id': 1, 'name': 'Alice'});
+  user.fill({'id': id, 'name': 'Alice'});
   user.exists = true;
   return user;
 }
