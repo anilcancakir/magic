@@ -2,12 +2,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../foundation/magic.dart';
 import '../launch/launch_service.dart';
+import '../launch/launch_settings.dart';
+import '../testing/fake_launch_service.dart';
 
 /// The Launch Facade.
 ///
 /// Provides a context-free, static API for opening URLs, emails, phone calls,
-/// and SMS messages via the `url_launcher` package. Register [LaunchServiceProvider]
-/// in your app's service providers to enable this facade.
+/// SMS messages and settings screens. Register [LaunchServiceProvider] in your
+/// app's service providers to enable this facade.
 ///
 /// ## Quick Start
 ///
@@ -114,4 +116,41 @@ class Launch {
   /// }
   /// ```
   static Future<bool> canLaunch(String url) => _service.canLaunch(url);
+
+  /// Whether [settings] can open anything on this platform, for hiding the
+  /// button that would call it.
+  ///
+  /// True on an iOS or Android device only.
+  static bool get canOpenSettings => _service.canOpenSettings;
+
+  /// Opens a settings screen, by default this app's own page.
+  ///
+  /// Returns `true` if the screen was asked for, `false` where
+  /// [canOpenSettings] is false or the plugin throws. The plugin does not
+  /// report a screen that failed to open.
+  ///
+  /// ```dart
+  /// if (Launch.canOpenSettings) {
+  ///   await Launch.settings(); // camera access turned off, say
+  ///   await Launch.settings(LaunchSettings.connection);
+  /// }
+  /// ```
+  static Future<bool> settings([LaunchSettings target = LaunchSettings.app]) =>
+      _service.settings(target);
+
+  // ---------------------------------------------------------------------------
+  // Testing helpers
+  // ---------------------------------------------------------------------------
+
+  /// Swap the launch service with a [FakeLaunchService], which opens nothing.
+  ///
+  /// [canOpenSettings] is what [Launch.canOpenSettings] answers.
+  static FakeLaunchService fake({bool canOpenSettings = true}) {
+    final service = FakeLaunchService(canOpenSettings: canOpenSettings);
+    Magic.app.setInstance('launch', service);
+    return service;
+  }
+
+  /// Remove the [FakeLaunchService], restoring the registered binding.
+  static void unfake() => Magic.app.removeInstance('launch');
 }

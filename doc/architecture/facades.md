@@ -86,7 +86,7 @@ Core ships 13 facades, one file each under `lib/src/facades/`: `Auth`, `Cache`, 
 |:---|:---|
 | `Event` | Event dispatching |
 | `Lang` | Localization and translations |
-| `Launch` | Open URLs, email, phone, and SMS via url_launcher |
+| `Launch` | Open URLs, email, phone, SMS and settings screens |
 | `Log` | Logging |
 
 ### Related Classes
@@ -168,6 +168,7 @@ await Auth.login(data, user);    // Login
 await Auth.logout();             // Logout
 await Auth.restore();            // Restore from cache
 await Auth.refreshUser<User>();  // Read the user again from the backend
+await Auth.replaceUser(user);    // Put the user a write answered in place
 await Auth.refreshToken();       // Refresh token
 ```
 
@@ -276,6 +277,12 @@ await Launch.sms('+1234567890', body: 'On my way!');
 // Check before launch
 if (await Launch.canLaunch('tel:+1234567890')) {
   await Launch.phone('+1234567890');
+}
+
+// The app's own settings page, or the connection settings (iOS and Android)
+if (Launch.canOpenSettings) {
+  await Launch.settings();
+  await Launch.settings(LaunchSettings.connection);
 }
 ```
 

@@ -185,7 +185,7 @@ Magic includes several built-in service providers for core functionality:
 | `VaultServiceProvider` | Secure storage |
 | `BaseEventServiceProvider` | Event listeners; subclass it to map events to listeners |
 | `GateServiceProvider` | Authorization gates and policies; subclass it to define abilities |
-| `LaunchServiceProvider` | Opening URLs, email, phone and SMS; not registered by default |
+| `LaunchServiceProvider` | Opening URLs, email, phone, SMS and settings screens; not registered by default |
 
 These providers are registered in your `config/app.dart` to enable framework features. Providers from plugin packages, such as `magic_encryption` or `magic_socket`, are added to the same list by `dart run magic:dowel plugin:install <package>`.
 

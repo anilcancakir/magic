@@ -1,6 +1,6 @@
 # Facade Testing
 
-The `Auth`, `Cache`, `Vault`, `Log` and `Http` facades each ship an in-memory fake so tests never touch real storage, network, or platform channels.
+The `Auth`, `Cache`, `Vault`, `Log`, `Launch` and `Http` facades each ship an in-memory fake so tests never touch real storage, network, or platform channels.
 
 - [Introduction](#introduction)
 - [Fake Catalog](#fake-catalog)
@@ -8,6 +8,7 @@ The `Auth`, `Cache`, `Vault`, `Log` and `Http` facades each ship an in-memory fa
 - [Cache.fake()](#cache-fake)
 - [Vault.fake()](#vault-fake)
 - [Log.fake()](#log-fake)
+- [Launch.fake()](#launch-fake)
 - [Broadcasting Fakes](#broadcasting-fakes)
 - [Full Example](#full-example)
 - [Unfaking](#unfaking)
@@ -16,7 +17,7 @@ The `Auth`, `Cache`, `Vault`, `Log` and `Http` facades each ship an in-memory fa
 <a name="introduction"></a>
 ## Introduction
 
-Magic provides a first-class facade faking API for Auth, Cache, Vault, Log, and Http. Each facade exposes a `fake()` static method that swaps the IoC-bound service with an in-memory implementation for the duration of a test. No real credentials, storage, or network traffic are touched. Plugin facades ship their own fakes (see [Broadcasting Fakes](#broadcasting-fakes)).
+Magic provides a first-class facade faking API for Auth, Cache, Vault, Log, Launch, and Http. Each facade exposes a `fake()` static method that swaps the IoC-bound service with an in-memory implementation for the duration of a test. No real credentials, storage, or network traffic are touched. Plugin facades ship their own fakes (see [Broadcasting Fakes](#broadcasting-fakes)).
 
 Call `fake()` in `setUp` and `unfake()` in `tearDown`:
 
@@ -50,6 +51,7 @@ Each `fake()` call returns its fake instance so you can run assertions after the
 | `Cache` | `FakeCacheManager` | `Cache.unfake()` | [Cache.fake()](#cache-fake) |
 | `Vault` | `FakeVaultService` | `Vault.unfake()` | [Vault.fake()](#vault-fake) |
 | `Log` | `FakeLogManager` | `Log.unfake()` | [Log.fake()](#log-fake) |
+| `Launch` | `FakeLaunchService` | `Launch.unfake()` | [Launch.fake()](#launch-fake) |
 | `Http` | `FakeNetworkDriver` | `Http.unfake()` | [HTTP Tests](http-tests.md) |
 
 All fake types are exported from `package:magic/testing.dart`. Import them alongside `package:magic/magic.dart` in test files.
@@ -59,7 +61,7 @@ All fake types are exported from `package:magic/testing.dart`. Import them along
 
 `Auth.fake()` replaces the real `AuthManager` with a `FakeAuthManager` that routes all guard operations through an in-memory `_FakeGuard`. No platform channels, no secure storage, no token refresh calls. `login()` and `logout()` still dispatch `AuthLogin`/`AuthLogout` through the real `Event` facade, so a listener registered with `Event.listen` observes a faked session the same way it would a real one.
 
-`login()`, `logout()` and `Auth.guard().setUser(user)` each notify `Auth.stateNotifier` once, so a mounted widget that listens to it rebuilds in a test as it does in the app.
+`login()`, `logout()`, `Auth.guard().setUser(user)` and an `Auth.replaceUser(user)` that answers `true` each notify `Auth.stateNotifier` once, so a mounted widget that listens to it rebuilds in a test as it does in the app. The fake signs in in one step, so the moment in which a [sign-in over a session](../security/authentication.md#login--logout) holds nobody does not exist there.
 
 **Signature:**
 
@@ -140,6 +142,19 @@ test('the plan updates after a purchase', () async {
 
   expect(Auth.user<User>(), same(proUser));
   fake.assertUserRefreshCount(1);
+});
+```
+
+### Replacing the User
+
+`Auth.replaceUser(user)` answers `false` and changes nothing for a guest and for another account, as the real guard does:
+
+```dart
+test('a late answer for another account is dropped', () async {
+  Auth.fake(user: alice);
+
+  expect(await Auth.replaceUser(bob), isFalse);
+  expect(Auth.user<User>(), same(alice));
 });
 ```
 
@@ -393,6 +408,19 @@ Call `fake.reset()` to clear all captured entries without restoring the real dri
 
 ```dart
 fake.reset();
+```
+
+<a name="launch-fake"></a>
+## Launch.fake()
+
+`Launch.fake()` replaces the `LaunchService` with a `FakeLaunchService` that opens nothing. It records each settings target for `assertOpenedSettings()`, and `Launch.fake(canOpenSettings: false)` stands for a platform without settings. See [Launch testing](../digging-deeper/launch.md#testing).
+
+```dart
+final fake = Launch.fake();
+
+await Launch.settings();
+
+fake.assertOpenedSettings(LaunchSettings.app);
 ```
 
 <a name="broadcasting-fakes"></a>

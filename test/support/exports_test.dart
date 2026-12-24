@@ -47,4 +47,10 @@ void main() {
   test('AppLifecycle.states resolves through the public barrel', () {
     expect(AppLifecycle.states(), isNotNull);
   });
+
+  test('the settings targets, their seam and the fake are exported', () {
+    expect(LaunchSettings.values, hasLength(2));
+    expect(DefaultLaunchSettingsAdapter(), isA<LaunchSettingsAdapter>());
+    expect(FakeLaunchService(), isA<LaunchService>());
+  });
 }

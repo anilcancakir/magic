@@ -73,8 +73,8 @@ Magic.make<Service>('svc'); // AppService
 
 > [!WARNING]
 > The same rule applies to a value placed with `setInstance`, which is how
-> `Auth.fake()`, `Cache.fake()`, `Http.fake()`, `Log.fake()` and
-> `Vault.fake()` install a fake. A later `bind` or `singleton` on that key
+> `Auth.fake()`, `Cache.fake()`, `Http.fake()`, `Launch.fake()`, `Log.fake()`
+> and `Vault.fake()` install a fake. A later `bind` or `singleton` on that key
 > evicts it. Install fakes AFTER `Magic.init()` and after your providers have
 > registered, never before.
 
