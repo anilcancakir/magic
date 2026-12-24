@@ -324,6 +324,8 @@ The `login()` method extracts tokens from the data map and persists them securel
 
 A custom `BaseGuard` implements `login()` with `await startSession(user, token: ..., refreshToken: ...)`, not `storeToken` then `setUser`: `startSession` marks the session as opened before its first await, so a boot sync answering mid-sign-in ignores its answer instead of applying the previous account or logging out the new token. An app killed between `storeToken` and `cacheUser` also restores the earlier user beside the new token.
 
+The factory given to `Auth.manager.extend` builds a new guard on each call: `forgetGuards()` and `Magic.flush()` dispose the `BaseGuard`s they drop. A guard with its own stream or timer overrides `dispose()` and calls `super.dispose()`.
+
 ### Token Refresh
 
 The `AuthInterceptor` automatically handles token refresh on 401:

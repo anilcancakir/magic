@@ -265,11 +265,25 @@ class Auth {
   /// fake.assertLoggedIn();
   /// ```
   static FakeAuthManager fake({Authenticatable? user}) {
+    _disposeFake();
     final driver = FakeAuthManager(user: user);
     Magic.app.setInstance('auth', driver);
     return driver;
   }
 
   /// Remove the fake and restore normal auth resolution.
-  static void unfake() => Magic.app.removeInstance('auth');
+  static void unfake() {
+    _disposeFake();
+    Magic.app.removeInstance('auth');
+  }
+
+  /// Only a fake is disposed: the real manager comes back after [unfake], with
+  /// the guards the router may already listen to.
+  static void _disposeFake() {
+    if (!Magic.bound('auth')) return;
+
+    if (Magic.make<Object>('auth') case final FakeAuthManager fake) {
+      fake.dispose();
+    }
+  }
 }
