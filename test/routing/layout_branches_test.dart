@@ -990,6 +990,41 @@ void main() {
       expect(MagicRoute.currentTitle, 'Home');
     });
 
+    testWidgets('the title of a layout does not replace the one of a tab', (
+      tester,
+    ) async {
+      MagicRoute.group(
+        layout: (child) => MagicTitle(
+          title: 'Main layout',
+          child: _TabLayout(tabs: 2, child: child),
+        ),
+        branches: ['/', '/orders'],
+        routes: () {
+          MagicRoute.page('/', () => const _Scrolling('home')).title('Home');
+          MagicRoute.page(
+            '/orders',
+            () => const _Scrolling('orders'),
+          ).title('Orders');
+        },
+      );
+      await mount(tester);
+      expect(MagicRoute.currentTitle, 'Main layout');
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Main layout');
+
+      await tab(tester, 1);
+      expect(MagicRoute.currentTitle, 'Orders');
+      await Auth.login(const {'token': 't'}, _User(3));
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Orders');
+
+      MagicRoute.setTitle('Orders of Ann');
+      await Auth.login(const {'token': 't'}, _User(4));
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Orders');
+    });
+
     testWidgets('a title a kept page set does not come back', (tester) async {
       register(
         more: () => MagicRoute.page(
