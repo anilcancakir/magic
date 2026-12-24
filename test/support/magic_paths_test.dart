@@ -65,6 +65,21 @@ void main() {
       expect(asked, isEmpty);
     });
 
+    test('keeps what the directory of the run already holds', () async {
+      MagicPlatform.debugFlutterTesterOverride = true;
+      final Directory run = Directory.systemTemp.createTempSync('magic_run_');
+      addTearDown(() => run.deleteSync(recursive: true));
+      TesterVaultFile.debugDirectory = run.path;
+      final Directory first = await MagicPaths.appData();
+      final File kept = File(p.join(first.path, 'kept.txt'))
+        ..writeAsStringSync('kept');
+
+      final Directory second = await MagicPaths.appData();
+
+      expect(second.path, first.path);
+      expect(kept.readAsStringSync(), 'kept');
+    });
+
     test('is the documents directory off tvOS', () async {
       MagicPlatform.debugTvOSOverride = false;
 
