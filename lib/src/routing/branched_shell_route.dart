@@ -149,6 +149,7 @@ class BranchHost extends StatefulWidget {
     required this.shell,
     required this.authState,
     required this.isInStack,
+    required this.onMounted,
     required this.onDropped,
   });
 
@@ -162,8 +163,12 @@ class BranchHost extends StatefulWidget {
   /// Whether the router still holds the shell.
   final bool Function() isInStack;
 
-  /// Called when the branches are dropped, and when the host mounts, which
-  /// starts with none.
+  /// Called when the host mounts, which starts with no branches. A host of
+  /// another shell may be mounted already and keeps its own.
+  final VoidCallback onMounted;
+
+  /// Called when the branches are dropped because the identity changed, which
+  /// concerns every shell.
   final VoidCallback onDropped;
 
   @override
@@ -180,7 +185,7 @@ class _BranchHostState extends State<BranchHost> {
   @override
   void initState() {
     super.initState();
-    widget.onDropped();
+    widget.onMounted();
     if (_authState == null) return;
 
     _identity = SessionScope.identity();
