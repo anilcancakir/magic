@@ -802,7 +802,7 @@ MagicRoute.setTitle('Custom Title');
 final title = MagicRoute.currentTitle; // without suffix
 ```
 
-`setTitle()` names the page on top as it is called and goes with that page: call it from the page (`initState` works) or after the `to()` that opens it, never before.
+`setTitle()` names the page on top as it is called and goes with that page: call it from the page itself (`initState` works), not beside the `to()` that opens it: before it, and after it when the navigation waits (a `canDismiss` page on top, a `back()` the browser has not answered), it names the page being left.
 
 ### Resolution Priority
 

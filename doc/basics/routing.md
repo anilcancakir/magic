@@ -1131,7 +1131,7 @@ MagicRoute.setTitle('User Profile: John');
 final title = MagicRoute.currentTitle;
 ```
 
-`setTitle()` names the page on top as it is called and goes with that page: it waits while another page covers it, and is gone once the page closes. Call it from the page it names (`initState` works), or after the `to()` that opens it, not before. Called before the first page opens, it names that one.
+`setTitle()` names the page on top as it is called and goes with that page: it waits while another page covers it, and is gone once the page closes. Call it from the page it names; `initState` works. Beside a `to()` it is not safe: before it, it names the page being left, and so does one after it when the navigation has to wait, for a page with a `canDismiss` guard or for the browser's answer to a `back()`. Called before the first page opens, it names that one.
 
 ### Title Resolution Priority
 
