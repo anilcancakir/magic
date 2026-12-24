@@ -298,18 +298,23 @@ Map<String, dynamic> get networkConfig => {
 <a name="theme-persistence"></a>
 ## Theme Persistence
 
-MagicApplication automatically persists the user's theme preference (dark or light) to secure storage via the Vault. This allows the application to remember the user's theme choice across restarts.
+MagicApplication automatically persists the user's theme preference (dark, light or the system setting) to secure storage via the Vault. This allows the application to remember the user's theme choice across restarts.
 
 ### How It Works
 
 When the application starts, MagicApplication:
 
 1. Loads the saved theme preference from Vault (stored under the `theme_mode` key)
-2. Restores the saved preference (`'dark'` or `'light'`) if available
-3. Falls back to the system brightness if no preference was previously saved
-4. Gracefully defaults to system theme if `VaultServiceProvider` is not registered
+2. Restores a saved `'dark'` or `'light'` with `syncWithSystem: false`
+3. Restores a saved `'system'` with `syncWithSystem: true`, also when your `windTheme` sets it to `false`
+4. Leaves your `windTheme` as given when nothing is saved, so a theme with `syncWithSystem: true` (the default) follows the platform brightness
+5. Does the same if `VaultServiceProvider` is not registered
 
-When the user manually toggles the theme, the preference is automatically persisted to Vault. The `onThemeChanged` callback fires during theme toggles, allowing you to add extra side-effects like analytics tracking.
+When the user manually toggles the theme, the preference is automatically persisted to Vault. Going back to the system setting with `WindTheme.of(context).resetToSystem()` saves `'system'`, also when the brightness does not change. A platform brightness change while following the system saves nothing. The `onThemeChanged` callback fires when a change other than the platform's alters the brightness, allowing you to add extra side-effects like analytics tracking.
+
+To pin a brightness, use `toggleTheme()` or a theme with `syncWithSystem: false`. With sync left on, a forced brightness (`updateTheme(brightness: ...)`) that differs from the platform's is saved too and the next launch restores it pinned, while a change to the platform's own brightness is saved as `'system'`. In the running app the next platform brightness change still replaces a forced brightness on screen, and what is saved stays. To go back to the system setting, call `resetToSystem()`: turning `syncWithSystem` on through `setTheme` keeps the brightness on screen, and that brightness is saved when it differs from the platform's.
+
+When a parent rebuild passes a new `windTheme`, the brightness and sync on screen are kept and nothing is saved. The new theme's own brightness and sync apply only when it changes them and nobody has chosen.
 
 ### Example Usage
 
@@ -340,15 +345,15 @@ void main() async {
 ### Storage Details
 
 - **Storage Key**: `theme_mode`
-- **Storage Values**: `'dark'` or `'light'`
+- **Storage Values**: `'dark'`, `'light'` or `'system'`
 - **Provider**: Requires `VaultServiceProvider` to be registered in your app config
-- **Fallback**: If Vault is unavailable, the application gracefully uses system brightness
+- **Fallback**: If Vault is unavailable, the application starts from your `windTheme` as given
 
 > [!NOTE]
 > Theme persistence is automatic and requires no additional setup beyond including `VaultServiceProvider` in your application providers. The `onThemeChanged` callback is optional and is useful for tracking theme changes or triggering related UI updates.
 
 > [!WARNING]
-> If `VaultServiceProvider` is not registered, theme persistence will not work, and the application will always follow system brightness on startup.
+> If `VaultServiceProvider` is not registered, theme persistence will not work, and the application will always start from your `windTheme` as given.
 
 <a name="configuration-caching"></a>
 ## Configuration Caching

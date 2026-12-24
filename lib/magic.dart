@@ -160,6 +160,7 @@ export 'src/auth/authenticatable.dart';
 export 'src/auth/auth_result.dart';
 export 'src/auth/contracts/guard.dart';
 export 'src/auth/contracts/refreshes_user.dart';
+export 'src/auth/contracts/replaces_user.dart';
 export 'src/auth/auth_manager.dart';
 export 'src/auth/guards/base_guard.dart';
 export 'src/auth/guards/bearer_token_guard.dart';

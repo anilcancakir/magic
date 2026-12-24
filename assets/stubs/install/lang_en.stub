@@ -21,8 +21,16 @@
   "validation": {
     "required": "The :attribute field is required.",
     "email": "The :attribute must be a valid email address.",
-    "min": "The :attribute must be at least :min characters.",
-    "max": "The :attribute may not be greater than :max characters.",
+    "min": {
+      "string": "The :attribute must be at least :min characters.",
+      "numeric": "The :attribute must be at least :min.",
+      "list": "The :attribute must have at least :min items."
+    },
+    "max": {
+      "string": "The :attribute may not be greater than :max characters.",
+      "numeric": "The :attribute may not be greater than :max.",
+      "list": "The :attribute must not have more than :max items."
+    },
     "confirmed": "The :attribute confirmation does not match.",
     "uuid": "The :attribute must be a valid UUID.",
     "boolean": "The :attribute field must be true or false.",

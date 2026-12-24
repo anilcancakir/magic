@@ -142,6 +142,13 @@ void main() {
     expect(url('/terms'), isA<String>());
   });
 
+  test('RefreshesUser and ReplacesUser resolve through the public barrel', () {
+    final Guard guard = BearerTokenGuard();
+
+    expect(guard, isA<RefreshesUser>());
+    expect(guard, isA<ReplacesUser>());
+  });
+
   test('ReportsBreadcrumb resolves through the public barrel', () {
     expect(_AuditedEvent(), isA<ReportsBreadcrumb>());
   });

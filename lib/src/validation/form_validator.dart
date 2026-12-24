@@ -173,17 +173,8 @@ class FormValidator {
       ...rule.params(),
     };
 
-    // Check if it's a translation key
-    if (Lang.has(messageKey)) {
-      return Lang.get(messageKey, params);
-    }
-
-    // Otherwise use as raw message with manual replacement
-    var message = messageKey;
-    for (final entry in params.entries) {
-      message = message.replaceAll(':${entry.key}', entry.value.toString());
-    }
-    return message;
+    // A message that is no translation key comes back as itself, replaced.
+    return Lang.get(messageKey, params);
   }
 
   /// Convert attribute name to human-readable form.
