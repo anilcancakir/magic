@@ -1,5 +1,6 @@
 import 'package:magic/magic.dart';
 
+import '../resources/views/list_detail_view.dart';
 import '../resources/views/tabs_layout.dart';
 import '../resources/views/welcome_sheet_view.dart';
 import '../resources/views/welcome_view.dart';
@@ -50,13 +51,7 @@ void registerAppRoutes() {
       ).title('Lists');
       MagicRoute.page(
         '/lists/:id',
-        (String id) => WDiv(
-          className: 'w-full h-full flex items-center justify-center p-6',
-          child: WText(
-            'This is list $id',
-            className: 'text-sm text-gray-900 dark:text-white',
-          ),
-        ),
+        (String id) => ListDetailView(id: id),
       ).title('List').stacked();
       MagicRoute.page(
         '/notes',
