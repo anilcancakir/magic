@@ -12,6 +12,17 @@ topics:
   - routing
   - laravel
 
+# Declared because pub.dev reads the platforms from the imports otherwise, and
+# `app_settings` has no web, Windows or Linux plugin. `Launch.settings` answers
+# false there without calling it.
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  web:
+  windows:
+
 environment:
   sdk: ">=3.13.0 <4.0.0"
   flutter: ">=3.47.0"
@@ -38,6 +49,15 @@ dependencies:
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
   url_launcher: ^6.3.3
+  # Opens the app's own settings page and the connection settings for
+  # `Launch.settings`. The range reaches back to 7.0.0 on purpose: 8.0.0 dropped
+  # CocoaPods on iOS and macOS, and 7.x ships both a podspec and a
+  # Package.swift, so an adopter who still builds with a Podfile can pin
+  # `app_settings: ^7.0.0` in the app without an override. It is also the range
+  # `magic_notifications` asks for, so both resolve together. Pub selects the
+  # newest version in the range. The two types used, `AppSettingsType.settings`
+  # and `AppSettingsType.wireless`, are the same across the range.
+  app_settings: ">=7.0.0 <10.0.0"
   logger: ^2.8.0
   yaml: ^3.1.4
   dowel: ^1.0.0
