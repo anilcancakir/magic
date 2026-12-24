@@ -176,6 +176,80 @@ void main() {
       },
     );
 
+    group('a sign-in that is caching its user', () {
+      late Completer<void> cacheWrite;
+      late BearerTokenGuard guard;
+      late Future<void> signingIn;
+
+      setUp(() async {
+        cacheWrite = Completer<void>();
+        final vault = _HeldUserWriteVault(cacheWrite);
+        Magic.app.setInstance('vault', vault);
+        listen();
+        guard = BearerTokenGuard(
+          userEndpoint: '/user',
+          userFactory: (data) => _User()..setRawAttributes(data, sync: true),
+        );
+        signingIn = guard.login({'token': 'a-token'}, _user(1));
+        await vault.userWriteStarted.future;
+      });
+
+      Future<void> finish() {
+        cacheWrite.complete();
+
+        return signingIn;
+      }
+
+      test('delivers one AuthLogin, with the user a refresh put in '
+          'place', () async {
+        Http.fake({
+          'user': Http.response({'id': 1, 'plan': 'pro'}),
+        });
+        final refreshed = await guard.refreshUser<_User>();
+        expect(refreshed, isNotNull);
+
+        await finish();
+
+        expect(logins.received.single.user, same(refreshed));
+      });
+
+      test('delivers one AuthLogin when the same account is set', () async {
+        final again = _User()..setRawAttributes({'id': '1'}, sync: true);
+        guard.setUser(again);
+
+        await finish();
+
+        expect(logins.received.single.user, same(again));
+      });
+
+      test('delivers none when another account is set', () async {
+        guard.setUser(_user(2));
+
+        await finish();
+
+        expect(logins.received, isEmpty);
+        expect(guard.id(), 2);
+      });
+
+      test('delivers only that of the sign-in that replaced it', () async {
+        await guard.login({'token': 'b-token'}, _user(1));
+        expect(logins.received, hasLength(1));
+
+        await finish();
+
+        expect(logins.received, hasLength(1));
+      });
+    });
+
+    test('a user without an id delivers AuthLogin', () async {
+      Vault.fake();
+      listen();
+
+      await BearerTokenGuard().login({'token': 'a-token'}, _User());
+
+      expect(logins.received, hasLength(1));
+    });
+
     test('a logout already inside its vault deletes when a sign-in begins gets '
         'no AuthLogin once that logout clears the user', () async {
       // The logout starts first and gets stuck deleting the access token,

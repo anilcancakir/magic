@@ -267,10 +267,11 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   ///
   /// Dispatches [AuthLogin] last, and awaits its listeners (a throwing one is
   /// logged by the dispatcher, never rethrown here), so a listener doing slow
-  /// work should not await it. Not dispatched when the session ended or was
-  /// replaced while the user was being cached, nor when a logout that was
-  /// already mid-[clearTokens] when this login began finishes and clears
-  /// [_user] before this check runs.
+  /// work should not await it. It carries the user held then, which a
+  /// [refreshUser] or a [setUser] for the same account may have replaced. Not
+  /// dispatched when the session ended or was replaced while the user was
+  /// being cached, nor when a logout that was already mid-[clearTokens] when
+  /// this login began finishes and clears [_user] before this check runs.
   @protected
   Future<void> startSession(
     Authenticatable user, {
@@ -322,12 +323,15 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
     // Vault deletes when this sign-in began. It bumped the epoch before this
     // login did, so this login's epoch is still the newest, but its
     // `_user = null` (see [logout]) can still land between `setUser` above
-    // and this check, after the cached-user write yields. Comparing identity
-    // catches that: a session this login no longer owns, even with a
-    // matching epoch, no longer holds the user it just set. A [replaceUser]
-    // in the meantime keeps the session and the account, so its user counts.
-    final signedIn = _newestOf(user);
-    if (_sessionEpoch != epoch || !identical(_user, signedIn)) {
+    // and this check, after the cached-user write yields. Comparing the
+    // account catches that: a session this login no longer owns, even with a
+    // matching epoch, no longer holds its user. A [replaceUser], a
+    // [refreshUser] or a [setUser] of the same account in the meantime keeps
+    // the session, so its user counts. One without an id is known by instance.
+    final signedIn = _user;
+    if (_sessionEpoch != epoch ||
+        signedIn == null ||
+        !(identical(signedIn, user) || _isHeld(user))) {
       if (cachedToken == null) await clearUserCache();
 
       // A sign-out that won took this sign-in's token out of memory, but its

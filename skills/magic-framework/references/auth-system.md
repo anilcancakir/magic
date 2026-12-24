@@ -613,7 +613,7 @@ class User extends Model with Authenticatable {
 
 | Event | Fired | Data |
 |:------|:------|:-----|
-| `AuthLogin` | End of a successful `startSession` (token persisted, user set + cached). Not fired on a restore. Skipped when the session ended or was replaced while the user was being cached. | `user`, `guard` |
+| `AuthLogin` | End of a successful `startSession` (token persisted, user set + cached). Not fired on a restore. Skipped when the session ended or was replaced while the user was being cached; a newer copy of the same account does not skip it. | `user` (the one held then), `guard` |
 | `AuthLogout` | Every `logout()`, guest included, after the `stateNotifier` bump and before a rethrown Vault failure. Means "the in-memory session ended", not "the credentials are gone"; gate server-side release on `Auth.hasToken()`. | `user` (nullable for a guest), `guard` |
 | `AuthRestored` | API-confirmed sync only (the `/user` fetch of `BaseGuard`'s `restore()` and `refreshUser()`), never the cache-only step. | `user`, `guard`, `changed` (`false` when the synced user's `toMap()` deep-equals the held one; `true` when it moved, when none was held, and by default), `refreshed` (`true` when `refreshUser()` asked in a running session: a listener that remounts the app on a restore skips it) |
 | `GateAbilityDefined` | When ability is registered | `ability` |
