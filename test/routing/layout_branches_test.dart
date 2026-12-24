@@ -2900,6 +2900,55 @@ void main() {
       );
     }
 
+    for (final bool canDismiss in [false, true]) {
+      testWidgets(
+        canDismiss
+            ? 'a redirected Back that closes a sheet forgets the page beneath'
+            : 'a redirected Back that a sheet refuses keeps the title beneath',
+        (tester) async {
+          bool isDismissible = canDismiss;
+          register(
+            more: () {
+              MagicRoute.page(
+                '/orders/gated/page',
+                () => const MagicTitle(
+                  title: 'Gated',
+                  child: _Scrolling('gated'),
+                ),
+              ).title('Item').middleware(['gate']).stacked();
+              MagicRoute.page(
+                '/orders/add/sheet',
+                () => const SizedBox(height: 200, child: Text('sheet')),
+              ).overlay(base: '/orders', canDismiss: () => isDismissible);
+            },
+          );
+          await mountWeb(tester, '/orders');
+          await go(tester, '/orders/gated/page');
+          final RouteInformation gated = entry();
+          await go(tester, '/orders/add/sheet');
+          expect(find.text('sheet'), findsOneWidget);
+          _Gate.closed = true;
+          _Gate.redirect = '/settings';
+
+          await browserTo(tester, gated);
+          expect(page('settings'), canDismiss ? findsOneWidget : findsNothing);
+
+          _Gate.closed = false;
+          isDismissible = true;
+          if (canDismiss) {
+            await tab(tester, 1);
+            expect(page('orders'), findsOneWidget);
+            return;
+          }
+
+          await browserTo(tester, gated);
+          expect(find.text('sheet'), findsNothing);
+          expect(page('gated'), findsOneWidget);
+          expect(MagicRoute.currentTitle, 'Gated');
+        },
+      );
+    }
+
     testWidgets('back() in a branch opened again does not leave it', (
       tester,
     ) async {

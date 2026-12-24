@@ -2601,7 +2601,10 @@ class MagicRouter {
     final Object? state = _router?.routeInformationProvider.value.state;
     if (_router == null || state is RouteInformationState) return;
 
+    // go_router applies the stack before this event ends, or an exit guard
+    // refused it and the pages stay with their titles.
     _refusedInStack.add(uri);
+    scheduleMicrotask(_refusedInStack.clear);
     final Set<GlobalKey<NavigatorState>> onScreen = _branchesInStack();
     _branchPlaces.removeWhere(
       (branch, place) =>
