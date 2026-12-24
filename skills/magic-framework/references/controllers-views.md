@@ -257,8 +257,12 @@ A notification rebuilds the view only while its `TickerMode` is enabled. Under a
 | :--- | :--- | :--- |
 | `controller` | `T` | Auto-resolved via `Magic.find<T>()` in `initState`. |
 | `onInit()` | `void` | Called at end of `initState`. Controller is available. |
+| `onCovered()` | `void` | An opaque page or another shell branch covers the view, which stays mounted. Release a microphone, camera or socket here. |
+| `onUncovered()` | `void` | The view shows again after `onCovered()`. Never called after `onClose()`. |
 | `onClose()` | `void` | Called at start of `dispose`. Use to clean up local resources. |
 | `rules<R>(List<Rule>, {required String field, Map<String, dynamic>? extraData})` | `String? Function(R?)` | Convenience wrapper around `FormValidator.rules` that auto-injects `controller` for server-side error display. Use inside `MagicForm`. |
+
+`onCovered` and `onUncovered` alternate, one call per change, after the frame, so `setState` is safe in both. A page on the view's own navigator covers in the frame of the push; one on an outer navigator, or one pushed over an open dialog, once its transition has ended. A dialog, bottom sheet or non-opaque page calls neither, and neither does the first build of a visible view. A view built already covered (an offstage branch) gets `onCovered` after its first frame.
 
 ```dart
 class LoginView extends MagicStatefulView<AuthController> {

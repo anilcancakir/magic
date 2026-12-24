@@ -7,6 +7,7 @@ Views extend `MagicView` or `MagicStatefulView` to give each screen a typed cont
     - [Stateless Views](#stateless-views)
     - [Stateful Views](#stateful-views)
     - [Rebuilds While a Route Is Covered](#covered-routes)
+    - [Releasing a Resource While Covered](#cover-hooks)
 - [Form Handling](#form-handling)
 - [Rendering Async State](#rendering-async-state)
 - [Refetching Data on Mount](#refetching-on-mount)
@@ -146,6 +147,45 @@ A dialog, a bottom sheet or a popover is not opaque: the page under it stays pai
 
 > [!NOTE]
 > Only the view's own rebuild is deferred. A `MagicSelector`, `MagicBuilder` or `ListenableBuilder` inside the view listens for itself and still rebuilds its own subtree while covered.
+
+<a name="cover-hooks"></a>
+### Releasing a Resource While Covered
+
+A covered view stays mounted, so whatever it holds open stays open: a microphone, a camera preview, a socket. Override `onCovered` to let go of it and `onUncovered` to take it back:
+
+```dart
+class _RecorderViewState
+    extends MagicStatefulViewState<RecorderController, RecorderView> {
+  @override
+  void onCovered() => controller.stopRecording();
+
+  @override
+  void onUncovered() => controller.prepare();
+
+  @override
+  void onClose() => controller.stopRecording();
+}
+```
+
+The two alternate, one call per change. They run after the frame is built, so both may call `setState` or notify the controller, and being covered does not rebuild the view.
+
+| What happens | What the view hears |
+|:---|:---|
+| A page is pushed on the view's own navigator | `onCovered` in the frame of the push |
+| A page is pushed on an outer navigator (a root page over a layout) | `onCovered` once the transition has ended |
+| A page is pushed on the view's own navigator while a dialog is open | `onCovered` once the transition has ended |
+| Another branch of the layout opens | `onCovered` |
+| The covering page starts to leave, or the branch reopens | `onUncovered` |
+| The covering page is dragged back, on the view's own navigator | `onUncovered` at the release; nothing when the drag is cancelled |
+| The covering page is dragged back, on an outer navigator | `onUncovered` as the drag starts, and `onCovered` again when it is cancelled |
+| A dialog, a bottom sheet, a popup menu or a page with `opaque: false` opens, on any navigator | Nothing: the view is still painted |
+| The view is built visible | Nothing |
+| The view is built already covered (an offstage branch, the lower page of a deep link) | `onCovered` after its first frame, since `onInit` may have opened the resource |
+| The view's own page closes or is replaced, or the view is disposed while covered | `onClose` only. When an outer page replaces the whole layout with no transition, `onCovered` may come before it |
+
+A painted view inside `TickerMode(enabled: false)` counts as covered. A view inside a `Hero` is covered when a push starts a flight from it. In any other flight Flutter removes the view and builds it again, so it gets `onClose` and then a new `onInit`.
+
+`ModalRoute.isCurrentOf(context)` cannot replace these hooks. It is false under a dialog that leaves the view painted, and it stays true when the page opens on an outer navigator.
 
 <a name="form-handling"></a>
 ## Form Handling
@@ -337,6 +377,7 @@ dart run magic:dowel make:view Monitors/List --controller=Monitor --list --form=
 | A view whose controller was never registered | `controller` is `Magic.find<T>()` and throws when nothing is registered; reach the controller through its `Magic.findOrPut` accessor first |
 | Loading data in `onInit` and expecting a refetch when the screen is revisited | `onInit` runs once per controller instance; mix `RefetchesOnMount` into the state |
 | Wrapping a visible view in `TickerMode(enabled: false)` | Its controller rebuilds freeze with the tickers; the view only defers rebuilds while a route covers it |
+| Releasing a microphone, a camera or a socket only in `onClose` | A covered view stays mounted; release it in [`onCovered`](#cover-hooks) too |
 | Passing `_onSubmit` straight to `onTap` | Route it through `submitOnce` and feed `isSubmitting` to `isLoading`, or a double tap writes twice |
 
 <a name="related-documentation"></a>

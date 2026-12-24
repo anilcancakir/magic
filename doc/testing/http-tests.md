@@ -112,6 +112,26 @@ gate.complete();
 await inFlight;
 ```
 
+To hold one response and leave the rest of the fake as it is, give a pattern its
+own handler with `stubUsing`. The stubs registered beside it keep answering, and
+a later stub wins as it does with `stub` and `stubSequence`:
+
+```dart
+final held = Completer<MagicResponse>();
+final fake = Http.fake()
+  ..stub('orders', Http.response({'data': []}))
+  ..stubUsing('orders/*', (request) => held.future);
+
+final inFlight = Http.get('/orders/1');            // held
+await Http.get('/orders');                         // answered at once
+held.complete(Http.response({'data': {'id': 1}}));
+await inFlight;
+```
+
+A request enters `recorded` when it is answered, so a held one is missing from it
+until the handler's Future completes, and the assertions do not see it before
+then.
+
 <a name="making-assertions"></a>
 ## Making Assertions
 

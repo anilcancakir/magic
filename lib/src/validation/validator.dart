@@ -32,9 +32,8 @@ import 'exceptions/validation_exception.dart';
 ///
 /// When a rule fails, the Validator resolves the message:
 /// 1. Calls `rule.message()` to get the key/raw message
-/// 2. If `Lang.has(key)`, uses `Lang.get(key, params)` for translation
-/// 3. Otherwise uses the message as a raw string
-/// 4. Replaces `:attribute` with the field's display name: the entry in
+/// 2. Translates it with `Lang.get`, which answers a raw message as it is
+/// 3. Replaces `:attribute` with the field's display name: the entry in
 ///    `attributes` when the caller supplied one, else the catalogue's
 ///    `attributes.<field>`, else the humanized field key
 class Validator {
@@ -214,17 +213,8 @@ class Validator {
       ...rule.params(),
     };
 
-    // Check if it's a translation key
-    if (Lang.has(messageKey)) {
-      return Lang.get(messageKey, params);
-    }
-
-    // Otherwise use as raw message with manual replacement
-    var message = messageKey;
-    for (final entry in params.entries) {
-      message = message.replaceAll(':${entry.key}', entry.value.toString());
-    }
-    return message;
+    // A message that is no translation key comes back as itself, replaced.
+    return Lang.get(messageKey, params);
   }
 
   /// Convert attribute name to human-readable form.
