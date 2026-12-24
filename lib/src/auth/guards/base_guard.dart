@@ -493,6 +493,7 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// refresh in the air does not put its token back.
   Future<void> clearTokens() async {
     _sessionEpoch++;
+    _droppedUser = null;
 
     Object? failure;
     StackTrace? failureStack;
