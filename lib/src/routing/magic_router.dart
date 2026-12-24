@@ -130,10 +130,13 @@ class MagicRouter {
   /// Maximum number of entries retained in the navigation history.
   static const int _maxHistorySize = 50;
 
-  /// Whether the navigation being applied was refused by an exit guard or
-  /// failed. Reset and read by [_toClearingHistory] around one navigation,
-  /// which go_router applies synchronously.
+  /// Whether the navigation being applied was refused by an exit guard. Reset
+  /// and read around one navigation, which go_router applies synchronously.
   bool _isNavigationRefused = false;
+
+  /// Whether the navigation being applied failed: no such route, or a guard
+  /// that threw. Reset and read like [_isNavigationRefused].
+  bool _isNavigationFailed = false;
 
   /// What [_currentState] was when [_toClearingHistory] emptied the history.
   ///
@@ -261,8 +264,9 @@ class MagicRouter {
   /// The navigator of the open branch, or null outside a layout with branches.
   GlobalKey<NavigatorState>? _openBranch;
 
-  /// Every branch visited since its shell mounted, by its navigator: the stack
-  /// it shows or was left with, and the title override it was left with.
+  /// Every branch visited since its shell mounted, by its navigator, which no
+  /// two shells share: the stack it shows or was left with, and the title
+  /// override it was left with.
   final Map<GlobalKey<NavigatorState>, ({RouteMatchList stack, String? title})>
   _branchPlaces = {};
 
@@ -609,7 +613,7 @@ class MagicRouter {
       // reset, a one-time sign-in) and GoRouter's own messages repeat the
       // address, so both are logged up to their `?` or `#`.
       onException: (context, state, router) {
-        _isNavigationRefused = true;
+        _isNavigationFailed = true;
 
         final error = state.error;
         final path = state.uri.path;
@@ -787,6 +791,8 @@ class MagicRouter {
             shell: navigationShell,
             authState: () => _authState ??= _resolveAuthRefreshListenable(),
             isInStack: () => _router != null && _isInStack(state.pageKey),
+            onMounted: () =>
+                _forgetBranches(navigationShell.route as BranchedShellRoute),
             onDropped: _forgetBranches,
           ),
         );
@@ -1216,7 +1222,10 @@ class MagicRouter {
     final location = state.matchedLocation;
     final route = _resolveRoute(state);
     final String? target = _redirectFor(route, state.uri, location);
-    if (target != null) return target;
+    if (target != null) {
+      _forgetRefusedByBrowser(state.uri);
+      return target;
+    }
 
     // Asked again on an auth change, while the page is already showing.
     if (route != null &&
@@ -1809,8 +1818,11 @@ class MagicRouter {
   /// navigation was refused.
   void _toClearingHistory(String path, Map<String, String>? queryParameters) {
     _isNavigationRefused = false;
+    _isNavigationFailed = false;
     _to(path, queryParameters, recordsHistory: false);
-    if (_isNavigationRefused || _isUnparsedMiss(path)) return;
+    if (_isNavigationRefused || _isNavigationFailed || _isUnparsedMiss(path)) {
+      return;
+    }
 
     _history.clear();
     _stateLeftBehind = _currentState;
@@ -2059,13 +2071,20 @@ class MagicRouter {
       _currentRoute = _definitionOf(stack.last.route);
     }
 
-    // 2. Outside the shell its branches are gone, and so are their places and
-    //    the title a page in them set.
+    // 2. Once a shell is out of the stack its branches are gone, and so are
+    //    their places and the title a page in them set. One covered by another
+    //    shell is still there.
     final TitleManager titles = TitleManager.instance;
     final GlobalKey<NavigatorState>? left = _openBranch;
     _openBranch = open;
+    final List<BranchedShellRoute> held = [
+      for (final RouteMatchBase match in stack.matches)
+        if (match.route case final BranchedShellRoute route) route,
+    ];
+    _branchPlaces.removeWhere(
+      (branch, _) => !held.any((route) => route.indexOf(branch) >= 0),
+    );
     if (shell == null || open == null) {
-      _branchPlaces.clear();
       if (left != null) titles.setOverride(null);
       return;
     }
@@ -2106,8 +2125,16 @@ class MagicRouter {
           final String? refused = _firstRefused(stack, branched);
           if (refused == null) {
             _branchOpenings.value++;
-          } else {
-            _router!.go(refused);
+            return;
+          }
+
+          // Led out of the branch, or stopped by a guard that threw: the
+          // branch opens on its first page the next time, as in
+          // [_switchBranch].
+          _isNavigationFailed = false;
+          _router!.go(refused);
+          if (_openBranch != open || _isNavigationFailed) {
+            _branchPlaces.remove(open);
           }
         }),
       );
@@ -2117,14 +2144,33 @@ class MagicRouter {
     _branchOpenings.value++;
   }
 
-  /// Forget where every branch was left, and the title of the open one: the
-  /// signed-in identity changed and [BranchHost] drops their pages.
-  void _forgetBranches() {
-    final RouteMatchList? stack = _branchPlaces[_openBranch]?.stack;
-    _branchPlaces.clear();
-    if (stack != null) {
-      _branchPlaces[_openBranch!] = (stack: stack, title: null);
-    }
+  /// Forget where every branch but the open one was left, in [shell] when it
+  /// is given and in all of them otherwise.
+  ///
+  /// A [BranchHost] that mounts has no pages yet, and says so for its own
+  /// shell. One that sees the signed-in identity change speaks for all: no
+  /// place of one person may open for the next.
+  void _forgetBranches([BranchedShellRoute? shell]) {
+    _branchPlaces.removeWhere(
+      (branch, _) =>
+          branch != _openBranch &&
+          (shell == null || shell.indexOf(branch) >= 0),
+    );
+  }
+
+  /// Forget the hidden branches that rest on the page at [uri], which a guard
+  /// refused to the browser's Back or Forward: opened again, they would meet
+  /// the same guard.
+  ///
+  /// go_router follows this redirect by itself, and the branch never opens.
+  /// The pages pushed over that page are asked in [_followBranches].
+  void _forgetRefusedByBrowser(Uri uri) {
+    final Object? state = _router?.routeInformationProvider.value.state;
+    if (state is RouteInformationState) return;
+
+    _branchPlaces.removeWhere(
+      (branch, place) => branch != _openBranch && place.stack.uri == uri,
+    );
   }
 
   /// The match of the topmost shell with branches in [stack].
@@ -2190,7 +2236,7 @@ class MagicRouter {
     );
 
     // A page above the shell that refused to close says nothing about the
-    // pages kept here.
+    // pages kept here. A guard that redirected or threw does.
     if (_openBranch != branch && !_isNavigationRefused) {
       _branchPlaces.remove(branch);
     }

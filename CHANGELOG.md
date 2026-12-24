@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A tab of `branches:` keeps its place, and opens again, in three more cases.** (`lib/src/routing/branched_shell_route.dart`, `lib/src/routing/magic_router.dart`) (#396)
+  - With two layouts that have `branches:`, a page of the second opened over the first erased the places of the first, so its tabs opened on their first page and a title set with `MagicRoute.setTitle()` was gone on return. Each layout now keeps its own places while it is in the stack. A sign-out or another account still drops those of every layout.
+  - After a guard redirected the browser's Back or Forward out of a tab, the first tap on that tab met the same redirect again. It now opens the tab's first page.
+  - A `redirectTarget` that threw for a page kept in a tab kept that tab closed for as long as it threw. The error is still logged and the tap still opens nothing, but the next one opens the tab's first page.
+
 ## [1.16.1] - 2026-12-24
 
 ### Fixed

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
@@ -119,6 +121,20 @@ class _Asked extends MagicMiddleware {
 
   @override
   Future<void> handle(void Function() next) async => next();
+}
+
+/// Answers `handle()` when the test completes the last of [answers].
+class _Slow extends MagicMiddleware {
+  _Slow(this.answers);
+
+  final List<Completer<bool>> answers;
+
+  @override
+  Future<void> handle(void Function() next) async {
+    final Completer<bool> answer = Completer<bool>();
+    answers.add(answer);
+    if (await answer.future) next();
+  }
 }
 
 /// Ends the session once [isExpired], from its redirect.
@@ -360,6 +376,278 @@ void main() {
       expect(stateOf(tester, 'orders'), same(list));
       expect(page('order 7', skipOffstage: false), findsNothing);
       expect(find.text('open 1'), findsOneWidget);
+    });
+  });
+
+  group('a second layout with branches', () {
+    /// Another layout with tabs, whose pages open over the first.
+    void registerShop() => MagicRoute.group(
+      layout: (child) => _TabLayout(tabs: 2, child: child),
+      branches: ['/shop', '/shop/cart'],
+      routes: () {
+        MagicRoute.page('/shop', () => const _Scrolling('shop')).stacked();
+        MagicRoute.page('/shop/cart', () => const _Scrolling('cart'));
+        MagicRoute.page(
+          '/shop/cart/:id',
+          (String id) => _Scrolling('item $id'),
+        ).stacked();
+      },
+    );
+
+    /// Order 7 kept in tab 1 of the first layout, with tab 0 open.
+    Future<State> keepOrder(WidgetTester tester) async {
+      await mount(tester, '/orders');
+      await go(tester, '/orders/7');
+      await tab(tester, 0);
+
+      return stateOf(tester, 'order 7');
+    }
+
+    testWidgets('leaves the places of the first', (tester) async {
+      register();
+      registerShop();
+      final State order = await keepOrder(tester);
+
+      await go(tester, '/shop');
+      expect(page('shop'), findsOneWidget);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      await tab(tester, 1);
+
+      expect(page('order 7'), findsOneWidget);
+      expect(stateOf(tester, 'order 7'), same(order));
+    });
+
+    testWidgets('leaves the title a page of the first set', (tester) async {
+      register();
+      registerShop();
+      await mount(tester);
+      MagicRoute.setTitle('Home of Ann');
+
+      await go(tester, '/shop');
+      expect(MagicRoute.currentTitle, isNot('Home of Ann'));
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Home of Ann');
+    });
+
+    testWidgets('closes for a page of the first, over its place', (
+      tester,
+    ) async {
+      register();
+      registerShop();
+      final State order = await keepOrder(tester);
+      await go(tester, '/shop');
+
+      await go(tester, '/orders/8');
+      expect(page('order 8'), findsOneWidget);
+      expect(page('shop', skipOffstage: false), findsNothing);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(page('order 7'), findsOneWidget);
+      expect(stateOf(tester, 'order 7'), same(order));
+    });
+
+    testWidgets('keeps places of its own until it closes', (tester) async {
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/shop');
+      await go(tester, '/shop/cart/3');
+      final State item = stateOf(tester, 'item 3');
+      MagicRoute.setTitle('Item of Ann');
+      await tab(tester, 0);
+      await tab(tester, 1);
+      expect(stateOf(tester, 'item 3'), same(item));
+      expect(page('item 3'), findsOneWidget);
+      expect(MagicRoute.currentTitle, 'Item of Ann');
+
+      await go(tester, '/');
+      expect(page('item 3', skipOffstage: false), findsNothing);
+      await go(tester, '/shop');
+      await tab(tester, 1);
+      expect(page('cart'), findsOneWidget);
+      expect(MagicRoute.currentTitle, isNot('Item of Ann'));
+    });
+
+    testWidgets('that replaces the first takes its places and titles', (
+      tester,
+    ) async {
+      register();
+      registerShop();
+      await keepOrder(tester);
+      MagicRoute.setTitle('Home of Ann');
+      await go(tester, '/shop');
+      await go(tester, '/shop/cart');
+      expect(page('home', skipOffstage: false), findsNothing);
+
+      await go(tester, '/');
+      expect(MagicRoute.currentTitle, 'Home');
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+    });
+
+    for (final (String how, Future<void> Function() change) in [
+      ('a sign-out', () => Auth.logout()),
+      (
+        'another person signing in',
+        () => Auth.login(const {'token': 't'}, _User(2)),
+      ),
+    ]) {
+      testWidgets('$how drops the places of both', (tester) async {
+        register();
+        registerShop();
+        await mount(tester);
+        await go(tester, '/shop');
+        await go(tester, '/shop/cart/3');
+        await tab(tester, 0);
+        // The entry of this tab holds the first layout beneath; leave an
+        // order open in it and cover it again.
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        await go(tester, '/orders/7');
+        await tab(tester, 0);
+        await go(tester, '/shop');
+
+        await change();
+        await tester.pump();
+        expect(find.textContaining('of 1', skipOffstage: false), findsNothing);
+        await tester.pumpAndSettle();
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        await tab(tester, 1);
+        expect(page('orders'), findsOneWidget);
+        expect(page('order 7', skipOffstage: false), findsNothing);
+
+        await go(tester, '/shop');
+        await tab(tester, 1);
+        expect(page('cart'), findsOneWidget);
+        expect(page('item 3', skipOffstage: false), findsNothing);
+        expect(find.textContaining('of 1', skipOffstage: false), findsNothing);
+      });
+    }
+
+    testWidgets('a sign-out after the second closed drops the first', (
+      tester,
+    ) async {
+      register();
+      registerShop();
+      await keepOrder(tester);
+      await go(tester, '/shop');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      await Auth.logout();
+      await tester.pumpAndSettle();
+      await tab(tester, 1);
+
+      expect(page('orders'), findsOneWidget);
+      expect(page('order 7', skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('that joins the first by its layoutId is the same one', (
+      tester,
+    ) async {
+      register();
+      joinShell(
+        () => MagicRoute.page(
+          '/settings/joined',
+          () => const _Scrolling('joined'),
+        ).stacked(),
+      );
+      final State order = await keepOrder(tester);
+
+      await go(tester, '/settings/joined');
+      expect(page('joined'), findsOneWidget);
+      await tab(tester, 1);
+
+      expect(stateOf(tester, 'order 7'), same(order));
+      expect(page('order 7'), findsOneWidget);
+    });
+
+    /// A first layout that shows its pages while the answer is true.
+    ValueNotifier<bool> registerFolding() {
+      final ValueNotifier<bool> isOpen = ValueNotifier<bool>(true);
+      addTearDown(isOpen.dispose);
+      MagicRoute.group(
+        layout: (child) => _TabLayout(
+          tabs: 2,
+          child: ListenableBuilder(
+            listenable: isOpen,
+            builder: (_, _) => isOpen.value ? child : const SizedBox(),
+          ),
+        ),
+        branches: ['/', '/orders'],
+        routes: () {
+          MagicRoute.page('/', () => const _Scrolling('home'));
+          MagicRoute.page('/orders', () => const _Scrolling('orders'));
+          MagicRoute.page(
+            '/orders/:id',
+            (String id) => _Scrolling('order $id'),
+          ).stacked();
+        },
+      );
+
+      return isOpen;
+    }
+
+    testWidgets('the first hears of a new person while its pages are away', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isOpen = registerFolding();
+      registerShop();
+      await keepOrder(tester);
+      MagicRoute.setTitle('Home of Ann');
+      await go(tester, '/shop');
+      isOpen.value = false;
+      await tester.pumpAndSettle();
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, isNot('Home of Ann'));
+    });
+
+    testWidgets('a first one that mounts again beneath starts with none', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isOpen = registerFolding();
+      registerShop();
+      await keepOrder(tester);
+      await go(tester, '/shop');
+      final State shop = stateOf(tester, 'shop');
+
+      isOpen.value = false;
+      await tester.pumpAndSettle();
+      isOpen.value = true;
+      await tester.pumpAndSettle();
+
+      expect(stateOf(tester, 'shop'), same(shop));
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      await tab(tester, 1);
+      expect(page('orders'), findsOneWidget);
+      expect(page('order 7', skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('reset leaves nothing of either', (tester) async {
+      register();
+      registerShop();
+      await keepOrder(tester);
+      await go(tester, '/shop');
+      await tester.pumpWidget(const SizedBox());
+
+      MagicRouter.reset();
+      register();
+      registerShop();
+      await mount(tester);
+      await tab(tester, 1);
+
+      expect(page('orders'), findsOneWidget);
     });
   });
 
@@ -910,6 +1198,44 @@ void main() {
       expect(page('order 7'), findsOneWidget);
     });
 
+    testWidgets('an answer that comes after another tab opened drops nothing', (
+      tester,
+    ) async {
+      final List<Completer<bool>> answers = <Completer<bool>>[];
+      Kernel.register('slow', () => _Slow(answers));
+      register(
+        more: () => MagicRoute.page(
+          '/orders/slow/page',
+          () => const _Scrolling('slow'),
+        ).middleware(['slow']).stacked(),
+      );
+      await mount(tester, '/settings');
+      await go(tester, '/settings/password');
+      final State password = stateOf(tester, 'password');
+      MagicRoute.to('/orders/slow/page');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      answers.single.complete(true);
+      await tester.pumpAndSettle();
+      await tab(tester, 0);
+      await tab(tester, 1);
+      expect(answers, hasLength(2));
+      await tab(tester, 0);
+
+      answers.last.complete(false);
+      await tester.pumpAndSettle();
+      expect(page('home'), findsOneWidget);
+
+      await tab(tester, 2);
+      expect(stateOf(tester, 'password'), same(password));
+      expect(page('password'), findsOneWidget);
+      await tab(tester, 1);
+      answers.last.complete(true);
+      await tester.pumpAndSettle();
+      expect(path(), '/orders/slow/page');
+      expect(page('slow'), findsOneWidget);
+    });
+
     testWidgets('redirectTarget is asked once for each page', (tester) async {
       Kernel.register('asked', () => _Asked());
       register(middleware: ['asked']);
@@ -1278,6 +1604,73 @@ void main() {
 
       expect(page('home'), findsOneWidget);
       expect(find.text('open 0'), findsOneWidget);
+    });
+
+    /// A page of tab 1 whose guard throws once `_Broken.isBroken`.
+    void registerBroken() {
+      Kernel.register('broken', () => _Broken());
+      register(
+        more: () => MagicRoute.page(
+          '/orders/broken/page',
+          () => const _Scrolling('broken'),
+        ).stacked().middleware(['broken']),
+      );
+      _Broken.isBroken = false;
+      addTearDown(() => _Broken.isBroken = false);
+    }
+
+    for (final (String where, String start) in [
+      ('a page pushed in it', '/orders'),
+      ('the page a link opened it with', '/orders/broken/page'),
+    ]) {
+      testWidgets('a middleware of $where that throws does not lock a tab', (
+        tester,
+      ) async {
+        final log = Log.fake();
+        registerBroken();
+        await mount(tester, start);
+        await go(tester, '/orders/broken/page');
+        await tab(tester, 2);
+        await go(tester, '/settings/password');
+        final State password = stateOf(tester, 'password');
+        await tab(tester, 0);
+        _Broken.isBroken = true;
+
+        await tab(tester, 1);
+        expect(page('home'), findsOneWidget);
+        expect(
+          log.entries.where((entry) => entry.message.contains('broken')),
+          hasLength(1),
+        );
+
+        await tab(tester, 1);
+        expect(page('orders'), findsOneWidget);
+        expect(path(), '/orders');
+
+        // The place of another tab is not the one the guard spoke of.
+        await tab(tester, 2);
+        expect(stateOf(tester, 'password'), same(password));
+        expect(page('password'), findsOneWidget);
+      });
+    }
+
+    testWidgets('to() a sound page of a tab whose kept page throws opens it', (
+      tester,
+    ) async {
+      registerBroken();
+      await mount(tester, '/orders');
+      await go(tester, '/orders/broken/page');
+      await tab(tester, 0);
+      _Broken.isBroken = true;
+
+      await go(tester, '/orders/7');
+      expect(page('order 7'), findsOneWidget);
+      final State order = stateOf(tester, 'order 7');
+
+      await tab(tester, 0);
+      await tab(tester, 1);
+      expect(stateOf(tester, 'order 7'), same(order));
+      expect(page('order 7'), findsOneWidget);
     });
 
     testWidgets('the not-found page keeps the open branch when it is pushed', (
@@ -1702,6 +2095,67 @@ void main() {
 
       expect(find.text('login'), findsOneWidget);
       expect(_Gate.asked, 1);
+    });
+
+    for (final (String where, String start) in [
+      ('a page pushed in it', '/orders'),
+      ('the page a link opened it with', '/orders/gated/page'),
+    ]) {
+      testWidgets('a tab opens on its first page after the guard of $where '
+          'refused Back', (tester) async {
+        register(
+          more: () => MagicRoute.page(
+            '/orders/gated/page',
+            () => const _Scrolling('gated'),
+          ).middleware(['gate']).stacked(),
+        );
+        await mountWeb(tester, start);
+        await go(tester, '/orders/gated/page');
+        final RouteInformation gated = entry();
+        await tab(tester, 2);
+        await go(tester, '/settings/password');
+        final State password = stateOf(tester, 'password');
+        await tab(tester, 0);
+        _Gate.closed = true;
+        _Gate.redirect = '/';
+
+        await browserTo(tester, gated);
+        expect(page('home'), findsOneWidget);
+        expect(find.text('open 0'), findsOneWidget);
+
+        await tab(tester, 1);
+        expect(page('orders'), findsOneWidget);
+        expect(path(), '/orders');
+        await tab(tester, 2);
+        expect(stateOf(tester, 'password'), same(password));
+        expect(page('password'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a guard that throws on Back does not lock the tab either', (
+      tester,
+    ) async {
+      Kernel.register('broken', () => _Broken());
+      register(
+        more: () => MagicRoute.page(
+          '/orders/broken/page',
+          () => const _Scrolling('broken'),
+        ).stacked().middleware(['broken']),
+      );
+      _Broken.isBroken = false;
+      addTearDown(() => _Broken.isBroken = false);
+      await mountWeb(tester, '/orders');
+      await go(tester, '/orders/broken/page');
+      final RouteInformation broken = entry();
+      await tab(tester, 0);
+      _Broken.isBroken = true;
+
+      await browserTo(tester, broken);
+      await tab(tester, 0);
+      await tab(tester, 1);
+
+      expect(page('orders'), findsOneWidget);
+      expect(path(), '/orders');
     });
 
     testWidgets('back() in a branch opened again does not leave it', (
