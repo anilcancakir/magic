@@ -697,6 +697,73 @@ void main() {
       expect(MagicRoute.currentTitle, 'Route cover');
     });
 
+    testWidgets('leaves a tab the title it shares with a page that closes', (
+      tester,
+    ) async {
+      registerCover('cover', title: 'Shared');
+      registerCover('second', title: 'Second');
+      register();
+      await mount(tester);
+      MagicRoute.setTitle('Shared');
+      await go(tester, '/cover');
+      await go(tester, '/second');
+
+      await back(tester);
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Shared');
+    });
+
+    testWidgets('a sign-in drops a title set by hand that a page beneath '
+        'shares', (tester) async {
+      registerCover('cover', title: 'Shared');
+      registerCover('second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/second');
+      MagicRoute.setTitle('Shared');
+      await go(tester, '/shop');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Route second');
+    });
+
+    testWidgets('a MagicTitle that mounts again on a page it covers waits', (
+      tester,
+    ) async {
+      final ValueNotifier<int> version = ValueNotifier(1);
+      addTearDown(version.dispose);
+      MagicRoute.page(
+        '/cover',
+        () => ValueListenableBuilder<int>(
+          valueListenable: version,
+          builder: (_, int value, _) => MagicTitle(
+            key: ValueKey(value),
+            title: 'Cover $value',
+            child: const Text('cover'),
+          ),
+        ),
+      ).title('Route cover').stacked();
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      final String? over = MagicRoute.currentTitle;
+
+      version.value = 2;
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, over);
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Cover 2');
+    });
+
     for (final bool isSignIn in [false, true]) {
       testWidgets('a MagicTitle that changes on a page it covers waits'
           '${isSignIn ? ', also at a sign-in' : ''}', (tester) async {
