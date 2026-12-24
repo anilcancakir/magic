@@ -3093,6 +3093,9 @@ class MagicRouter {
   /// too when a middleware's `redirectTarget` throws on the way back, so the
   /// next call tries again.
   ///
+  /// A page pushed earlier in the same frame is taken back before it builds,
+  /// unless the page beneath is the only one and the history is empty.
+  ///
   /// ```dart
   /// MagicRoute.back();
   /// MagicRoute.back(fallback: '/home');
@@ -3119,14 +3122,26 @@ class MagicRouter {
       return;
     }
 
-    // 2. Prefer GoRouter pop when available (syncs state + preserves
+    // 2. A page asked for earlier in this frame is in the stack and not in its
+    //    navigator yet, so a pop would close the page beneath it, or throw
+    //    inside a layout that is not mounted either. On the only page, with
+    //    nothing recorded, there is nothing to go back to and it opens.
+    final bool isBuilt = _isTopBuilt();
+    if (top is ImperativeRouteMatch &&
+        !isBuilt &&
+        (_router!.canPop() || _history.isNotEmpty)) {
+      _takeBackPush(top);
+      return;
+    }
+
+    // 3. Prefer GoRouter pop when available (syncs state + preserves
     //    custom page transitions on reverse animation).
-    if (_router!.canPop()) {
+    if (isBuilt && _router!.canPop()) {
       _router!.pop();
       return;
     }
 
-    // 3. Fall back to history stack, through the browser when the entry
+    // 4. Fall back to history stack, through the browser when the entry
     //    before is the page recorded last. The step consumes the record once
     //    the browser has answered it.
     if (_history.isNotEmpty) {
@@ -3142,9 +3157,58 @@ class MagicRouter {
       return;
     }
 
-    // 4. Use explicit fallback if provided.
+    // 5. Use explicit fallback if provided.
     if (fallback != null) {
       _router!.go(_withReadableQuery(fallback));
+    }
+  }
+
+  /// Whether the navigator of the page on top of the stack holds that page.
+  bool _isTopBuilt() {
+    NavigatorState? navigator = navigatorKey.currentState;
+    RouteMatchBase? match =
+        _router!.routerDelegate.currentConfiguration.matches.lastOrNull;
+    while (match is ShellRouteMatch) {
+      navigator = match.navigatorKey.currentState;
+      match = match.matches.last;
+    }
+
+    return navigator?.widget.pages.any((page) => page.key == match?.pageKey) ??
+        false;
+  }
+
+  /// Take [pushed], the page on top, out of the stack before it is built,
+  /// unless its exit guard refuses.
+  void _takeBackPush(ImperativeRouteMatch pushed) {
+    final GoRouterDelegate delegate = _router!.routerDelegate;
+    final GoRouteInformationProvider provider =
+        _router!.routeInformationProvider;
+    final RouteMatchList stack = delegate.currentConfiguration;
+
+    // 1. The push was not reported, so the browser is still on the entry the
+    //    page was opened from, when nothing else moved in between.
+    final RouteInformation? current =
+        _lastOwnedPush == pushed.pageKey &&
+            identical(_pendingEntry, provider.value)
+        ? _trail.last.info
+        : null;
+
+    // 2. Applied before the call returns: an exit guard answers synchronously.
+    unawaited(delegate.setNewRoutePath(stack.remove(pushed)));
+    if (identical(delegate.currentConfiguration, stack)) return;
+
+    // 3. The page beneath was never left, so it does not build again to record
+    //    itself as the open one.
+    _currentState = delegate.state;
+    _currentRoute = _definitionOf(delegate.currentConfiguration.last.route);
+    TitleManager.instance.setRouteTitle(_currentRoute?.routeTitle);
+
+    // 4. The provider still holds the push, which a refresh would run again.
+    //    Handed the browser's own entry it reports none, or it would add one.
+    if (current == null) {
+      _router!.restore(delegate.currentConfiguration);
+    } else {
+      unawaited(provider.didPushRouteInformation(current));
     }
   }
 
