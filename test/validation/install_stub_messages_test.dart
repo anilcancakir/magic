@@ -4,7 +4,16 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart'
-    show JsonAssetLoader, Magic, MagicApp, Max, Min, Numeric, Rule, Validator;
+    show
+        JsonAssetLoader,
+        Magic,
+        MagicApp,
+        Max,
+        Min,
+        Numeric,
+        Password,
+        Rule,
+        Validator;
 import 'package:magic/src/localization/contracts/translation_loader.dart';
 import 'package:magic/src/localization/translator.dart';
 
@@ -19,19 +28,19 @@ class _InstallStubLoader implements TranslationLoader {
 }
 
 void main() {
+  setUp(() async {
+    MagicApp.reset();
+    Magic.flush();
+    Translator.reset();
+
+    Translator.instance.setLoader(_InstallStubLoader());
+    await Translator.instance.load(const Locale('en'));
+  });
+
+  String? errorFor(Object value, List<Rule> rules) =>
+      Validator.make({'name': value}, {'name': rules}).errors()['name'];
+
   group('Min and Max messages from the install stub', () {
-    setUp(() async {
-      MagicApp.reset();
-      Magic.flush();
-      Translator.reset();
-
-      Translator.instance.setLoader(_InstallStubLoader());
-      await Translator.instance.load(const Locale('en'));
-    });
-
-    String? errorFor(Object value, List<Rule> rules) =>
-        Validator.make({'name': value}, {'name': rules}).errors()['name'];
-
     test('names the string sentence', () {
       expect(
         errorFor('a', [Min(2)]),
@@ -57,6 +66,30 @@ void main() {
         errorFor(['a', 'b', 'c'], [Max(2)]),
         'The name must not have more than 2 items.',
       );
+    });
+  });
+
+  group('Password messages from the install stub', () {
+    final Password rule = Password.min(8)
+        .letters()
+        .mixedCase()
+        .numbers()
+        .symbols();
+
+    test('names the sentence of the first unmet condition', () {
+      final Map<String, String> cases = {
+        'a': 'The name must be at least 8 characters.',
+        '12345678': 'The name field must contain at least one letter.',
+        'abcdefgh':
+            'The name field must contain at least one uppercase and one '
+            'lowercase letter.',
+        'Abcdefgh': 'The name field must contain at least one number.',
+        'Abcdefg1': 'The name field must contain at least one symbol.',
+      };
+
+      for (final MapEntry<String, String> entry in cases.entries) {
+        expect(errorFor(entry.key, [rule]), entry.value, reason: entry.key);
+      }
     });
   });
 }
