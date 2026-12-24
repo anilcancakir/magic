@@ -2086,7 +2086,7 @@ class MagicRouter {
 
         return (title: title, owner: title == null ? null : owner);
       });
-      if (isWaiting && title != null) return;
+      if (isWaiting) return;
 
       // A page above the shell disposes after its close animation, when the
       // open branch, or a page the layout covered, already has its title back.

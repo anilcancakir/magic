@@ -648,6 +648,37 @@ void main() {
       expect(MagicRoute.currentTitle, 'Route cover');
     });
 
+    testWidgets('keeps the title on top when a page it covers drops its own', (
+      tester,
+    ) async {
+      final ValueNotifier<bool> isTitled = ValueNotifier(true);
+      addTearDown(isTitled.dispose);
+      MagicRoute.page(
+        '/cover',
+        () => ValueListenableBuilder<bool>(
+          valueListenable: isTitled,
+          builder: (_, bool value, _) => value
+              ? const MagicTitle(title: 'Cover', child: Text('cover'))
+              : const Text('cover'),
+        ),
+      ).title('Route cover').stacked();
+      registerCover('second', title: 'Second');
+      register();
+      registerShop();
+      await mount(tester);
+      await go(tester, '/cover');
+      await go(tester, '/shop');
+      await go(tester, '/second');
+
+      isTitled.value = false;
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Second');
+      await back(tester);
+      await back(tester);
+
+      expect(MagicRoute.currentTitle, 'Route cover');
+    });
+
     testWidgets('keeps no title of a page opened later over the one that got '
         'its own back', (tester) async {
       registerCover('cover');
