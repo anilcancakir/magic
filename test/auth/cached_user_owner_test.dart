@@ -41,6 +41,57 @@ class _Tab extends BaseGuard {
       );
 }
 
+/// A [_Tab] that reads its cached user through [reading].
+class _ReadingTab extends _Tab {
+  Future<Authenticatable?> Function()? reading;
+
+  @override
+  Future<Authenticatable?> loadCachedUser() =>
+      reading?.call() ?? super.loadCachedUser();
+}
+
+/// A [_Tab] that refreshes through an override with an await of its own.
+class _WrappingTab extends _Tab {
+  int refreshes = 0;
+
+  @override
+  Future<bool> refreshToken() async {
+    refreshes++;
+    await Future<void>.value();
+
+    return super.refreshToken();
+  }
+}
+
+/// A [_Tab] whose first refresh still has work to do after its answer.
+class _LingeringTab extends _Tab {
+  final Completer<void> lingering = Completer<void>();
+  bool _lingered = false;
+
+  @override
+  Future<bool> refreshToken() async {
+    final lingers = !_lingered;
+    _lingered = true;
+    final refreshed = await super.refreshToken();
+    if (lingers) await lingering.future;
+
+    return refreshed;
+  }
+}
+
+/// A [SerialHoldingVault] that calls [onRemove] once a delete is issued.
+class _WatchedVault extends SerialHoldingVault {
+  void Function(String key)? onRemove;
+
+  @override
+  Future<void> remove(String key) {
+    final removing = super.remove(key);
+    onRemove?.call(key);
+
+    return removing;
+  }
+}
+
 /// A guard whose credential never reaches [BaseGuard].
 class _CookieGuard extends BaseGuard {
   _CookieGuard()
@@ -170,10 +221,12 @@ void main() {
     rotations = 0;
     disk = _Disk();
     Magic.app.setInstance('vault', disk);
+    BaseGuard.debugVaultIsShared = true;
     offline();
   });
 
   tearDown(() {
+    BaseGuard.debugVaultIsShared = null;
     EventDispatcher.instance.clear();
     Vault.unfake();
     Log.unfake();
@@ -269,6 +322,33 @@ void main() {
       await expectSecondEverywhere(first);
     });
 
+    test('leaves the sync of the stored session a refresh of its own, while '
+        'the caller still runs', () async {
+      final first = _LingeringTab();
+      await signedIn(1, 'First', tab: first);
+      await signedIn(2, 'Second');
+      Http.fake((MagicRequest request) {
+        if (request.url == '/refresh') {
+          return Http.response({
+            'token': 'rotated-2',
+            'refresh_token': 'refresh-2',
+          });
+        }
+
+        return first.cachedToken == 'rotated-2'
+            ? Http.response({'id': 2, 'name': 'Synced'})
+            : Http.response(null, 401);
+      });
+
+      final refreshing = first.refreshForRequest();
+      await pumpEventQueue();
+
+      expect(first.cachedToken, 'rotated-2');
+      expect(first.user<_User>()?.name, 'Synced');
+      first.lingering.complete();
+      expect(await refreshing, isFalse);
+    });
+
     test('drops a user sync sent before it', () async {
       final first = await signedIn(1, 'First');
       final answer = Completer<MagicResponse>();
@@ -355,6 +435,427 @@ void main() {
       expect(await first.refreshToken(), isFalse);
       expect(rotations, 0);
       await expectSecondEverywhere(first);
+    });
+  });
+
+  group('a refresh another tab makes too', () {
+    late List<String> asked;
+
+    /// A backend that takes each refresh token once. The answer to a good one
+    /// waits for [answering], after the token has been spent.
+    void spendingBackend({Future<void>? answering}) {
+      var good = 'refresh-of-1';
+      Http.fake((MagicRequest request) async {
+        if (request.url != '/refresh') {
+          return Http.failure(MagicNetworkFailure.connection);
+        }
+
+        final sent =
+            (request.data as Map<String, dynamic>)['refresh_token'] as String;
+        asked.add(sent);
+        if (sent != good) return Http.response(null, 401);
+
+        rotations++;
+        good = 'refresh-$rotations';
+        final answer = Http.response({
+          'token': 'rotated-$rotations',
+          'refresh_token': good,
+        });
+        await answering;
+
+        return answer;
+      });
+    }
+
+    /// Two tabs of one session.
+    Future<(_Tab, _Tab)> twoTabs() async {
+      final first = await signedIn(1, 'First');
+      final second = await restart();
+
+      return (first, second);
+    }
+
+    Future<void> expectOneRotation(List<_Tab> tabs) async {
+      for (final tab in tabs) {
+        expect(tab.cachedToken, 'rotated-1');
+        expect(tab.user<_User>()?.name, 'First');
+      }
+      expect(rotations, 1);
+      expect(await Vault.get('auth_token'), 'rotated-1');
+      expect(await Vault.get('refresh_token'), 'refresh-1');
+    }
+
+    setUp(() => asked = []);
+
+    testWidgets('leaves both signed in when the answer to the refused one '
+        'comes first', (tester) async {
+      final (first, second) = await twoTabs();
+      final answering = Completer<void>();
+      spendingBackend(answering: answering.future);
+      var notifications = 0;
+      first.stateNotifier.addListener(() => notifications++);
+      second.stateNotifier.addListener(() => notifications++);
+
+      final refreshing = first.refreshToken();
+      final refused = second.refreshToken();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(asked, ['refresh-of-1', 'refresh-of-1']);
+      expect(second.cachedToken, 'token-1');
+
+      answering.complete();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await refreshing, isTrue);
+      expect(await refused, isTrue);
+      await expectOneRotation([first, second]);
+      expect(notifications, 0);
+    });
+
+    testWidgets('is taken over at once when it is stored', (tester) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.onRefreshTokenRead = first.refreshToken;
+
+      // No time passes here, so a wait would leave this unanswered.
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      expect(refreshed, isTrue);
+      expect(asked, ['refresh-of-1', 'refresh-of-1']);
+      await expectOneRotation([first, second]);
+      expect(await second.refreshToken(), isTrue);
+      expect(second.cachedToken, 'rotated-2');
+    });
+
+    testWidgets('is taken over when only its access token is stored yet', (
+      tester,
+    ) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.refuseKey = 'refresh_token';
+      disk.onRefreshTokenRead = first.refreshToken;
+
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      expect(refreshed, isTrue);
+      expect(second.cachedToken, 'rotated-1');
+      expect(second.id(), 1);
+    });
+
+    test('counts when only its refresh token was missing before', () async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.refuseKey = 'refresh_token';
+      await first.refreshToken();
+      disk.refuseKey = null;
+      offline();
+      await second.restore();
+      Http.fake((_) async {
+        await Vault.put('refresh_token', 'refresh-1');
+
+        return Http.response(null, 401);
+      });
+
+      expect(await second.refreshToken(), isTrue);
+      expect(second.cachedToken, 'rotated-1');
+    });
+
+    testWidgets('in the same tab leaves it signed in', (tester) async {
+      final tab = await signedIn(1, 'First');
+      spendingBackend();
+
+      final both = Future.wait([tab.refreshToken(), tab.refreshToken()]);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await both, [isTrue, isTrue]);
+      await expectOneRotation([tab]);
+    });
+
+    for (final (String name, _Tab Function() build) in [
+      ('', _Tab.new),
+      (' that overrides refreshToken()', _WrappingTab.new),
+    ]) {
+      testWidgets('in the same guard$name is one, however slow the answer', (
+        tester,
+      ) async {
+        final tab = await signedIn(1, 'First', tab: build());
+        final answering = Completer<void>();
+        spendingBackend(answering: answering.future);
+
+        // An application, the interceptor and a user sync, in either order.
+        final all = Future.wait([
+          tab.refreshToken(),
+          tab.refreshForRequest(),
+          tab.refreshForRequest(),
+          tab.refreshToken(),
+        ]);
+        await tester.pump(const Duration(seconds: 5));
+        answering.complete();
+        await tester.pump();
+
+        expect(await all, everyElement(isTrue));
+        expect(asked, ['refresh-of-1']);
+        await expectOneRotation([tab]);
+
+        expect(await tab.refreshForRequest(), isTrue);
+        expect(asked, ['refresh-of-1', 'refresh-1']);
+      });
+    }
+
+    test('is shared by the callers of refreshForRequest() for a guard that '
+        'overrides refreshToken()', () async {
+      final tab = _WrappingTab();
+      await signedIn(1, 'First', tab: tab);
+      spendingBackend();
+
+      await Future.wait([tab.refreshForRequest(), tab.refreshForRequest()]);
+
+      expect(tab.refreshes, 1);
+    });
+
+    testWidgets('keeps the session through any number of rotations after a '
+        'takeover', (tester) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.onRefreshTokenRead = first.refreshToken;
+      expect(await second.refreshToken(), isTrue);
+      expect(second.cachedToken, 'rotated-1');
+      for (var i = 0; i < 9; i++) {
+        expect(await first.refreshToken(), isTrue);
+      }
+      var notifications = 0;
+      second.stateNotifier.addListener(() => notifications++);
+
+      expect(await second.refreshToken(), isTrue);
+
+      expect(second.cachedToken, 'rotated-11');
+      expect(second.id(), 1);
+      expect(notifications, 0);
+    });
+
+    testWidgets('counts only while the refused one runs: a token rotated '
+        'before it began is held, and the answer is false', (tester) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      await second.refreshToken();
+      Http.fake((MagicRequest request) {
+        asked.add(
+          (request.data as Map<String, dynamic>)['refresh_token'] as String,
+        );
+
+        return Http.response(null, 401);
+      });
+
+      bool? refreshed;
+      unawaited(first.refreshToken().then((value) => refreshed = value));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(refreshed, isFalse);
+      expect(asked, ['refresh-of-1', 'refresh-1']);
+      expect((first.cachedToken, first.id()), ('rotated-1', 1));
+      expect(await Vault.get('auth_token'), 'rotated-1');
+    });
+
+    testWidgets('is not waited for where no other tab can be', (tester) async {
+      BaseGuard.debugVaultIsShared = null;
+      final tab = await signedIn(1, 'First');
+      Http.fake((_) => Http.response(null, 401));
+
+      bool? refreshed;
+      unawaited(tab.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      // A timer left behind fails the test as well.
+      expect(refreshed, isFalse);
+    });
+
+    testWidgets('ends nothing by itself: a refused one that is still stored '
+        'answers false after one wait', (tester) async {
+      final (_, second) = await twoTabs();
+      Http.fake((MagicRequest request) {
+        asked.add(request.url);
+
+        return Http.response(null, 401);
+      });
+
+      bool? refreshed;
+      unawaited(second.refreshToken().then((value) => refreshed = value));
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(refreshed, isNull);
+      await tester.pump(const Duration(milliseconds: 1));
+
+      expect(refreshed, isFalse);
+      expect(asked, ['/refresh']);
+      expect(second.cachedToken, 'token-1');
+    });
+
+    testWidgets('stands down for another session stored during the wait', (
+      tester,
+    ) async {
+      final (_, second) = await twoTabs();
+      Http.fake((_) => Http.response(null, 401));
+
+      final refused = second.refreshToken();
+      await tester.pump(const Duration(milliseconds: 500));
+      offline();
+      await signedIn(2, 'Second');
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await refused, isFalse);
+      await tester.pump();
+      expect(second.cachedToken, 'token-2');
+      expect(second.user<_User>()?.name, 'Second');
+    });
+
+    testWidgets('answers false when that tab signs out during the wait', (
+      tester,
+    ) async {
+      final (first, second) = await twoTabs();
+      Http.fake((_) => Http.response(null, 401));
+
+      final refused = second.refreshToken();
+      await tester.pump(const Duration(milliseconds: 500));
+      await first.logout();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(await refused, isFalse);
+      expect(await Vault.get('auth_token'), isNull);
+    });
+  });
+
+  group('a user sync refused during the refresh of an earlier session', () {
+    late Completer<MagicResponse> earlier;
+    late Completer<void> syncAnswer;
+    late List<String> asked;
+    late bool refreshTokenIsGood;
+    late _Tab tab;
+    late Future<bool> refreshing;
+
+    /// The first account's refresh is in the air, the second has signed in
+    /// over it, and the server takes only a rotated token.
+    Future<void> signInDuringRefresh() async {
+      // Here and not in setUp, which runs outside a widget test's fake time.
+      earlier = Completer<MagicResponse>();
+      syncAnswer = Completer<void>();
+      tab = await signedIn(1, 'First');
+      Http.fake((MagicRequest request) async {
+        if (request.url == '/refresh') {
+          final sent =
+              (request.data as Map<String, dynamic>)['refresh_token'] as String;
+          asked.add(sent);
+          if (sent == 'refresh-of-1') return earlier.future;
+          if (!refreshTokenIsGood) return Http.response(null, 401);
+
+          return Http.response({
+            'token': 'rotated-2',
+            'refresh_token': 'refresh-2',
+          });
+        }
+
+        asked.add('user of ${tab.cachedToken}');
+        if (tab.cachedToken == 'rotated-2') {
+          return Http.response({'id': 2, 'name': 'Synced'});
+        }
+        await syncAnswer.future;
+
+        return Http.response(null, 401);
+      });
+      refreshing = tab.refreshForRequest();
+      while (asked.isEmpty) {
+        await Future<void>.value();
+      }
+      await signedIn(2, 'Second', tab: tab);
+    }
+
+    setUp(() {
+      asked = [];
+      refreshTokenIsGood = true;
+    });
+
+    test('refreshes once for its own session and is asked again', () async {
+      await signInDuringRefresh();
+      syncAnswer.complete();
+
+      expect((await tab.refreshUser<_User>())?.name, 'Synced');
+
+      expect(asked, [
+        'refresh-of-1',
+        'user of token-2',
+        'refresh-of-2',
+        'user of rotated-2',
+      ]);
+      earlier.complete(Http.response(null, 401));
+      expect(await refreshing, isFalse);
+      expect(tab.id(), 2);
+      expect(await Vault.get('auth_token'), 'rotated-2');
+      expect(await Vault.get('refresh_token'), 'refresh-2');
+    });
+
+    test('does so too when that refresh has ended by then', () async {
+      // The interceptor handed the refusal back while it was still busy.
+      await signInDuringRefresh();
+
+      final syncing = tab.refreshUser<_User>();
+      earlier.complete(Http.response(null, 401));
+      await refreshing;
+      syncAnswer.complete();
+
+      expect((await syncing)?.name, 'Synced');
+    });
+
+    test('shares its refresh with a second sync', () async {
+      await signInDuringRefresh();
+
+      final both = Future.wait([
+        tab.refreshUser<_User>(),
+        tab.refreshUser<_User>(),
+      ]);
+      await pumpEventQueue();
+      syncAnswer.complete();
+      await both;
+
+      expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
+      expect(tab.id(), 2);
+    });
+
+    test('refreshes nothing once the refresh of its own session was '
+        'refused', () async {
+      await signInDuringRefresh();
+      refreshTokenIsGood = false;
+      BaseGuard.debugVaultIsShared = null;
+
+      final syncing = tab.refreshUser<_User>();
+      // What the interceptor does with a refusal of the second session.
+      if (!await tab.refreshForRequest()) await tab.logout();
+      syncAnswer.complete();
+
+      expect(await syncing, isNull);
+      expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
+      expect(asked.where((entry) => entry.startsWith('user')), hasLength(1));
+    });
+
+    testWidgets('signs out when its own refresh token is refused', (
+      tester,
+    ) async {
+      await signInDuringRefresh();
+      refreshTokenIsGood = false;
+      syncAnswer.complete();
+
+      var ended = false;
+      unawaited(tab.refreshUser<_User>().whenComplete(() => ended = true));
+      await tester.pump();
+      expect(ended, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(ended, isTrue);
+      expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
+      expect(tab.check(), isFalse);
+      expect(await Vault.get('auth_token'), isNull);
+      earlier.complete(Http.response(null, 401));
+      expect(await refreshing, isFalse);
     });
   });
 
@@ -530,6 +1031,101 @@ void main() {
       });
     });
 
+    group('whose own read of the user', () {
+      late _ReadingTab first;
+      late Completer<Authenticatable?> read;
+
+      setUp(() async {
+        first = _ReadingTab();
+        await signedIn(1, 'First', tab: first);
+        await signedIn(2, 'Second');
+        read = Completer<Authenticatable?>();
+        first.reading = () => read.future;
+        watch(first);
+      });
+
+      test('is overtaken by a stored token notifies once', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+        expect(pairOf(first), (null, 'token-2'));
+
+        await first.storeToken('token-3');
+        read.complete(null);
+        await restoring;
+
+        expect(seen, [(null, 'token-3')]);
+      });
+
+      test('is overtaken by a user set beside a stored token notifies once, '
+          'with that user', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+
+        final storing = first.storeToken('token-3');
+        first.setUser(_user(3, 'Third'));
+        await storing;
+        read.complete(null);
+        await restoring;
+
+        expect(seen, [('Third', 'token-3')]);
+      });
+
+      test('is overtaken by a token loaded alone notifies once', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+        await signedIn(3, 'Third');
+
+        await first.loadTokenToCache();
+        read.complete(null);
+        await restoring;
+
+        expect(seen, [(null, 'token-3')]);
+      });
+
+      test('is not announced early by loading the same token', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+
+        await first.loadTokenToCache();
+        expect(seen, isEmpty);
+        read.complete(_user(2, 'Second'));
+        await restoring;
+
+        expect(seen, [('Second', 'token-2')]);
+      });
+
+      test('throws notifies once, and the error reaches the caller', () async {
+        first.reading = () async => throw StateError('unreadable');
+
+        await expectLater(first.restore(), throwsStateError);
+
+        expect(seen, [(null, 'token-2')]);
+      });
+
+      test('throws after a sign-in began leaves the telling to it', () async {
+        final restoring = expectLater(first.restore(), throwsStateError);
+        await pumpEventQueue();
+        final signingIn = signedIn(3, 'Third', tab: first);
+        read.completeError(StateError('unreadable'));
+        await Future.wait([restoring, signingIn]);
+
+        expect(seen, [('Third', 'token-3')]);
+      });
+
+      test('is overtaken by a sign-out and a restore during it notifies '
+          'once', () async {
+        final restoring = first.restore();
+        await pumpEventQueue();
+
+        final signingOut = first.logout();
+        final again = first.restore();
+        read.complete(null);
+        await Future.wait([restoring, signingOut, again]);
+
+        expect(seen, [(null, null)]);
+      });
+    });
+
     test('notifies once when the token is gone before the user is '
         'known', () async {
       final first = await signedIn(1, 'First');
@@ -610,6 +1206,29 @@ void main() {
     });
   });
 
+  test('a restore begun by a refresh, failing after another one had dropped '
+      'the user, notifies that nobody is held', () async {
+    final first = _ReadingTab();
+    await signedIn(1, 'First', tab: first);
+    await signedIn(2, 'Second');
+    final read = Completer<Authenticatable?>();
+    first.reading = () => read.future;
+    final seen = <Object?>[];
+    first.stateNotifier.addListener(() => seen.add(first.id()));
+    final restoring = first.restore();
+    await pumpEventQueue();
+    await signedIn(3, 'Third');
+    disk.tokenReadsLeft = 1;
+
+    expect(await first.refreshToken(), isFalse);
+    await pumpEventQueue();
+    read.complete(_user(2, 'Second'));
+    await restoring;
+
+    expect(first.check(), isFalse);
+    expect(seen, [null]);
+  });
+
   group('a token another tab rotated', () {
     /// Rotate the stored token in a second tab, then restore [first] offline.
     Future<void> restoreRotated(_Tab first, {bool cached = true}) async {
@@ -659,6 +1278,157 @@ void main() {
 
       expect(first.cachedToken, 'rotated-1');
       expect(first.check(), isFalse);
+    });
+  });
+
+  group('a sign-in that fails before it writes its token', () {
+    test('leaves the session another tab stored', () async {
+      final first = await signedIn(1, 'First');
+      await signedIn(2, 'Second');
+      disk.throwOnRemove(StateError('locked'));
+
+      await expectLater(signedIn(3, 'Third', tab: first), throwsStateError);
+
+      expect((first.cachedToken, first.id()), ('token-1', 1));
+      expect(await Vault.get('auth_token'), 'token-2');
+      expect(await Vault.get('refresh_token'), 'refresh-of-2');
+    });
+
+    test('does so too after an earlier one was put back', () async {
+      final first = await signedIn(1, 'First');
+      disk.refuseKey = 'auth_token';
+      await expectLater(signedIn(2, 'Second', tab: first), throwsStateError);
+      disk.refuseKey = null;
+      await signedIn(1, 'First', tab: first);
+      disk.refuseKey = 'refresh_token';
+      await expectLater(signedIn(2, 'Second', tab: first), throwsStateError);
+      expect(await Vault.get('auth_token'), 'token-1');
+      disk.refuseKey = null;
+      await signedIn(4, 'Fourth');
+      disk.throwOnRemove(StateError('locked'));
+
+      await expectLater(signedIn(3, 'Third', tab: first), throwsStateError);
+
+      expect(await Vault.get('auth_token'), 'token-4');
+    });
+
+    test('does so too after a sign-out ended an earlier one', () async {
+      final vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+      final first = await signedIn(1, 'First');
+      vault.holdPut = 'auth_token';
+      final second = signedIn(2, 'Second', tab: first);
+      await vault.started.future;
+      final signingOut = first.logout();
+      vault.release.complete();
+      await Future.wait([second, signingOut]);
+      await signedIn(4, 'Fourth');
+      vault.refuseRemove = 'refresh_token';
+
+      await expectLater(signedIn(3, 'Third', tab: first), throwsStateError);
+
+      expect(await Vault.get('auth_token'), 'token-4');
+    });
+
+    test('puts back what one it overtook had written over', () async {
+      final vault = SerialHoldingVault();
+      Magic.app.setInstance('vault', vault);
+      final tab = await signedIn(1, 'First');
+      vault.holdPut = 'auth_token';
+
+      final second = signedIn(2, 'Second', tab: tab);
+      await vault.started.future;
+      vault.throwOnRemove(StateError('locked'));
+      final third = expectLater(
+        signedIn(3, 'Third', tab: tab),
+        throwsStateError,
+      );
+      vault.release.complete();
+      await Future.wait([second, third]);
+
+      expect((tab.cachedToken, tab.id()), ('token-1', 1));
+      expect(await Vault.get('auth_token'), 'token-1');
+    });
+  });
+
+  group('a sign-in begun while the tokens are deleted, whose refresh token is '
+      'refused,', () {
+    late _WatchedVault vault;
+    late _Tab tab;
+    late List<(Object?, String?)> seen;
+
+    setUp(() async {
+      vault = _WatchedVault();
+      Magic.app.setInstance('vault', vault);
+      tab = await signedIn(1, 'First');
+      seen = [];
+      tab.stateNotifier.addListener(
+        () => seen.add((tab.id(), tab.cachedToken)),
+      );
+      vault
+        ..holdRemove = 'auth_token'
+        ..refuseValue = 'refresh-of-2';
+    });
+
+    for (final (String name, Future<void> Function() end) in [
+      ('a sign-out', () => tab.logout()),
+      ('cleared tokens', () => tab.clearTokens()),
+    ]) {
+      test('leaves no access token behind: $name', () async {
+        final ending = end();
+        await vault.started.future;
+        final signingIn = expectLater(
+          signedIn(2, 'Second', tab: tab),
+          throwsStateError,
+        );
+        vault.release.complete();
+        await Future.wait([ending, signingIn]);
+
+        expect((tab.id(), tab.cachedToken), (null, null));
+        expect(seen, [(null, null)]);
+        expect(await Vault.get('auth_token'), isNull);
+        expect((await restart()).cachedToken, isNull);
+      });
+    }
+
+    test('leaves the telling to a sign-in that begins as its token is '
+        'deleted', () async {
+      final ending = tab.clearTokens();
+      await vault.started.future;
+      late Future<_Tab> third;
+      vault.onRemove = (key) {
+        if (key != 'auth_token') return;
+
+        vault.onRemove = null;
+        third = signedIn(3, 'Third', tab: tab);
+      };
+      final signingIn = expectLater(
+        signedIn(2, 'Second', tab: tab),
+        throwsStateError,
+      );
+      vault.release.complete();
+      await Future.wait([ending, signingIn]);
+      await third;
+
+      expect(seen, [(3, 'token-3')]);
+      expect(await Vault.get('auth_token'), 'token-3');
+    });
+
+    test('leaves a token another tab stored before it wrote its '
+        'own', () async {
+      vault.refuseRemove = 'refresh_token';
+      final ending = expectLater(tab.clearTokens(), throwsStateError);
+      await vault.started.future;
+      final storing = Vault.put('auth_token', 'token-4');
+      final signingIn = expectLater(
+        signedIn(2, 'Second', tab: tab),
+        throwsStateError,
+      );
+      vault.release.complete();
+      await Future.wait([ending, storing, signingIn]);
+
+      expect(tab.cachedToken, isNull);
+      expect(await Vault.get('auth_token'), 'token-4');
     });
   });
 
