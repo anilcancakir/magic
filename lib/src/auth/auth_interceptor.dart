@@ -144,16 +144,24 @@ class AuthInterceptor extends MagicNetworkInterceptor
   /// new session) nor a retry (it would send this request with the new
   /// session's token). A retry answered after such a change is handed back
   /// refused too, since it may have gone out under the new session's token.
+  ///
+  /// A failed refresh signs out, unless the guard found a token another tab
+  /// had stored for the session: nobody has refused that one yet, so the retry
+  /// decides.
+  ///
+  /// The 401 of a request the running refresh makes is that refresh's to read.
   Future<dynamic> _refreshOrLogout(
     MagicError error,
     MagicRequest request,
   ) async {
-    if (_isRefreshing) return error;
+    final guard = Auth.guard();
+    if (_isRefreshing || (guard is BaseGuard && guard.isInsideRefresh)) {
+      return error;
+    }
 
     _isRefreshing = true;
 
     try {
-      final guard = Auth.guard();
       final epoch = guard is BaseGuard ? guard.sessionEpoch : null;
       bool sameSession() => guard is! BaseGuard || guard.sessionEpoch == epoch;
 
@@ -167,22 +175,31 @@ class AuthInterceptor extends MagicNetworkInterceptor
         return error;
       }
 
-      if (!refreshed) {
+      final current = guard is BaseGuard ? _currentCredential : null;
+      final untried =
+          current != null && current != _presentedCredential(request);
+
+      if (!refreshed && !untried) {
         Log.warning('Auth: Token refresh failed, logging out');
         await Auth.logout();
 
         return error;
       }
 
-      Log.info('Auth: Token refreshed, retrying request');
-
-      final current = guard is BaseGuard ? _currentCredential : null;
       if (current == null) return error;
+
+      Log.info('Auth: Retrying the request with the token held now');
 
       _pinnedCredential = current;
       final retried = await _retryRequest(_withCredential(request, current));
+      if (!sameSession()) return error;
 
-      return sameSession() ? retried ?? error : error;
+      if (!refreshed && (retried?.unauthorized ?? false)) {
+        Log.warning('Auth: Token refresh failed, logging out');
+        await Auth.logout();
+      }
+
+      return retried ?? error;
     } catch (e) {
       Log.error('Auth: Error during token refresh: $e');
 

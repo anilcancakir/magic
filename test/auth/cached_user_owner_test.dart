@@ -50,6 +50,19 @@ class _ReadingTab extends _Tab {
       reading?.call() ?? super.loadCachedUser();
 }
 
+/// A [_Tab] that refreshes through an override with an await of its own.
+class _WrappingTab extends _Tab {
+  int refreshes = 0;
+
+  @override
+  Future<bool> refreshToken() async {
+    refreshes++;
+    await Future<void>.value();
+
+    return super.refreshToken();
+  }
+}
+
 /// A guard whose credential never reaches [BaseGuard].
 class _CookieGuard extends BaseGuard {
   _CookieGuard()
@@ -179,10 +192,12 @@ void main() {
     rotations = 0;
     disk = _Disk();
     Magic.app.setInstance('vault', disk);
+    BaseGuard.debugVaultIsShared = true;
     offline();
   });
 
   tearDown(() {
+    BaseGuard.debugVaultIsShared = null;
     EventDispatcher.instance.clear();
     Vault.unfake();
     Log.unfake();
@@ -503,6 +518,104 @@ void main() {
       await expectOneRotation([tab]);
     });
 
+    for (final (String name, _Tab Function() build) in [
+      ('', _Tab.new),
+      (' that overrides refreshToken()', _WrappingTab.new),
+    ]) {
+      testWidgets('in the same guard$name is one, however slow the answer', (
+        tester,
+      ) async {
+        final tab = await signedIn(1, 'First', tab: build());
+        final answering = Completer<void>();
+        spendingBackend(answering: answering.future);
+
+        // An application, the interceptor and a user sync, in either order.
+        final all = Future.wait([
+          tab.refreshToken(),
+          tab.refreshForRequest(),
+          tab.refreshForRequest(),
+          tab.refreshToken(),
+        ]);
+        await tester.pump(const Duration(seconds: 5));
+        answering.complete();
+        await tester.pump();
+
+        expect(await all, everyElement(isTrue));
+        expect(asked, ['refresh-of-1']);
+        await expectOneRotation([tab]);
+
+        expect(await tab.refreshForRequest(), isTrue);
+        expect(asked, ['refresh-of-1', 'refresh-1']);
+      });
+    }
+
+    test('is shared by the callers of refreshForRequest() for a guard that '
+        'overrides refreshToken()', () async {
+      final tab = _WrappingTab();
+      await signedIn(1, 'First', tab: tab);
+      spendingBackend();
+
+      await Future.wait([tab.refreshForRequest(), tab.refreshForRequest()]);
+
+      expect(tab.refreshes, 1);
+    });
+
+    testWidgets('keeps the session through any number of rotations after a '
+        'takeover', (tester) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      disk.onRefreshTokenRead = first.refreshToken;
+      expect(await second.refreshToken(), isTrue);
+      expect(second.cachedToken, 'rotated-1');
+      for (var i = 0; i < 9; i++) {
+        expect(await first.refreshToken(), isTrue);
+      }
+      var notifications = 0;
+      second.stateNotifier.addListener(() => notifications++);
+
+      expect(await second.refreshToken(), isTrue);
+
+      expect(second.cachedToken, 'rotated-11');
+      expect(second.id(), 1);
+      expect(notifications, 0);
+    });
+
+    testWidgets('counts only while the refused one runs: a token rotated '
+        'before it began is held, and the answer is false', (tester) async {
+      final (first, second) = await twoTabs();
+      spendingBackend();
+      await second.refreshToken();
+      Http.fake((MagicRequest request) {
+        asked.add(
+          (request.data as Map<String, dynamic>)['refresh_token'] as String,
+        );
+
+        return Http.response(null, 401);
+      });
+
+      bool? refreshed;
+      unawaited(first.refreshToken().then((value) => refreshed = value));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(refreshed, isFalse);
+      expect(asked, ['refresh-of-1', 'refresh-1']);
+      expect((first.cachedToken, first.id()), ('rotated-1', 1));
+      expect(await Vault.get('auth_token'), 'rotated-1');
+    });
+
+    testWidgets('is not waited for where no other tab can be', (tester) async {
+      BaseGuard.debugVaultIsShared = null;
+      final tab = await signedIn(1, 'First');
+      Http.fake((_) => Http.response(null, 401));
+
+      bool? refreshed;
+      unawaited(tab.refreshToken().then((value) => refreshed = value));
+      await tester.pump();
+
+      // A timer left behind fails the test as well.
+      expect(refreshed, isFalse);
+    });
+
     testWidgets('ends nothing by itself: a refused one that is still stored '
         'answers false after one wait', (tester) async {
       final (_, second) = await twoTabs();
@@ -650,6 +763,22 @@ void main() {
 
       expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
       expect(tab.id(), 2);
+    });
+
+    test('refreshes nothing once the refresh of its own session was '
+        'refused', () async {
+      await signInDuringRefresh();
+      refreshTokenIsGood = false;
+      BaseGuard.debugVaultIsShared = null;
+
+      final syncing = tab.refreshUser<_User>();
+      // What the interceptor does with a refusal of the second session.
+      if (!await tab.refreshForRequest()) await tab.logout();
+      syncAnswer.complete();
+
+      expect(await syncing, isNull);
+      expect(asked.where((entry) => entry == 'refresh-of-2'), hasLength(1));
+      expect(asked.where((entry) => entry.startsWith('user')), hasLength(1));
     });
 
     testWidgets('signs out when its own refresh token is refused', (
@@ -1019,6 +1148,29 @@ void main() {
       expect(first.id(), 2);
       expect(notifications, 1);
     });
+  });
+
+  test('a restore begun by a refresh, failing after another one had dropped '
+      'the user, notifies that nobody is held', () async {
+    final first = _ReadingTab();
+    await signedIn(1, 'First', tab: first);
+    await signedIn(2, 'Second');
+    final read = Completer<Authenticatable?>();
+    first.reading = () => read.future;
+    final seen = <Object?>[];
+    first.stateNotifier.addListener(() => seen.add(first.id()));
+    final restoring = first.restore();
+    await pumpEventQueue();
+    await signedIn(3, 'Third');
+    disk.tokenReadsLeft = 1;
+
+    expect(await first.refreshToken(), isFalse);
+    await pumpEventQueue();
+    read.complete(_user(2, 'Second'));
+    await restoring;
+
+    expect(first.check(), isFalse);
+    expect(seen, [null]);
   });
 
   group('a token another tab rotated', () {

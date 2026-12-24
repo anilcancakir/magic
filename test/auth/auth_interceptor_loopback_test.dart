@@ -49,6 +49,13 @@ class _HeldRefreshGuard extends _RefreshingGuard {
   }
 }
 
+/// A [_RefreshingGuard] that asks an endpoint of its own for a new token.
+class _OwnEndpointGuard extends _RefreshingGuard {
+  @override
+  Future<bool> refreshToken() async =>
+      (await Http.post('/own-refresh')).successful;
+}
+
 /// Holds the [hold]-th request to [path] (counting from zero) before the
 /// interceptors added after it see it, as Dio's queued chain can.
 class _GateInterceptor extends MagicNetworkInterceptor {
@@ -357,6 +364,145 @@ void main() {
     expect(guard.check(), isFalse);
     expect(notifications, 1);
   });
+
+  group('the 401 of the refresh request itself', () {
+    late List<String> asked;
+
+    setUp(() async {
+      await signInRefreshable();
+      asked = [];
+      panel.answerWith = (path, _) {
+        asked.add(path);
+
+        return (401, '{}');
+      };
+    });
+
+    test('is read by the refresh, which asks once and answers false', () async {
+      final refreshed = await Auth.refreshToken().timeout(
+        const Duration(seconds: 5),
+      );
+
+      expect(refreshed, isFalse);
+      expect(asked, ['/refresh']);
+      // Whoever asked decides whether to sign out.
+      expect((guard.check(), guard.cachedToken), (true, 'old-token'));
+    });
+
+    test('is so too for a guard that asks an endpoint of its own', () async {
+      final own = _OwnEndpointGuard();
+      Auth.manager
+        ..extend('refreshing', (_) => own)
+        ..forgetGuards();
+      await own.login(<String, dynamic>{
+        'token': 'old-token',
+      }, _User()..setRawAttributes({'id': 1}, sync: true));
+
+      final refreshed = await own.refreshForRequest().timeout(
+        const Duration(seconds: 5),
+      );
+
+      expect(refreshed, isFalse);
+      expect(asked, ['/own-refresh']);
+    });
+
+    test('ends the session of the request that was refused first', () async {
+      final response = await Http.get('/plans');
+
+      expect(response.statusCode, 401);
+      expect(asked, ['/plans', '/refresh']);
+      expect(guard.check(), isFalse);
+    });
+  });
+
+  group('a refresh refused for a token another tab rotated before it', () {
+    late List<(String, String?)> asked;
+
+    /// The vault holds `rotated-token`, the guard still `old-token`, and the
+    /// server takes no refresh token any more.
+    Future<void> rotateElsewhere({required int rotatedStatus}) async {
+      await signInRefreshable();
+      final other = _RefreshingGuard();
+      await other.loadTokenToCache();
+      expect(await other.refreshToken(), isTrue);
+      expect(guard.cachedToken, 'old-token');
+      asked = [];
+      panel.answerWith = (path, authorization) {
+        asked.add((path, authorization));
+
+        return path != '/refresh' && authorization == 'Bearer rotated-token'
+            ? (rotatedStatus, '{}')
+            : (401, '{}');
+      };
+    }
+
+    test('keeps the session while that token is good', () async {
+      await rotateElsewhere(rotatedStatus: 200);
+
+      final response = await Http.get('/plans');
+
+      expect(response.statusCode, 200);
+      expect(asked, [
+        ('/plans', 'Bearer old-token'),
+        ('/refresh', 'Bearer old-token'),
+        ('/plans', 'Bearer rotated-token'),
+      ]);
+      expect((guard.id(), guard.cachedToken), (1, 'rotated-token'));
+      expect(await Vault.get('auth_token'), 'rotated-token');
+    });
+
+    test('ends it at once when that token is refused too', () async {
+      await rotateElsewhere(rotatedStatus: 401);
+
+      final response = await Http.get('/plans');
+
+      expect(response.statusCode, 401);
+      expect(asked, hasLength(3));
+      expect((guard.check(), guard.cachedToken), (false, null));
+      expect(await Vault.get('auth_token'), isNull);
+    });
+  });
+
+  for (final bool good in [true, false]) {
+    test('a user sync refused while a request of the session before it is '
+        'retried refreshes once, and ${good ? 'stays' : 'signs'} '
+        '${good ? 'signed in' : 'out when that is refused'}', () async {
+      await signInRefreshable();
+      var refreshes = 0;
+      panel.answerWith = (path, authorization) {
+        if (path == '/refresh') refreshes++;
+
+        return switch ((path, authorization)) {
+          ('/refresh', 'Bearer old-token') => (200, '{"token": "a2-token"}'),
+          ('/refresh', 'Bearer b-token') when good => (
+            200,
+            '{"token": "b2-token", "refresh_token": "b2-refresh"}',
+          ),
+          ('/user', 'Bearer b2-token') => (200, '{"id": 2, "plan": "pro"}'),
+          (_, 'Bearer a2-token') => (200, '{}'),
+          _ => null,
+        };
+      };
+      panel.holdWhen = (authorization) => authorization == 'Bearer a2-token';
+
+      final plans = Http.get('/plans');
+      await panel.heldArrived.future;
+      await guard.login(<String, dynamic>{
+        'token': 'b-token',
+        'refresh_token': 'b-refresh',
+      }, _User()..setRawAttributes({'id': 2}, sync: true));
+      final user = await Auth.refreshUser<_User>();
+
+      expect(user?.getAttribute('plan'), good ? 'pro' : isNull);
+      expect(guard.check(), good);
+      expect(guard.cachedToken, good ? 'b2-token' : isNull);
+      expect(refreshes, 2);
+
+      panel.release.complete();
+      expect((await plans).statusCode, 401);
+      expect(guard.check(), good);
+    });
+  }
 
   test('an upload retried after a refresh sends its body again', () async {
     // `Http.upload` posts a Dio `FormData`, which is single use: a second
