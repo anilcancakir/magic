@@ -103,6 +103,24 @@ class FakeNetworkDriver implements NetworkDriver, SendsRequests {
     return this;
   }
 
+  /// Register a URL pattern stub that answers through [handler], with the
+  /// priority rules of [stub].
+  ///
+  /// A handler that returns a Future holds its request in flight while the
+  /// other stubs keep answering:
+  ///
+  /// ```dart
+  /// final held = Completer<MagicResponse>();
+  /// fake.stubUsing('orders/*', (request) => held.future);
+  /// ```
+  ///
+  /// The request enters [recorded] when the handler answers, so a held one is
+  /// not there yet and follows the requests answered in the meantime.
+  FakeNetworkDriver stubUsing(String urlPattern, FakeRequestHandler handler) {
+    _stubs.insert(0, _Stub.handler(urlPattern, handler));
+    return this;
+  }
+
   /// Enable strict mode — unmatched requests throw [StrayRequestException].
   FakeNetworkDriver preventStrayRequests() {
     _preventStrayRequests = true;
@@ -343,6 +361,7 @@ class FakeNetworkDriver implements NetworkDriver, SendsRequests {
 // ---------------------------------------------------------------------------
 
 class _Stub {
+  /// The URLs this stub answers; null answers every request.
   final RegExp? _pattern;
   final List<MagicResponse> _responses;
   final FakeRequestHandler? _handler;
@@ -353,29 +372,39 @@ class _Stub {
 
   _Stub.sequence(String pattern, List<MagicResponse> responses)
     : assert(responses.isNotEmpty, 'A sequence needs at least one response.'),
-      _pattern = RegExp('^${RegExp.escape(pattern).replaceAll(r'\*', '.*')}\$'),
+      _pattern = _compile(pattern),
       _responses = responses,
       _handler = null;
+
+  _Stub.handler(String pattern, FakeRequestHandler handler)
+    : _pattern = _compile(pattern),
+      _responses = const [],
+      _handler = handler;
 
   _Stub.callback(FakeRequestHandler handler)
     : _pattern = null,
       _responses = const [],
       _handler = handler;
 
+  static RegExp _compile(String pattern) =>
+      RegExp('^${RegExp.escape(pattern).replaceAll(r'\*', '.*')}\$');
+
   FutureOr<MagicResponse?> match(MagicRequest request) {
-    if (_handler != null) {
-      return _handler(request);
-    }
+    if (!_covers(request.url)) return null;
+
+    final handler = _handler;
+    if (handler != null) return handler(request);
+
+    return _responses[min(_answered++, _responses.length - 1)];
+  }
+
+  bool _covers(String url) {
+    final pattern = _pattern;
+    if (pattern == null) return true;
 
     // Strip leading slash for matching, try both with and without.
-    final url = request.url;
     final normalizedUrl = url.startsWith('/') ? url.substring(1) : url;
 
-    final pattern = _pattern!;
-    if (pattern.hasMatch(url) || pattern.hasMatch(normalizedUrl)) {
-      return _responses[min(_answered++, _responses.length - 1)];
-    }
-
-    return null;
+    return pattern.hasMatch(url) || pattern.hasMatch(normalizedUrl);
   }
 }
