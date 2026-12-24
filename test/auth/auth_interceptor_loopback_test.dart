@@ -592,6 +592,33 @@ void main() {
       );
     }
 
+    test('answers false to a refresh asked for inside the one that the '
+        'refresh of a request waits for', () async {
+      await signInTo(_RefreshingGuard());
+      refuseOldTokens();
+      final held = Completer<void>();
+      final open = Completer<void>();
+      final inner = <bool>[];
+      hookInto('/refresh', () async {
+        held.complete();
+        await open.future;
+        inner.add(await Auth.refreshToken());
+      });
+
+      final direct = guard.refreshToken();
+      await held.future;
+      final plans = Http.get('/plans');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      open.complete();
+
+      const limit = Duration(seconds: 5);
+      expect(await direct.timeout(limit), isTrue);
+      expect((await plans.timeout(limit)).statusCode, 200);
+      expect(inner, [false]);
+      expect(asked.where((request) => request.$1 == '/refresh'), hasLength(1));
+      expect((guard.id(), guard.cachedToken), (1, 'rotated-token'));
+    });
+
     for (final (String name, Future<void> Function() work) in [
       ('a user sync', () => Auth.refreshUser<_User>()),
       ('a request', () => Http.get('/plans')),

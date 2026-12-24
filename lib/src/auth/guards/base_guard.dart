@@ -1030,10 +1030,12 @@ abstract class BaseGuard implements Guard, RefreshesUser, ReplacesUser {
   /// its own through this otherwise.
   ///
   /// Its callers share the refresh of a guard that overrides [refreshToken]
-  /// too, which [refreshToken] itself then cannot promise.
+  /// too, which [refreshToken] itself then cannot promise. Answers false inside
+  /// any running refresh: the one it would share may wait for that one.
   @internal
-  Future<bool> refreshForRequest() =>
-      _shareRefresh(_requestRefreshes, refreshToken);
+  Future<bool> refreshForRequest() => isInsideRefresh
+      ? Future<bool>.value(false)
+      : _shareRefresh(_requestRefreshes, refreshToken);
 
   /// Whether the caller runs inside a running refresh. That one may be waiting
   /// for it, so it must neither wait for it, nor start another, nor sign out
