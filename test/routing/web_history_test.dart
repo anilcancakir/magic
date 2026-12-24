@@ -1426,6 +1426,88 @@ void main() {
       });
     });
 
+    for (final bool hasBranches in [false, true]) {
+      testWidgets('to() and back() in one frame leave the browser history alone'
+          '${hasBranches ? ', into a layout with branches' : ''}', (
+        tester,
+      ) async {
+        register();
+        MagicRoute.group(
+          layout: (child) => child,
+          branches: hasBranches ? ['/shop'] : const [],
+          routes: () =>
+              MagicRoute.page('/shop', () => const Text('shop')).stacked(),
+        );
+        await pumpBrowser(tester, initial: '/stock');
+        MagicRoute.to('/plain');
+        await tester.pumpAndSettle();
+
+        MagicRoute.to('/shop');
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(find.text('plain'), findsOneWidget);
+        expect(find.text('shop'), findsNothing);
+        expect(browser.paths, ['/stock', '/plain']);
+        expect(browser.index, 1);
+
+        // The next page owns its entry, and the record of `/stock` still holds.
+        MagicRoute.to('/shop');
+        await tester.pumpAndSettle();
+        expect(browser.paths, ['/stock', '/plain', '/shop']);
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(find.text('plain'), findsOneWidget);
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+        expect(find.text('stock'), findsOneWidget);
+        expect(browser.index, 0);
+        expect(browser.paths, ['/stock', '/plain', '/shop']);
+      });
+    }
+
+    testWidgets('two to() and a back() in one frame leave the first page', (
+      tester,
+    ) async {
+      register();
+      await pumpBrowser(tester, initial: '/stock');
+
+      MagicRoute.to('/plain');
+      MagicRoute.to('/detail/1');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(find.text('plain'), findsOneWidget);
+      expect(find.text('detail 1'), findsNothing);
+      expect(browser.paths, ['/stock', '/plain']);
+    });
+
+    testWidgets('to() to a sheet and back() in one frame ask its guard', (
+      tester,
+    ) async {
+      bool isFree = false;
+      register(canDismiss: () => isFree);
+      await pumpBrowser(tester, initial: '/stock');
+      MagicRoute.to('/plain');
+      await tester.pumpAndSettle();
+
+      MagicRoute.to('/stock/sheet');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('sheet'), findsOneWidget);
+      expect(browser.paths, ['/stock', '/plain', '/stock/sheet']);
+
+      isFree = true;
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('sheet'), findsNothing);
+
+      MagicRoute.to('/stock/sheet');
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('sheet'), findsNothing);
+      expect(find.text('plain'), findsOneWidget);
+    });
+
     testWidgets('a navigation deferred over a guarded sheet waits for the '
         'step back it raced', (tester) async {
       register(canDismiss: () => true);
