@@ -6,7 +6,9 @@ import '../../config/logging.dart';
 import '../../config/network.dart';
 import '../../config/routing.dart';
 import '../../config/view.dart';
+import '../auth/auth_manager.dart';
 import '../events/event_dispatcher.dart';
+import '../session/session_scope.dart';
 import '../support/service_provider.dart';
 import 'config_repository.dart';
 import 'env.dart';
@@ -386,7 +388,8 @@ class MagicApp {
   // ---------------------------------------------------------------------------
 
   /// Flush the container, clearing all bindings, instances and providers, and
-  /// the event listeners those providers registered.
+  /// the event listeners those providers registered. The auth guards are
+  /// disposed and dropped, and `SessionScope` is detached from them.
   ///
   /// Primarily useful for testing to reset the container between tests:
   ///
@@ -396,6 +399,13 @@ class MagicApp {
   /// });
   /// ```
   void flush() {
+    // Guards are cached on the auth manager, a process singleton, so dropping
+    // the binding alone would leave them and their notifiers alive. SessionScope
+    // lets go first: its attach() does nothing while it holds one of them.
+    SessionScope.detach();
+    if (_instances['auth'] case final AuthManager bound) bound.dispose();
+    AuthManager().dispose();
+
     _bindings.clear();
     _instances.clear();
     _providers.clear();
