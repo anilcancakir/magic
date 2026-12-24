@@ -793,7 +793,7 @@ MagicTitle(
 )
 ```
 
-Sets override on mount, updates on rebuild, clears its own on dispose (never another `MagicTitle`'s). As a page with its own `MagicTitle` stacked over another closes, the title beneath comes back. One on a page of a nested `Navigator` does not replace the routed page's own.
+Sets override on mount, updates on rebuild, clears its own on dispose (never another `MagicTitle`'s). As a page with its own `MagicTitle` stacked over another closes, the title beneath comes back. One on a keyed `Page` of a nested `Navigator` does not replace the routed page's own; one on a pushed route or a `Page` without a key does.
 
 ### Imperative API
 
