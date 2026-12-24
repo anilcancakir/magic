@@ -264,13 +264,18 @@ class MagicRouter {
   /// The navigator of the open branch, or null outside a layout with branches.
   GlobalKey<NavigatorState>? _openBranch;
 
+  /// The open branch while nothing covers its shell, or null: the one the
+  /// title override on screen belongs to.
+  GlobalKey<NavigatorState>? _shownBranch;
+
   /// Every branch visited since its shell mounted, by its navigator, which no
   /// two shells share: the stack it shows or was left with, and the title
-  /// override it was left with.
+  /// override that waits until it shows again.
   final Map<GlobalKey<NavigatorState>, ({RouteMatchList stack, String? title})>
   _branchPlaces = {};
 
-  /// The title of the `MagicTitle` mounted outside every branch, or null.
+  /// The title of the `MagicTitle` mounted outside every branch, or null. That
+  /// can be one around the layout, which no page sets again.
   String? _outerTitle;
 
   /// Counts the times another branch opened, for the middleware guard of the
@@ -2041,15 +2046,15 @@ class MagicRouter {
 
   /// Set the title override of a page in [branch], from [branchOf].
   ///
-  /// The title of a hidden branch waits for the branch to open, and one whose
-  /// shell or person is gone has no title to set or clear any more.
+  /// The title of a hidden or covered branch waits for the branch to show, and
+  /// one whose shell or person is gone has no title to set or clear any more.
   @internal
   void setTitleOverride(
     String? title, {
     required GlobalKey<NavigatorState>? branch,
   }) {
     if (branch == null) _outerTitle = title;
-    if (branch == null || branch == _openBranch) {
+    if (branch == null || branch == _shownBranch) {
       TitleManager.instance.setOverride(title);
       return;
     }
@@ -2080,7 +2085,11 @@ class MagicRouter {
     //    shell is still there.
     final TitleManager titles = TitleManager.instance;
     final GlobalKey<NavigatorState>? left = _openBranch;
+    final GlobalKey<NavigatorState>? hidden = _shownBranch;
+    final GlobalKey<NavigatorState>? shown =
+        shell != null && identical(shell, stack.matches.last) ? open : null;
     _openBranch = open;
+    _shownBranch = shown;
     final List<BranchedShellRoute> held = [
       for (final RouteMatchBase match in stack.matches)
         if (match.route case final BranchedShellRoute route) route,
@@ -2092,21 +2101,25 @@ class MagicRouter {
       if (left != null) titles.setOverride(null);
       return;
     }
-    if (open == left) {
-      _branchPlaces[open] = (stack: stack, title: null);
-      return;
-    }
 
     // 3. A title set by a page (`MagicTitle`, `setTitle`) belongs to the
     //    branch of that page, which stays mounted and does not set it again.
-    if (left != null) {
-      final place = _branchPlaces[left];
+    //    It waits there while another branch shows or a page covers the shell.
+    if (left != null && shown != hidden) {
+      final place = _branchPlaces[hidden];
       if (place != null) {
-        _branchPlaces[left] = (stack: place.stack, title: titles.overrideTitle);
+        _branchPlaces[hidden!] = (
+          stack: place.stack,
+          title: titles.overrideTitle,
+        );
       }
-      titles.setOverride(_branchPlaces[open]?.title);
+      titles.setOverride(_branchPlaces[shown]?.title);
     }
-    _branchPlaces[open] = (stack: stack, title: null);
+    _branchPlaces[open] = (
+      stack: stack,
+      title: shown == null ? _branchPlaces[open]?.title : null,
+    );
+    if (open == left) return;
 
     // 4. The browser's entry before this one holds the branch that was left,
     //    not the page beneath the one on top, unless the browser came back to
@@ -2155,7 +2168,8 @@ class MagicRouter {
   /// shell. One that sees the signed-in identity change speaks for all: no
   /// place or title of one person may show for the next. The branch each shell
   /// in the stack shows keeps its entry, since the router still holds its
-  /// pages: they mount again and set their titles there.
+  /// pages: they mount again and set their titles there. The title of the
+  /// layout itself is nobody's page and stays.
   void _forgetBranches([BranchedShellRoute? shell]) {
     if (_router == null) return;
 
@@ -2169,23 +2183,19 @@ class MagicRouter {
 
       final place = _branchPlaces.remove(branch)!;
       if (shown.contains(branch)) {
-        _branchPlaces[branch] = (stack: place.stack, title: null);
+        _branchPlaces[branch] = (
+          stack: place.stack,
+          title: place.title == _outerTitle ? _outerTitle : null,
+        );
       }
     }
 
-    if (shell != null) return;
+    // With no branch showing, the title on screen is that of a page above the
+    // shells, which stays mounted and does not set it again.
+    if (shell != null || _shownBranch == null) return;
 
-    // Only a title that shows is replaced: the outer one can be the layout's,
-    // which a tab or a page over it has already put away. A page above the
-    // shells stays mounted and does not set its title again, so it gets the
-    // outer one back.
     final TitleManager titles = TitleManager.instance;
-    final String? shownTitle = titles.overrideTitle;
-    if (shownTitle == null || shownTitle == _outerTitle) return;
-
-    final RouteMatchBase? top =
-        _router!.routerDelegate.currentConfiguration.matches.lastOrNull;
-    titles.setOverride(top?.route is BranchedShellRoute ? null : _outerTitle);
+    if (titles.overrideTitle != _outerTitle) titles.setOverride(null);
   }
 
   /// Forget the branches that rest on the page at [uri], which a guard

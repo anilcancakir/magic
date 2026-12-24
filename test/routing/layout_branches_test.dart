@@ -990,6 +990,79 @@ void main() {
       expect(MagicRoute.currentTitle, 'Home');
     });
 
+    testWidgets('a page above the shell keeps the title it was given', (
+      tester,
+    ) async {
+      MagicRoute.page(
+        '/ended',
+        () => const Text('ended'),
+      ).title('Session').stacked();
+      register();
+      await mount(tester);
+      MagicRoute.setTitle('Home of Ann');
+      await go(tester, '/ended');
+      expect(MagicRoute.currentTitle, 'Session');
+      MagicRoute.setTitle('Session ended');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Session ended');
+
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Home');
+    });
+
+    testWidgets('a covered tab that mounts again leaves the title above it', (
+      tester,
+    ) async {
+      MagicRoute.page('/ended', () => const Text('ended')).stacked();
+      register(
+        more: () => MagicRoute.page(
+          '/orders/secret/page',
+          () => MagicTitle(title: 'Of ${Auth.id()}', child: const Text('x')),
+        ),
+      );
+      await mount(tester, '/orders/secret/page');
+      await go(tester, '/ended');
+      MagicRoute.setTitle('Ended');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      expect(MagicRoute.currentTitle, 'Ended');
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Ended');
+
+      // The title the tab set meanwhile waited for it.
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(MagicRoute.currentTitle, 'Of 2');
+    });
+
+    testWidgets('the title of a layout comes back from under a page', (
+      tester,
+    ) async {
+      MagicRoute.page(
+        '/sign-in',
+        () => const Text('sign in'),
+      ).title('Sign in').overlay(base: '/');
+      MagicRoute.group(
+        layout: (child) => MagicTitle(title: 'Main layout', child: child),
+        branches: ['/'],
+        routes: () =>
+            MagicRoute.page('/', () => const _Scrolling('home')).title('Home'),
+      );
+      await mount(tester);
+      await go(tester, '/sign-in');
+      expect(MagicRoute.currentTitle, 'Sign in');
+
+      await Auth.login(const {'token': 't'}, _User(2));
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(MagicRoute.currentTitle, 'Main layout');
+    });
+
     testWidgets('the title of a layout does not replace the one of a tab', (
       tester,
     ) async {

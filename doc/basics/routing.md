@@ -522,7 +522,7 @@ if (mounted && MagicRouter.instance.currentPath == here) MagicRoute.back();
 
 Do not close a hidden page with `Navigator.of(context).pop()`: the router does not hear of it and goes on naming the closed page as the place of its tab.
 
-**Titles.** `currentPath`, `currentRoute` and the page title follow the open branch. A title set with `MagicTitle` or `MagicRoute.setTitle()` comes back with the branch it was set in. A `MagicTitle` that changes in a hidden tab shows when the tab does; `setTitle()` names the page on screen, whoever calls it.
+**Titles.** `currentPath`, `currentRoute` and the page title follow the open branch. A title set with `MagicTitle` or `MagicRoute.setTitle()` comes back with the branch it was set in. A `MagicTitle` that changes in a hidden tab shows when the tab does; `setTitle()` names the page on screen, whoever calls it. A page or an overlay above the shell shows its own title, and the one of the tab beneath waits until it closes.
 
 **Back.** Android's back button and the iOS edge swipe close pages of the open branch. On its first page the Android button leaves the app; it does not go to the tab opened before. On the web, opening a branch adds a browser entry, so the browser's Back and Forward go through the tabs in the order they were visited, each with its state.
 
