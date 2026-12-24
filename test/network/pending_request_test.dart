@@ -85,6 +85,15 @@ class _OldDriver implements NetworkDriver {
   }) => _answer('upload $url');
 }
 
+/// A driver written for [SendsRequests] before `Http.withoutSession` existed.
+class _SendingDriver extends _OldDriver implements SendsRequests {
+  @override
+  Future<MagicResponse> send(
+    MagicRequest request,
+    MagicRequestOptions options,
+  ) => _answer('send ${request.method} ${request.url}');
+}
+
 void main() {
   setUp(() {
     MagicApp.reset();
@@ -160,8 +169,34 @@ void main() {
         refused,
       );
       await expectLater(Http.retry(2).get('/a'), refused);
-      await expectLater(Http.withoutSession.post('/a'), refused);
       expect(driver.calls, isEmpty);
+    });
+
+    test('is refused by name for a request without the session', () async {
+      final _SendingDriver sending = _SendingDriver();
+
+      for (final _OldDriver bound in <_OldDriver>[driver, sending]) {
+        Magic.app.setInstance('network', bound);
+
+        await expectLater(
+          Http.withoutSession.post('/a'),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (UnsupportedError error) => error.message,
+              'message',
+              allOf(
+                contains('LeavesSessionOut'),
+                contains('${bound.runtimeType}'),
+              ),
+            ),
+          ),
+        );
+        expect(bound.calls, isEmpty);
+      }
+
+      // Everything else SendsRequests stands for still goes out.
+      await Http.patch('/a');
+      expect(sending.calls, <String>['send PATCH /a']);
     });
   });
 

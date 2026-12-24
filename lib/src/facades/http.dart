@@ -167,7 +167,7 @@ class Http {
   /// sign-in; see [PendingRequest.withoutSession].
   ///
   /// Its verbs throw an [UnsupportedError], and send nothing, when the bound
-  /// driver does not implement `SendsRequests`.
+  /// driver does not implement `LeavesSessionOut`.
   static PendingRequest get withoutSession =>
       const PendingRequest().withoutSession;
 

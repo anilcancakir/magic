@@ -56,7 +56,8 @@ class MagicRequest {
   ///
   /// An interceptor that attaches the credential of a session leaves such a
   /// request alone, and does not read its 401 as news about that session. Set
-  /// in `onRequest` and on [MagicError.request].
+  /// in `onRequest` and on [MagicError.request], for reading only: a value on
+  /// the request an interceptor returns changes nothing.
   final bool withoutSession;
 
   MagicRequest({

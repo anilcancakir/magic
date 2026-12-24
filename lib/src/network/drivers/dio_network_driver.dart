@@ -13,7 +13,7 @@ import '../magic_response.dart';
 /// The Dio-based Network Driver.
 ///
 /// Translates between Dio types and Magic types for interceptors.
-class DioNetworkDriver implements NetworkDriver, SendsRequests {
+class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
   /// Where a request's id travels in [RequestOptions.extra], so every hop
   /// that only sees Dio's options (an error, a response) can still name it.
   static const String _requestIdKey = 'magic.request_id';

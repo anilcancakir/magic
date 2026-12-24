@@ -255,7 +255,7 @@ The wait after the first attempt is 200 ms, or the `delay` you pass, and it doub
 Every attempt also carries the headers that one `onRequest` wrote. When another request refreshes the token during a wait, the next attempt still presents the old one, is refused with a 401 and is not sent again: the caller reads the 401.
 
 > [!NOTE]
-> `Http.patch`, `Http.timeout`, `Http.retry`, `Http.withoutSession` and an `Http.delete` with `data` or a `query` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other call keeps working.
+> `Http.patch`, `Http.timeout`, `Http.retry` and an `Http.delete` with `data` or a `query` need a driver that implements `SendsRequests` beside `NetworkDriver`. `DioNetworkDriver` and `FakeNetworkDriver` do. With a driver of your own that does not, they throw an `UnsupportedError` naming the contract, and every other call keeps working. `Http.withoutSession` needs [a further contract](#a-request-without-the-session).
 
 <a name="a-request-without-the-session"></a>
 ## A Request Without the Session
@@ -272,12 +272,13 @@ final response = await Http.withoutSession.post('/auth/login', data: {
 - The guard's token is not attached, whoever signs in or out while the request is on its way.
 - A 401 comes back to you as it is: no token refresh, no retry, no sign-out.
 - An auth header you pass yourself in `headers` is sent as you wrote it. Its 401 is yours to read too, and never touches the open session.
-- Your own interceptors still run, so a tenant header or tracing stays. They can read `request.withoutSession`; an interceptor of yours that attaches a session's credential has to skip such a request, as `AuthInterceptor` does.
+- Your own interceptors still run, so a tenant header or tracing stays. They can read `request.withoutSession`; an interceptor of yours that attaches a session's credential has to skip such a request, as `AuthInterceptor` does. One that sends the request again itself has to use `Http.withoutSession` for it.
+- A cookie is not removed: the browser, or a cookie jar of yours, still sends the one it holds for that address.
 
 It is a `PendingRequest`, so it takes the same verbs and combines with `timeout` and `retry` in any order. The next ordinary request carries the token again.
 
 > [!WARNING]
-> A driver that does not implement `SendsRequests` cannot leave the session out, so the call throws an `UnsupportedError` and sends nothing. A driver of your own that does implement it, and builds its own `MagicRequest` for its interceptors, has to copy `withoutSession` onto it; without that the token is attached.
+> `Http.withoutSession` needs a driver that implements `LeavesSessionOut`, as `DioNetworkDriver` and `FakeNetworkDriver` do. With any other the call throws an `UnsupportedError` and sends nothing, so the token never goes out unnoticed. `LeavesSessionOut` extends `SendsRequests` and adds no member: implement it on a driver of your own once it copies `withoutSession` onto every `MagicRequest` it builds for its interceptors.
 
 <a name="restful-resources"></a>
 ## RESTful Resources

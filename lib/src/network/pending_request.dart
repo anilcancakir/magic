@@ -19,7 +19,8 @@ import 'magic_response.dart';
 /// ```
 ///
 /// A verb throws an [UnsupportedError] when the bound driver does not
-/// implement [SendsRequests].
+/// implement [SendsRequests], and after [withoutSession] when it does not
+/// implement [LeavesSessionOut].
 @immutable
 class PendingRequest {
   final MagicRequestOptions _options;
@@ -139,11 +140,20 @@ class PendingRequest {
 
   Future<MagicResponse> _send(MagicRequest request) async {
     final Object driver = Magic.make<NetworkDriver>('network');
+
+    // First, as sending it unmarked would give the session's token away.
+    if (_withoutSession && driver is! LeavesSessionOut) {
+      throw UnsupportedError(
+        'Http.withoutSession needs a network driver that implements '
+        'LeavesSessionOut, and ${driver.runtimeType} does not.',
+      );
+    }
+
     if (driver is! SendsRequests) {
       throw UnsupportedError(
-        'Http.patch, Http.timeout, Http.retry, Http.withoutSession and '
-        'Http.delete with data or a query need a network driver that '
-        'implements SendsRequests, and ${driver.runtimeType} does not.',
+        'Http.patch, Http.timeout, Http.retry and Http.delete with data or a '
+        'query need a network driver that implements SendsRequests, and '
+        '${driver.runtimeType} does not.',
       );
     }
 
