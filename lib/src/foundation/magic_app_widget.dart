@@ -261,12 +261,14 @@ class _MagicApplicationState extends State<MagicApplication>
   /// which is not a choice to remember.
   bool _applyingParentTheme = false;
 
-  /// The controller of the [WindTheme] below, listened to for its
-  /// `syncWithSystem` changes.
+  /// The controller of the [WindTheme] below, listened to for the changes
+  /// [WindTheme.onThemeChanged] misses.
   WindThemeController? _themeController;
 
-  /// The `syncWithSystem` value [_themeController] last reported.
-  bool _followsSystem = false;
+  /// The data and platform brightness at the last report of
+  /// [_themeController].
+  WindThemeData? _reportedData;
+  Brightness? _reportedPlatformBrightness;
 
   /// The last link the platform sent before the router mounted.
   RouteInformation? _heldLink;
@@ -625,17 +627,31 @@ class _MagicApplicationState extends State<MagicApplication>
 
     _themeController?.removeListener(_onThemeControllerChanged);
     _themeController = controller..addListener(_onThemeControllerChanged);
-    _followsSystem = controller.data.syncWithSystem;
+    _reportedData = controller.data;
+    _reportedPlatformBrightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
   }
 
-  /// Save a switch between following the system and a pinned brightness, which
-  /// [WindTheme.onThemeChanged] misses when the brightness stays the same.
+  /// Save what [WindTheme.onThemeChanged] misses because the brightness stays
+  /// the same: a switch between following the system and a pinned brightness,
+  /// and `resetToSystem()` once the platform shows a brightness forced while
+  /// following it.
   void _onThemeControllerChanged() {
     final WindThemeData data = _themeController!.data;
-    if (data.syncWithSystem == _followsSystem) return;
+    final Brightness platform =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final bool switched = data.syncWithSystem != _reportedData!.syncWithSystem;
+    // Such a reset changes nothing in the data. A platform change can look the
+    // same, but it moves the platform brightness and is not a choice.
+    final bool reset =
+        data.syncWithSystem &&
+        data == _reportedData &&
+        platform == _reportedPlatformBrightness &&
+        (_themeChoice == ThemeMode.light || _themeChoice == ThemeMode.dark);
+    _reportedData = data;
+    _reportedPlatformBrightness = platform;
 
-    _followsSystem = data.syncWithSystem;
-    _rememberTheme(data);
+    if (switched || reset) _rememberTheme(data);
   }
 
   /// Handle theme change: persist to Vault and forward to user callback.

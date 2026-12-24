@@ -153,6 +153,46 @@ void main() {
     expect(await stored(), 'system');
   });
 
+  testWidgets('a reset after the platform caught up with a forced brightness '
+      'is stored', (tester) async {
+    usePlatform(tester, Brightness.light);
+    final controller = await start(tester);
+    controller.setTheme(controller.data.copyWith(brightness: Brightness.dark));
+    await tester.pumpAndSettle();
+    usePlatform(tester, Brightness.dark);
+    await tester.pumpAndSettle();
+    expect(await stored(), 'dark');
+
+    controller.resetToSystem();
+    await tester.pumpAndSettle();
+
+    expect(await stored(), 'system');
+    expect((await start(tester)).data.syncWithSystem, isTrue);
+  });
+
+  testWidgets('a forced brightness survives later platform and theme changes', (
+    tester,
+  ) async {
+    usePlatform(tester, Brightness.light);
+    final controller = await start(tester);
+    controller.setTheme(controller.data.copyWith(brightness: Brightness.dark));
+    await tester.pumpAndSettle();
+
+    usePlatform(tester, Brightness.dark);
+    await tester.pumpAndSettle();
+    controller.updateTheme(baseSpacingUnit: 8);
+    usePlatform(tester, Brightness.light);
+    await tester.pumpAndSettle();
+    usePlatform(tester, Brightness.dark);
+    await tester.pumpAndSettle();
+
+    expect(await stored(), 'dark');
+    usePlatform(tester, Brightness.light);
+    final restarted = await start(tester);
+    expect(restarted.brightness, Brightness.dark);
+    expect(restarted.data.syncWithSystem, isFalse);
+  });
+
   testWidgets('platform brightness changes while following the system store '
       'nothing', (tester) async {
     usePlatform(tester, Brightness.light);
