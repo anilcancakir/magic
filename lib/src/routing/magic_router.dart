@@ -270,13 +270,31 @@ class MagicRouter {
 
   /// Every branch visited since its shell mounted, by its navigator, which no
   /// two shells share: the stack it shows or was left with, and the title
-  /// override that waits until it shows again.
-  final Map<GlobalKey<NavigatorState>, ({RouteMatchList stack, String? title})>
+  /// override that waits until it shows again, with its
+  /// [TitleManager.overrideOwner].
+  final Map<
+    GlobalKey<NavigatorState>,
+    ({RouteMatchList stack, String? title, Object? owner})
+  >
   _branchPlaces = {};
 
   /// The title of the `MagicTitle` mounted outside every branch, or null. That
   /// can be one around the layout, which no page sets again.
   String? _outerTitle;
+
+  /// The page on top while no branch shows, by page key and location, or null.
+  (LocalKey, String)? _topPage;
+
+  /// The titles of the pages outside every branch that a branch shows over,
+  /// each waiting until its page is on top again, with its
+  /// [TitleManager.overrideOwner].
+  final Map<(LocalKey, String), ({String? title, Object? owner})>
+  _coveredTitles = {};
+
+  /// The page on top while it is the one that got its title back from
+  /// [_coveredTitles]: those that closed above it, whose `MagicTitle` goes
+  /// after them, do not take that one away.
+  (LocalKey, String)? _restoredPage;
 
   /// Counts the times another branch opened, for the middleware guard of the
   /// page that shows again. Late, so a router nothing navigated owns no
@@ -2049,31 +2067,53 @@ class MagicRouter {
   ///
   /// The title of a hidden or covered branch waits for the branch to show, and
   /// one whose shell or person is gone has no title to set or clear any more.
+  /// [owner] is the State that sets it, the same one until it clears it, and
+  /// [page] the key of the page it sits in, or null outside a page.
   @internal
   void setTitleOverride(
     String? title, {
     required GlobalKey<NavigatorState>? branch,
+    required LocalKey? page,
+    required Object owner,
   }) {
     if (branch == null) {
-      final String? before = _outerTitle;
       _outerTitle = title;
 
+      // The title of a covered page changes where it waits, not on screen. One
+      // that goes takes only its own away: another may have mounted in its
+      // place first.
+      bool isWaiting = false;
+      _coveredTitles.updateAll((covered, waiting) {
+        final bool isOwn = waiting.owner == owner;
+        if (!isOwn && covered.$1 != page) return waiting;
+        isWaiting = true;
+        if (title == null && !isOwn) return waiting;
+
+        return (title: title, owner: title == null ? null : owner);
+      });
+      if (isWaiting) return;
+
       // A page above the shell disposes after its close animation, when the
-      // open branch already has its own title back.
+      // open branch, or a page the layout covered, already has its title back.
       if (title == null &&
-          _shownBranch != null &&
-          TitleManager.instance.overrideTitle != before) {
+          (_shownBranch != null ||
+              (_restoredPage != null && _restoredPage == _topPage)) &&
+          TitleManager.instance.overrideOwner != owner) {
         return;
       }
     }
     if (branch == null || branch == _shownBranch) {
-      TitleManager.instance.setOverride(title);
+      TitleManager.instance.setOverride(title, owner: owner);
       return;
     }
 
     final place = _branchPlaces[branch];
     if (place != null) {
-      _branchPlaces[branch] = (stack: place.stack, title: title);
+      _branchPlaces[branch] = (
+        stack: place.stack,
+        title: title,
+        owner: title == null ? null : owner,
+      );
     }
   }
 
@@ -2109,28 +2149,35 @@ class MagicRouter {
     _branchPlaces.removeWhere(
       (branch, _) => !held.any((route) => route.indexOf(branch) >= 0),
     );
+    final bool isCovering = _followPagesOutsideBranches(stack, shown: shown);
     if (shell == null || open == null) {
       if (left != null) titles.setOverride(null);
+      _restoreCoveredTitle();
       return;
     }
 
     // 3. A title set by a page (`MagicTitle`, `setTitle`) belongs to the
     //    branch of that page, which stays mounted and does not set it again.
     //    It waits there while another branch shows or a page covers the shell.
-    if (left != null && shown != hidden) {
+    if ((left != null || isCovering) && shown != hidden) {
       final place = _branchPlaces[hidden];
       if (place != null) {
         _branchPlaces[hidden!] = (
           stack: place.stack,
           title: titles.overrideTitle,
+          owner: titles.overrideOwner,
         );
       }
-      titles.setOverride(_branchPlaces[shown]?.title);
+      final waiting = _branchPlaces[shown];
+      titles.setOverride(waiting?.title, owner: waiting?.owner);
     }
+    final place = shown == null ? _branchPlaces[open] : null;
     _branchPlaces[open] = (
       stack: stack,
-      title: shown == null ? _branchPlaces[open]?.title : null,
+      title: place?.title,
+      owner: place?.owner,
     );
+    _restoreCoveredTitle();
     if (open == left) return;
 
     // 4. The browser's entry before this one holds the branch that was left,
@@ -2173,6 +2220,42 @@ class MagicRouter {
     _branchOpenings.value++;
   }
 
+  /// Keep the title of the page outside every branch that the branch [shown]
+  /// now shows over, and forget those of the pages [stack] no longer holds.
+  /// True when a page was covered just now.
+  bool _followPagesOutsideBranches(
+    RouteMatchList stack, {
+    required GlobalKey<NavigatorState>? shown,
+  }) {
+    final List<(LocalKey, String)> pages = [
+      for (final (RouteMatch match, _) in _pagesOf(stack))
+        (match.pageKey, match.matchedLocation),
+    ];
+    final (LocalKey, String)? under = _topPage;
+    _topPage = shown == null ? pages.lastOrNull : null;
+    if (_topPage != under) _restoredPage = null;
+    _coveredTitles.removeWhere((page, _) => !pages.contains(page));
+    if (shown == null || under == null || !pages.contains(under)) return false;
+
+    final TitleManager titles = TitleManager.instance;
+    _coveredTitles[under] = (
+      title: titles.overrideTitle,
+      owner: titles.overrideOwner,
+    );
+
+    return true;
+  }
+
+  /// Give the page on top the title it had when a branch showed over it.
+  void _restoreCoveredTitle() {
+    final (LocalKey, String)? page = _topPage;
+    if (page == null || !_coveredTitles.containsKey(page)) return;
+
+    final waiting = _coveredTitles.remove(page)!;
+    TitleManager.instance.setOverride(waiting.title, owner: waiting.owner);
+    _restoredPage = page;
+  }
+
   /// Forget where the hidden branches were left, and every title set in a
   /// branch, in [shell] when it is given and in all of them otherwise.
   ///
@@ -2195,16 +2278,24 @@ class MagicRouter {
 
       final place = _branchPlaces.remove(branch)!;
       if (shown.contains(branch)) {
+        final bool isOuter = place.title == _outerTitle;
         _branchPlaces[branch] = (
           stack: place.stack,
-          title: place.title == _outerTitle ? _outerTitle : null,
+          title: isOuter ? place.title : null,
+          owner: isOuter ? place.owner : null,
         );
       }
     }
 
+    if (shell != null) return;
+
+    // A page a layout covers stays mounted and sets no title again, so only a
+    // mounted `MagicTitle` may give it one back.
+    _coveredTitles.removeWhere((_, waiting) => waiting.owner == null);
+
     // With no branch showing, the title on screen is that of a page above the
     // shells, which stays mounted and does not set it again.
-    if (shell != null || _shownBranch == null) return;
+    if (_shownBranch == null) return;
 
     final TitleManager titles = TitleManager.instance;
     if (titles.overrideTitle != _outerTitle) titles.setOverride(null);

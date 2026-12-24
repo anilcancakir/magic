@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/services.dart';
 
 import '../facades/lang.dart';
@@ -47,6 +48,7 @@ class TitleManager {
   String? _appTitle;
   String? _routeTitle;
   String? _overrideTitle;
+  Object? _overrideOwner;
 
   /// The glue inserted between a resolved title and the suffix.
   ///
@@ -97,9 +99,11 @@ class TitleManager {
   /// Set an explicit override title from `MagicTitle` or the `setTitle` facade.
   ///
   /// Passing `null` clears the override and falls back to route/app title.
-  /// Triggers a title recomputation.
-  TitleManager setOverride(String? overrideTitle) {
+  /// Triggers a title recomputation. [owner] is the mounted `MagicTitle` that
+  /// sets it; leave it out for a title set by hand.
+  TitleManager setOverride(String? overrideTitle, {Object? owner}) {
     _overrideTitle = overrideTitle;
+    _overrideOwner = overrideTitle == null ? null : owner;
     _applyTitle();
     return this;
   }
@@ -132,6 +136,11 @@ class TitleManager {
 
   /// The title [setOverride] installed, or null while the route's title shows.
   String? get overrideTitle => _overrideTitle;
+
+  /// The mounted `MagicTitle` that installed [overrideTitle], or null for one
+  /// set by hand. Two of them may carry the same text.
+  @internal
+  Object? get overrideOwner => _overrideOwner;
 
   /// Returns the effective title **without** the suffix applied.
   ///
