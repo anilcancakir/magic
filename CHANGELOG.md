@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-25
+
 ### Added
 
 - **`MagicFile.mimeTypeFor(fileName)` names the MIME type of a file by its extension.** It is the one table behind `Storage.getFile` and `MagicFileFactory.fromFile`, and a plugin or an app can ask it instead of carrying its own. It answers `null` for an extension it does not know. (`lib/src/storage/magic_file.dart`)
