@@ -6,7 +6,16 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`MagicFile.mimeTypeFor(fileName)` names the MIME type of a file by its extension.** It is the one table behind `Storage.getFile` and `MagicFileFactory.fromFile`, and a plugin or an app can ask it instead of carrying its own. It answers `null` for an extension it does not know. (`lib/src/storage/magic_file.dart`)
 - **The README and the `magic-framework` skill list `magic_location`.** The plugin reads one position when the person asks for it, on Android, iOS and the web. It has no provider to register. (`README.md`, `skills/magic-framework/`) [#492](https://github.com/anilcancakir/magic/pull/492)
+
+### Changed
+
+- **`Storage.getFile` and `MagicFileFactory.fromFile` know more file types.** Word, Excel and PowerPoint files, `xml`, `zip`, `rar`, `mkv`, `webm` and `m4v` had a `null` `mimeType`. An upload of such a `rar` now names `application/vnd.rar`, where `dio` chose `application/x-rar-compressed` for it. (`lib/src/storage/drivers/local_disk.dart`, `lib/src/storage/magic_file_io.dart`)
+
+### Fixed
+
+- **A colon in a file name no longer hides its extension on the web.** `MagicFile.extension` was empty for `Scan 12:30.png` in a browser, so `isImage` and `isVideo` were `false`. (`lib/src/storage/magic_file.dart`)
 
 ## [1.18.0] - 2026-12-25
 

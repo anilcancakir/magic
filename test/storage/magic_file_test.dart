@@ -21,6 +21,63 @@ void main() {
       expect(file.extension, '');
     });
 
+    test('mimeTypeFor names the type of a file by its extension', () {
+      expect(MagicFile.mimeTypeFor('photo.jpg'), 'image/jpeg');
+      expect(MagicFile.mimeTypeFor('PHOTO.HEIC'), 'image/heic');
+      expect(
+        MagicFile.mimeTypeFor('reports/2026.final.pdf'),
+        'application/pdf',
+      );
+      expect(
+        MagicFile.mimeTypeFor('plan.docx'),
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+    });
+
+    test('mimeTypeFor answers null for what it does not know', () {
+      expect(MagicFile.mimeTypeFor('README'), isNull);
+      expect(MagicFile.mimeTypeFor('data.unknown'), isNull);
+      expect(MagicFile.mimeTypeFor('.pdf'), isNull);
+      expect(MagicFile.mimeTypeFor(''), isNull);
+    });
+
+    // A browser reads what stands before a colon as the root of a URL, so this
+    // one can only fail with `--platform chrome`.
+    test('a colon in the name does not hide the extension', () {
+      final file = MagicFile(name: 'Scan 12:30.png');
+
+      expect(file.extension, 'png');
+      expect(file.isImage, isTrue);
+      expect(MagicFile.mimeTypeFor('Scan 12:30.png'), 'image/png');
+      expect(MagicFile.mimeTypeFor('a:b.pdf'), 'application/pdf');
+    });
+
+    test('mimeTypeFor knows every image and video extension', () {
+      const names = [
+        'a.jpg',
+        'a.jpeg',
+        'a.png',
+        'a.gif',
+        'a.webp',
+        'a.bmp',
+        'a.heic',
+        'a.mp4',
+        'a.mov',
+        'a.avi',
+        'a.mkv',
+        'a.webm',
+        'a.m4v',
+      ];
+
+      for (final name in names) {
+        final file = MagicFile(name: name);
+        final kind = file.isImage ? 'image/' : 'video/';
+
+        expect(file.isImage || file.isVideo, isTrue, reason: name);
+        expect(MagicFile.mimeTypeFor(name), startsWith(kind), reason: name);
+      }
+    });
+
     test('isImage returns true for image extensions', () {
       expect(MagicFile(name: 'a.jpg').isImage, isTrue);
       expect(MagicFile(name: 'b.png').isImage, isTrue);

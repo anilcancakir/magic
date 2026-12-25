@@ -104,6 +104,15 @@ void main() {
       expect(adapter._mimeTypes['image.jpg'], 'image/jpeg');
     });
 
+    test('getFile() names the type by the extension', () async {
+      await disk.put('exports/all.zip', Uint8List.fromList([80, 75]));
+
+      final file = await disk.getFile('exports/all.zip');
+
+      expect(file?.name, 'all.zip');
+      expect(file?.mimeType, 'application/zip');
+    });
+
     test('get() returns null for non-existent file', () async {
       final result = await disk.get('missing.txt');
 
