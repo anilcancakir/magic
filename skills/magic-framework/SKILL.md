@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.58
+version: 0.4.59
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.18.0 | Skill v0.4.58 (2026-12-25). API surface verified against lib/src. -->
+<!-- magic 1.18.0 | Skill v0.4.59 (2026-12-25). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -439,7 +439,7 @@ Every command and flag: `${CLAUDE_SKILL_DIR}/references/cli-commands.md`.
 
 ## 10. Plugins
 
-Each official plugin is its own package with its own agent skill, and most bring a service provider and a config. `magic_device`, `magic_devtools` and `magic_speech` have neither: the first two need no `plugin:install`, and that of `magic_speech` only prints the native setup steps. When a task needs one of these capabilities, check `pubspec.yaml`; if the package is absent, suggest `flutter pub add <package>` followed by `dart run magic:dowel plugin:install <package>` where the plugin has an installer, then load the plugin's skill: it carries the rules, recipes and gotchas, which this skill deliberately does not repeat. A skill installs from the package's own repository with `npx skills add anilcancakir/<package>`.
+Each official plugin is its own package with its own agent skill, and most bring a service provider and a config. `magic_device`, `magic_devtools`, `magic_location` and `magic_speech` have neither: the first two need no `plugin:install`, and that of the last two only prints the native setup steps. When a task needs one of these capabilities, check `pubspec.yaml`; if the package is absent, suggest `flutter pub add <package>` followed by `dart run magic:dowel plugin:install <package>` where the plugin has an installer, then load the plugin's skill: it carries the rules, recipes and gotchas, which this skill deliberately does not repeat. A skill installs from the package's own repository with `npx skills add anilcancakir/<package>`.
 
 | Need | Package | Entry points | Skill to load |
 |---|---|---|---|
@@ -456,6 +456,7 @@ Each official plugin is its own package with its own agent skill, and most bring
 | Power and idle gates, macOS fullscreen | `magic_device` | `DevicePower`, `WindowFullscreen` | `magic-device` |
 | GA4 through GTM on web, Firebase on iOS and Android | `magic_analytics` | `Analytics`, `AnalyticsServiceProvider` | `magic-analytics` |
 | On-device dictation and a wake phrase | `magic_speech` | `Speech` | `magic-speech` |
+| One location reading, with the permission handled | `magic_location` | `Whereabouts` | `magic-location` |
 | Debug-build E2E driving, runtime inspection and component previews | `magic_devtools` | `MagicDevtools`, `MagicPreview` | `magic-devtools` |
 
 Two rules cover every plugin. A plugin's providers go in `lib/config/app.dart` after `AppServiceProvider` and `AuthServiceProvider`; the installer appends each to the END of the list, and `boot()` is a sequential await, so what one provider does in `boot()` is invisible to a provider that booted before it. When one provider's `boot()` must observe another's, order them; do not assume. And a plugin that needs native setup (an iOS entitlement, an Android intent filter) fails silently without it: finish the manual steps its own skill or installation page names. The five install steps, provider-order failures and the devtools wiring: `${CLAUDE_SKILL_DIR}/references/plugins.md`.
