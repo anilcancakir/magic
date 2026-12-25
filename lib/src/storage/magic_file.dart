@@ -6,6 +6,36 @@ import '../facades/http.dart';
 import '../facades/storage.dart';
 import '../network/magic_response.dart';
 
+/// The MIME type of each file extension, in lower case and without the dot.
+const Map<String, String> _mimeTypes = {
+  'jpg': 'image/jpeg',
+  'jpeg': 'image/jpeg',
+  'png': 'image/png',
+  'gif': 'image/gif',
+  'webp': 'image/webp',
+  'bmp': 'image/bmp',
+  'heic': 'image/heic',
+  'mp4': 'video/mp4',
+  'mov': 'video/quicktime',
+  'avi': 'video/x-msvideo',
+  'mkv': 'video/x-matroska',
+  'webm': 'video/webm',
+  'm4v': 'video/x-m4v',
+  'pdf': 'application/pdf',
+  'doc': 'application/msword',
+  'docx':
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'xls': 'application/vnd.ms-excel',
+  'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'ppt': 'application/vnd.ms-powerpoint',
+  'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'txt': 'text/plain',
+  'json': 'application/json',
+  'xml': 'application/xml',
+  'zip': 'application/zip',
+  'rar': 'application/vnd.rar',
+};
+
 /// A file with its name, MIME type and (lazily read) bytes.
 ///
 /// This class wraps a file from a picker (the `magic_picker` plugin answers
@@ -62,6 +92,17 @@ class MagicFile {
     this._bytes,
     this._bytesReader,
   });
+
+  /// The MIME type the extension of [fileName] stands for, in any case, or
+  /// null when it has none or one that is not known here. The content is not
+  /// looked at.
+  ///
+  /// ```dart
+  /// MagicFile.mimeTypeFor('report.PDF'); // 'application/pdf'
+  /// MagicFile.mimeTypeFor('README');     // null
+  /// ```
+  static String? mimeTypeFor(String fileName) =>
+      _mimeTypes[p.extension(fileName).replaceFirst('.', '').toLowerCase()];
 
   /// Get the file extension (without dot).
   ///

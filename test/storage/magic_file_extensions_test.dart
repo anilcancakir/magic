@@ -112,6 +112,18 @@ void main() {
       expect(magicFile.mimeType, 'image/png');
     });
 
+    test('fromFile() names the type of an office document', () async {
+      final sheet = File(p.join(tempDir.path, 'budget.xlsx'));
+      await sheet.writeAsBytes([0x50, 0x4B]);
+
+      final magicFile = await MagicFileFactory.fromFile(sheet);
+
+      expect(
+        magicFile.mimeType,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+    });
+
     test('MagicFile video detection works', () async {
       final videoFile = File(p.join(tempDir.path, 'video.mp4'));
       await videoFile.writeAsBytes([0, 0, 0, 32]);

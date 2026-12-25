@@ -280,6 +280,17 @@ if (response.successful) {
 }
 ```
 
+#### MagicFile.mimeTypeFor(fileName)
+
+The MIME type an extension stands for, or `null` for one it does not know. `Storage.getFile` fills `mimeType` with it:
+
+```dart
+MagicFile.mimeTypeFor('report.PDF'); // 'application/pdf'
+MagicFile.mimeTypeFor('README');     // null
+```
+
+It reads the name only, so it says nothing about what is really in the file.
+
 ### Creating MagicFile Manually
 
 ```dart

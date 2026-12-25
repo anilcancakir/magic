@@ -926,6 +926,9 @@ file.extension;      // File extension (lowercase, no dot)
 await file.readAsBytes();                    // Read file bytes (null when unreadable)
 await file.store('avatars/user.jpg');        // Store at an exact path, optional {disk}
 await file.storeAs('avatars');               // Store as {directory}/{timestamp}_{name}, optional {disk}
+
+// Static
+MagicFile.mimeTypeFor('report.pdf');         // 'application/pdf' by the extension, null when unknown
 ```
 
 `toXFile` / `fromXFile` and the `image_picker`, `file_picker` and `share_plus` re-exports are gone from core; converting to and from `XFile` belongs to the `magic-picker` skill.

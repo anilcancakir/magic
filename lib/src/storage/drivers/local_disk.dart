@@ -58,13 +58,12 @@ class LocalDisk implements StorageDisk {
     if (bytes == null) return null;
 
     final name = p.basename(path);
-    final ext = p.extension(name).replaceFirst('.', '').toLowerCase();
 
     return MagicFile(
       path: path,
       name: name,
       size: bytes.length,
-      mimeType: _getMimeType(ext),
+      mimeType: MagicFile.mimeTypeFor(name),
       bytes: bytes,
     );
   }
@@ -111,25 +110,5 @@ class LocalDisk implements StorageDisk {
       'Storage contents must be Uint8List, List<int>, String, or MagicFile. '
       'Got: ${contents.runtimeType}',
     );
-  }
-
-  /// Get MIME type from extension.
-  String? _getMimeType(String extension) {
-    const mimeTypes = {
-      'jpg': 'image/jpeg',
-      'jpeg': 'image/jpeg',
-      'png': 'image/png',
-      'gif': 'image/gif',
-      'webp': 'image/webp',
-      'bmp': 'image/bmp',
-      'heic': 'image/heic',
-      'mp4': 'video/mp4',
-      'mov': 'video/quicktime',
-      'avi': 'video/x-msvideo',
-      'pdf': 'application/pdf',
-      'txt': 'text/plain',
-      'json': 'application/json',
-    };
-    return mimeTypes[extension];
   }
 }

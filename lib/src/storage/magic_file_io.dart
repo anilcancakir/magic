@@ -39,35 +39,14 @@ class MagicFileFactory {
   /// ```
   static Future<MagicFile> fromFile(File file, {String? mimeType}) async {
     final name = p.basename(file.path);
-    final ext = p.extension(name).replaceFirst('.', '').toLowerCase();
     final stat = await file.stat();
 
     return MagicFile(
       path: file.path,
       name: name,
       size: stat.size,
-      mimeType: mimeType ?? _getMimeType(ext),
+      mimeType: mimeType ?? MagicFile.mimeTypeFor(name),
       bytesReader: () => file.readAsBytes(),
     );
-  }
-
-  /// Get MIME type from extension.
-  static String? _getMimeType(String extension) {
-    const mimeTypes = {
-      'jpg': 'image/jpeg',
-      'jpeg': 'image/jpeg',
-      'png': 'image/png',
-      'gif': 'image/gif',
-      'webp': 'image/webp',
-      'bmp': 'image/bmp',
-      'heic': 'image/heic',
-      'mp4': 'video/mp4',
-      'mov': 'video/quicktime',
-      'avi': 'video/x-msvideo',
-      'pdf': 'application/pdf',
-      'txt': 'text/plain',
-      'json': 'application/json',
-    };
-    return mimeTypes[extension];
   }
 }
