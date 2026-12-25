@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The README and the `magic-framework` skill list `magic_location`.** The plugin reads one position when the person asks for it, on Android, iOS and the web. It has no provider to register. (`README.md`, `skills/magic-framework/`) [#492](https://github.com/anilcancakir/magic/pull/492)
+
 ## [1.18.0] - 2026-12-25
 
 ### BREAKING
