@@ -11,7 +11,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- **`Storage.getFile` and `MagicFileFactory.fromFile` know more file types.** Word, Excel and PowerPoint files, `xml`, `zip`, `rar`, `mkv`, `webm` and `m4v` had a `null` `mimeType`, so an upload of one went out without its content type. (`lib/src/storage/drivers/local_disk.dart`, `lib/src/storage/magic_file_io.dart`)
+- **`Storage.getFile` and `MagicFileFactory.fromFile` know more file types.** Word, Excel and PowerPoint files, `xml`, `zip`, `rar`, `mkv`, `webm` and `m4v` had a `null` `mimeType`. An upload of such a `rar` now names `application/vnd.rar`, where `dio` chose `application/x-rar-compressed` for it. (`lib/src/storage/drivers/local_disk.dart`, `lib/src/storage/magic_file_io.dart`)
+
+### Fixed
+
+- **A colon in a file name no longer hides its extension on the web.** `MagicFile.extension` was empty for `Scan 12:30.png` in a browser, so `isImage` and `isVideo` were `false`. (`lib/src/storage/magic_file.dart`)
 
 ## [1.18.0] - 2026-12-25
 

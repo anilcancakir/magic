@@ -41,6 +41,17 @@ void main() {
       expect(MagicFile.mimeTypeFor(''), isNull);
     });
 
+    // A browser reads what stands before a colon as the root of a URL, so this
+    // one can only fail with `--platform chrome`.
+    test('a colon in the name does not hide the extension', () {
+      final file = MagicFile(name: 'Scan 12:30.png');
+
+      expect(file.extension, 'png');
+      expect(file.isImage, isTrue);
+      expect(MagicFile.mimeTypeFor('Scan 12:30.png'), 'image/png');
+      expect(MagicFile.mimeTypeFor('a:b.pdf'), 'application/pdf');
+    });
+
     test('mimeTypeFor knows every image and video extension', () {
       const names = [
         'a.jpg',

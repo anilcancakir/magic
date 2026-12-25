@@ -36,6 +36,15 @@ const Map<String, String> _mimeTypes = {
   'rar': 'application/vnd.rar',
 };
 
+/// The extension of [fileName] in lower case and without the dot, or an empty
+/// string.
+///
+/// Read in the POSIX style everywhere: the default style of a browser takes
+/// what stands before a colon as the root of a URL, and `a:b.pdf` would have
+/// no extension.
+String _extensionOf(String fileName) =>
+    p.posix.extension(fileName).replaceFirst('.', '').toLowerCase();
+
 /// A file with its name, MIME type and (lazily read) bytes.
 ///
 /// This class wraps a file from a picker (the `magic_picker` plugin answers
@@ -102,7 +111,7 @@ class MagicFile {
   /// MagicFile.mimeTypeFor('README');     // null
   /// ```
   static String? mimeTypeFor(String fileName) =>
-      _mimeTypes[p.extension(fileName).replaceFirst('.', '').toLowerCase()];
+      _mimeTypes[_extensionOf(fileName)];
 
   /// Get the file extension (without dot).
   ///
@@ -110,7 +119,7 @@ class MagicFile {
   /// final file = MagicFile(name: 'photo.jpg', ...);
   /// print(file.extension); // 'jpg'
   /// ```
-  String get extension => p.extension(name).replaceFirst('.', '').toLowerCase();
+  String get extension => _extensionOf(name);
 
   /// Check if this is an image file.
   bool get isImage {
