@@ -232,6 +232,8 @@ Resolves `Magic.make<NetworkDriver>('network')`.
 | `Http.post(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | POST with body. |
 | `Http.put(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PUT with body. |
 | `Http.patch(String url, {dynamic data, Map<String, String>? headers})` | `Future<MagicResponse>` | PATCH with body. |
+| `Http.bytes(String url, {Map<String, dynamic>? query, Map<String, String>? headers})` | `Future<MagicResponse>` | GET of a binary answer: `response.bytes` on 2xx, errors decoded as JSON. Also a `PendingRequest` verb. |
+| `Http.online` | `ValueListenable<bool>` | Getter. False after a `connection` or `timeout` failure until the next answer. Not a network check. |
 | `Http.delete(String url, {dynamic data, Map<String, dynamic>? query, Map<String, String>? headers})` | `Future<MagicResponse>` | DELETE, with an optional body and query params. |
 | `Http.timeout(Duration duration)` | `PendingRequest` | Limit for one request; call a verb on it. |
 | `Http.retry(int times, {Duration? delay})` | `PendingRequest` | Total attempts of a `get`; any other verb after it throws a `StateError`. |

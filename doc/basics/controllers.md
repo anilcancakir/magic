@@ -313,6 +313,22 @@ class MonitorController extends MagicController with RunsActions, OwnsTimers {
 
 `own(cancellable)` accepts a `PollHandle`, a `Countdown`, a `Debouncer`, a bare `Timer`, or a `StreamSubscription`, and hands it back so a call can chain (`final poll = own(Poll.until(...));`); `OwnsTimers.onClose` cancels every one of them, so a controller never hand-writes its own cancellation list. See `doc/digging-deeper/helpers.md` for `LatestRead`, `Poll`, `Countdown`, and `Debouncer` themselves.
 
+`disown(cancellable)` cancels one earlier and takes it off that list, so a controller that lives long can own one timer after another:
+
+```dart
+Timer? _retry;
+
+void retryLater() {
+  _retry = own(Timer(const Duration(seconds: 30), reload));
+}
+
+void stopRetrying() {
+  if (_retry case final Timer timer) disown(timer);
+}
+```
+
+For one the controller does not own, or has disowned already, it does nothing.
+
 <a name="controller-lifecycle"></a>
 ## Controller Lifecycle
 

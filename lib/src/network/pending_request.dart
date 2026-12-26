@@ -42,8 +42,8 @@ class PendingRequest {
   PendingRequest timeout(Duration duration) =>
       PendingRequest._(_options.copyWith(timeout: duration), _withoutSession);
 
-  /// Send a [get] up to [times] times in total, while it ends in a transport
-  /// failure ([MagicNetworkFailure.connection] or
+  /// Send a [get] or [bytes] up to [times] times in total, while it ends in a
+  /// transport failure ([MagicNetworkFailure.connection] or
   /// [MagicNetworkFailure.timeout]) or a 502, 503 or 504.
   ///
   /// [delay] is the wait after the first attempt, 200 ms unless given; see

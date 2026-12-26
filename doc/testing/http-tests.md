@@ -258,6 +258,20 @@ Http.fake().stubSequence('orders', [
 final response = await Http.retry(2).get('/orders'); // 200
 ```
 
+A binary answer is stubbed with its bytes, and an unmatched `Http.bytes` request answers empty ones:
+
+```dart
+Http.fake({
+  'exports/1': Http.response(Uint8List.fromList([0x50, 0x4B])),
+});
+
+final response = await Http.bytes('/exports/1');
+
+expect(response.bytes, hasLength(2));
+```
+
+`Http.online` follows the answers of the fake too, so a stubbed `connection` failure turns it `false`. `Http.fake()` and `Http.unfake()` set it back to `true`.
+
 <a name="unfaking"></a>
 ## Unfaking
 

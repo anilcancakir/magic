@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.60
+version: 0.4.61
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.19.0 | Skill v0.4.60 (2026-12-25). API surface verified against lib/src. -->
+<!-- magic 1.19.0 | Skill v0.4.61 (2026-12-26). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -104,7 +104,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | Facade | Key | Surface you reach for (verified in `lib/src/facades/`) |
 |---|---|---|
 | `Auth` | `auth` | `login(data, user)`, `logout()`, `check()`, `guest` (getter), `user<T>()`, `id()`, `getToken()`, `refreshToken()`, `refreshUser<T>()`, `replaceUser(user)`, `restore()`, `registerModel<T>(factory)`, `guard([name])`, `stateNotifier`, `manager`, `fake({user})` |
-| `Http` | `network` | `get/post/put/patch/delete`, `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get`), `withoutSession` before a verb (a public sign-in sent while a session is open), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
+| `Http` | `network` | `get/bytes/post/put/patch/delete`, `online` (a `ValueListenable<bool>`), `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get`), `withoutSession` before a verb (a public sign-in sent while a session is open), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
 | `Config` | (manager) | `get<T>`, `getOrFail<T>`, `set`, `has`, `all`, `merge`, `prepend`, `push`, `forget`, `flush`, `repository` |
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
@@ -392,6 +392,8 @@ To drive the whole app without a device or a browser, run it with `flutter run -
 | waiting for flash to expire after navigation | wire `Session.tick()` once at bootstrap | it is not automatic, so old input lingers |
 | `Http.retry(3).post(...)` | retry a `get` only | a repeated write may act twice, so it throws a `StateError` |
 | `response.body` | `response.data` | `.body` does not exist on `MagicResponse` |
+| `Http.get` for a file download | `Http.bytes(url)` then `response.bytes` | `get` decodes the body as text, which loses binary data |
+| reading `response.headers['x-request-id']` by hand | `response.requestId` | case-insensitive, config-aware, null when nobody answered |
 | `configs: [appConfig]` that reads `env()` | `configFactories: [() => appConfig]` | Env is not loaded when `configs` evaluates |
 | `Auth.guest()` | `Auth.guest` | it is a bool getter |
 | `Http.get()` or `MagicRoute.to()` in `build()` | call it from `onInit()` or a callback | no I/O or navigation during build |

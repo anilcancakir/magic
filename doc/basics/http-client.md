@@ -15,6 +15,7 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
     - [A Timeout for One Request](#a-timeout-for-one-request)
     - [Retrying a Read](#retrying-a-read)
 - [A Request Without the Session](#a-request-without-the-session)
+- [Binary Answers](#binary-answers)
 - [RESTful Resources](#restful-resources)
 - [Paginated Collections](#paginated-collections)
     - [A Source That Is Not a URL](#a-source-that-is-not-a-url)
@@ -23,6 +24,8 @@ The `Http` facade is Magic's HTTP client, built on top of Dio, with one API for 
 - [Handling Responses](#handling-responses)
     - [Response Properties](#response-properties)
     - [When Nobody Answered](#when-nobody-answered)
+    - [The Connectivity Signal](#the-connectivity-signal)
+    - [The Server's Request Id](#the-server-request-id)
     - [Validation Errors](#validation-errors)
     - [Showing a Refusal to a Person](#showing-a-refusal)
 - [File Uploads](#file-uploads)
@@ -280,6 +283,31 @@ It is a `PendingRequest`, so it takes the same verbs and combines with `timeout`
 > [!WARNING]
 > `Http.withoutSession` needs a driver that implements `LeavesSessionOut`, as `DioNetworkDriver` and `FakeNetworkDriver` do. With any other the call throws an `UnsupportedError` and sends nothing, so the token never goes out unnoticed. `LeavesSessionOut` extends `SendsRequests` and adds no member: implement it on a driver of your own once it copies `withoutSession` onto every `MagicRequest` it builds for its interceptors.
 
+<a name="binary-answers"></a>
+## Binary Answers
+
+`Http.bytes` reads an answer that is not text, such as a ZIP, a PDF or an image, behind the same token, headers and interceptors as any other request:
+
+```dart
+final response = await Http.timeout(const Duration(seconds: 60))
+    .retry(2)
+    .bytes('/exports/1');
+
+final Uint8List? file = response.bytes;
+if (file == null) {
+  Magic.toast(response.userMessage ?? trans('exports.failed'));
+}
+```
+
+It is a GET, so it takes `query`, `headers`, `timeout`, `retry` and `withoutSession`.
+
+- On a 2xx status `response.data` is a `Uint8List`, and `response.bytes` is the same value with its type.
+- Any other answer is decoded as for any request, so `errorMessage`, `errors` and `response['code']` work, and `response.bytes` is `null`. A body labelled as JSON that is empty or broken keeps its status code.
+- `toString()` prints `<N bytes>` in place of the body, and an interceptor's `onResponse` is shown that text as `response.data`, so a logger never writes the file out. `MagicRequest.wantsBytes` tells an interceptor what was asked for; one that sends the request again uses `Http.bytes` for it, as `AuthInterceptor` does.
+
+> [!NOTE]
+> `Http.bytes` needs a driver that implements `ReadsBytes`, as `DioNetworkDriver` and `FakeNetworkDriver` do. With any other it throws an `UnsupportedError` and sends nothing. `ReadsBytes` extends `SendsRequests` and adds no member.
+
 <a name="restful-resources"></a>
 ## RESTful Resources
 
@@ -488,6 +516,8 @@ response.isValidationError // true if 422
 // Access data
 response.statusCode       // HTTP status code
 response.data            // Parsed response body
+response.bytes           // The body of a successful Http.bytes, else null
+response.requestId       // The server's X-Request-Id, else null
 response['key']          // Direct access to data key
 response.dataAs<List>()  // Typed access
 response.failure         // Why nobody answered, null when somebody did
@@ -520,6 +550,40 @@ It is `null` for every answer the driver could read, a 500 included. An intercep
 
 > [!NOTE]
 > A browser does not say why a request failed, so on the web a refused certificate and a CORS refusal are both `connection`.
+
+<a name="the-connectivity-signal"></a>
+### The Connectivity Signal
+
+`Http.online` is a `ValueListenable<bool>`, so that screens and controllers share one answer to "did the last request get through?":
+
+```dart
+ValueListenableBuilder<bool>(
+  valueListenable: Http.online,
+  builder: (context, online, child) =>
+      online ? child! : const OfflineBanner(),
+  child: const Orders(),
+);
+```
+
+It starts as `true`. A `connection` or `timeout` failure turns it `false`, and the next answer turns it `true` again, whatever its status. A `certificate` or `unknown` failure (a cancelled request included) leaves it as it is, and a retried request counts once, by its last attempt. Listeners hear of a change only. `Http.fake()`, `Http.unfake()` and `Magic.flush()` set it back to `true`.
+
+> [!WARNING]
+> It is not a check of the network and not a promise that the next request succeeds. Nothing is sent to find out: it changes only when a request of the `Http` facade ends, so it stays `false` until you send one that is answered. A request made on the driver itself is not seen.
+
+<a name="the-server-request-id"></a>
+### The Server's Request Id
+
+`response.requestId` is the id the server gave the request, for a person to quote to support:
+
+```dart
+final response = await Http.get('/orders');
+
+if (response.failed) {
+  Log.error('Orders failed, request ${response.requestId}');
+}
+```
+
+It reads the `X-Request-Id` header, whatever its case. For a server that uses another name, set `network.drivers.api.request_id_header`. It is `null` when the header is missing or empty, and when nobody answered. On the web a cross-origin server has to list the header in `Access-Control-Expose-Headers`. It is not `response.id`, which the app numbers itself.
 
 <a name="validation-errors"></a>
 ### Validation Errors
@@ -753,6 +817,8 @@ The fake ignores `Http.timeout()`: stub a `timeout` failure rather than a slow a
 | Showing `response.errorMessage` or `response.firstError` on a screen | Show `response.userMessage ?? yourCopy`: the first two carry the HTTP client's and the framework's own English text |
 | `Http.retry(3).post(...)` | Throws a `StateError`: a repeated write may act twice. Retry a `get`, or let the user send the write again |
 | Expecting `retry(3)` to mean three more attempts | It is the total: one request and at most two repeats |
+| Downloading a file with `Http.get` | Use `Http.bytes`: `get` decodes the body as text, which loses binary data |
+| Reading `Http.online` as "the network is up" | It only says whether the last request was answered |
 | Building a second driver so that a public sign-in leaves the open session's token out | Send it with `Http.withoutSession`: a second driver also loses your own interceptors |
 | `Http.fake()` with a callback that may answer `null`, or with a map of callbacks | Throws an `ArgumentError`: pass one callback that answers a `MagicResponse` from every branch, or a map of responses |
 | Passing a file path to `Http.upload()` without a `try`/`catch` | The files are read before the request, outside the driver's `DioException` handling, so an unreadable path throws a `FileSystemException`. Catch it around `upload()` |
