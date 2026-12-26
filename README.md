@@ -134,7 +134,7 @@ Log.info('Loaded plans for ${Config.get<String>('app.name')}');
 | Facade | Surface |
 |:---|:---|
 | `Auth`, `Gate` | Sign-in state and guards; abilities and policies |
-| `Http` | `get`, `post`, `put`, `delete`, `upload` and the RESTful `index`, `show`, `store`, `update`, `destroy`, answering `MagicResponse` |
+| `Http` | `get`, `bytes`, `post`, `put`, `delete`, `upload` and the RESTful `index`, `show`, `store`, `update`, `destroy`, answering `MagicResponse`; `online` says whether the last request was answered |
 | `Cache`, `Config`, `Event`, `Lang`, `Log` | Caching, configuration, in-app events, translations, logging |
 | `MagicRoute`, `Session` | Navigation without context; flash data across one navigation |
 | `Storage`, `Vault`, `Launch` | Files, secure storage, opening URLs, mail, phone, SMS and settings screens |

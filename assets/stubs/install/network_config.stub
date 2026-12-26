@@ -12,6 +12,8 @@ Map<String, dynamic> get networkConfig => {
       'api': {
         'base_url': env('API_URL', 'http://localhost:8000/api/v1'),
         'timeout': 10000,
+        // The response header `MagicResponse.requestId` reads.
+        'request_id_header': 'X-Request-Id',
         'headers': {
           'Accept': 'application/json',
           'Content-Type': 'application/json',

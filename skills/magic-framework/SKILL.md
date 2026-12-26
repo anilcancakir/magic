@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.60
+version: 0.4.61
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.19.0 | Skill v0.4.60 (2026-12-25). API surface verified against lib/src. -->
+<!-- magic 1.19.0 | Skill v0.4.61 (2026-12-26). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -104,7 +104,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | Facade | Key | Surface you reach for (verified in `lib/src/facades/`) |
 |---|---|---|
 | `Auth` | `auth` | `login(data, user)`, `logout()`, `check()`, `guest` (getter), `user<T>()`, `id()`, `getToken()`, `refreshToken()`, `refreshUser<T>()`, `replaceUser(user)`, `restore()`, `registerModel<T>(factory)`, `guard([name])`, `stateNotifier`, `manager`, `fake({user})` |
-| `Http` | `network` | `get/post/put/patch/delete`, `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get`), `withoutSession` before a verb (a public sign-in sent while a session is open), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
+| `Http` | `network` | `get/bytes/post/put/patch/delete`, `online` (a `ValueListenable<bool>`), `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get` and `bytes`), `withoutSession` before a verb (a public sign-in sent while a session is open), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
 | `Config` | (manager) | `get<T>`, `getOrFail<T>`, `set`, `has`, `all`, `merge`, `prepend`, `push`, `forget`, `flush`, `repository` |
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
@@ -318,7 +318,7 @@ SessionScope.identity = () => Auth.check() ? '${Auth.id()}:$teamId' : null;
 SessionScope.attach();
 ```
 
-`Repository` registers itself with `SessionScope` in its own constructor (never `Magic.put` or `findOrPut` it). Its write paths (`upsertFromList`, `upsertFromShow`, `patch`, `evict`) notify only when the cache actually changed, so a controller that must repaint after a read to clear its own loading flag calls its own `refreshUI()`. A controller implementing `SessionScoped` needs no registration: `SessionScope.sync()` finds it through `Magic.controllers.whereType<SessionScoped>()`. `OwnsTimers.own(cancellable)` accepts a `PollHandle`, `Countdown`, `Debouncer`, `Timer` or `StreamSubscription` and cancels each from `onClose`. A `Countdown` follows the clock as well as its ticks, so time spent suspended counts, and `Carbon.setTestNow` drives that half in a test. `MagicFormObject` (one per `State`, disposed from `onClose`, never registered in the container) composes `MagicFormData`, `ValidatesRequests` and `RunsActions`; see `doc/basics/forms.md#magicformobject`.
+`Repository` registers itself with `SessionScope` in its own constructor (never `Magic.put` or `findOrPut` it). Its write paths (`upsertFromList`, `upsertFromShow`, `patch`, `evict`) notify only when the cache actually changed, so a controller that must repaint after a read to clear its own loading flag calls its own `refreshUI()`. A controller implementing `SessionScoped` needs no registration: `SessionScope.sync()` finds it through `Magic.controllers.whereType<SessionScoped>()`. `OwnsTimers.own(cancellable)` accepts a `PollHandle`, `Countdown`, `Debouncer`, `Timer` or `StreamSubscription` and cancels each from `onClose`; `disown(cancellable)` cancels one earlier and takes it off the list. A `Countdown` follows the clock as well as its ticks, so time spent suspended counts, and `Carbon.setTestNow` drives that half in a test. `MagicFormObject` (one per `State`, disposed from `onClose`, never registered in the container) composes `MagicFormData`, `ValidatesRequests` and `RunsActions`; see `doc/basics/forms.md#magicformobject`.
 
 ### Support helpers
 
@@ -390,8 +390,10 @@ To drive the whole app without a device or a browser, run it with `flutter run -
 | `user.getAttribute('name')` outside the model | a typed getter (`user.name`) built on `get<String>('name')` | the model owns the key and the type |
 | controller passed through a view constructor | `Magic.find<T>()` or `MagicView` | that is how magic resolves controllers |
 | waiting for flash to expire after navigation | wire `Session.tick()` once at bootstrap | it is not automatic, so old input lingers |
-| `Http.retry(3).post(...)` | retry a `get` only | a repeated write may act twice, so it throws a `StateError` |
+| `Http.retry(3).post(...)` | retry a read (`get`, `bytes`) only | a repeated write may act twice, so it throws a `StateError` |
 | `response.body` | `response.data` | `.body` does not exist on `MagicResponse` |
+| `Http.get` for a file download | `Http.bytes(url)` then `response.bytes` | `get` decodes the body as text, which loses binary data |
+| reading `response.headers['x-request-id']` by hand | `response.requestId` | case-insensitive, config-aware, null when nobody answered |
 | `configs: [appConfig]` that reads `env()` | `configFactories: [() => appConfig]` | Env is not loaded when `configs` evaluates |
 | `Auth.guest()` | `Auth.guest` | it is a bool getter |
 | `Http.get()` or `MagicRoute.to()` in `build()` | call it from `onInit()` or a callback | no I/O or navigation during build |

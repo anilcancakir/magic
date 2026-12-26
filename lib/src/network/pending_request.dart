@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../foundation/magic.dart';
+import 'connectivity_signal.dart';
 import 'contracts/network_driver.dart';
 import 'contracts/sends_requests.dart';
 import 'magic_request_options.dart';
@@ -41,8 +42,8 @@ class PendingRequest {
   PendingRequest timeout(Duration duration) =>
       PendingRequest._(_options.copyWith(timeout: duration), _withoutSession);
 
-  /// Send a [get] up to [times] times in total, while it ends in a transport
-  /// failure ([MagicNetworkFailure.connection] or
+  /// Send a [get] or [bytes] up to [times] times in total, while it ends in a
+  /// transport failure ([MagicNetworkFailure.connection] or
   /// [MagicNetworkFailure.timeout]) or a 502, 503 or 504.
   ///
   /// [delay] is the wait after the first attempt, 200 ms unless given; see
@@ -79,6 +80,30 @@ class PendingRequest {
         headers: headers ?? const {},
         queryParameters: query,
         withoutSession: _withoutSession,
+      ),
+    );
+  }
+
+  /// Perform a GET whose answer is read as bytes (a ZIP, a PDF, an image).
+  ///
+  /// On a 2xx status [MagicResponse.bytes] is the body; any other answer is
+  /// decoded as JSON, so its `message` and `errors` can be read. The timeout
+  /// and [retry] apply as to [get].
+  ///
+  /// Throws an [UnsupportedError] when the bound driver does not implement
+  /// `ReadsBytes`.
+  Future<MagicResponse> bytes(
+    String url, {
+    Map<String, dynamic>? query,
+    Map<String, String>? headers,
+  }) {
+    return _send(
+      MagicRequest(
+        url: url,
+        headers: headers ?? const {},
+        queryParameters: query,
+        withoutSession: _withoutSession,
+        wantsBytes: true,
       ),
     );
   }
@@ -149,6 +174,13 @@ class PendingRequest {
       );
     }
 
+    if (request.wantsBytes && driver is! ReadsBytes) {
+      throw UnsupportedError(
+        'Http.bytes needs a network driver that implements ReadsBytes, and '
+        '${driver.runtimeType} does not.',
+      );
+    }
+
     if (driver is! SendsRequests) {
       throw UnsupportedError(
         'Http.patch, Http.timeout, Http.retry and Http.delete with data or a '
@@ -157,6 +189,6 @@ class PendingRequest {
       );
     }
 
-    return driver.send(request, _options);
+    return ConnectivitySignal.observe(driver.send(request, _options));
   }
 }

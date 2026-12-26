@@ -296,6 +296,7 @@ class AuthInterceptor extends MagicNetworkInterceptor
       },
       data: data is FormData ? data.clone() : data,
       queryParameters: request.queryParameters,
+      wantsBytes: request.wantsBytes,
     );
   }
 
@@ -304,7 +305,9 @@ class AuthInterceptor extends MagicNetworkInterceptor
     try {
       switch (request.method.toUpperCase()) {
         case 'GET':
-          return await Http.get(
+          final read = request.wantsBytes ? Http.bytes : Http.get;
+
+          return await read(
             request.url,
             query: request.queryParameters,
             headers: _stringHeaders(request.headers),

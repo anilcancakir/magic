@@ -1,4 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show internal;
+
+import '../facades/config.dart';
 
 /// Why nobody answered a request.
 ///
@@ -61,6 +65,13 @@ class MagicRequest {
   /// the request an interceptor returns changes nothing.
   final bool withoutSession;
 
+  /// Whether the caller asked for the answer as bytes, through `Http.bytes`.
+  ///
+  /// Set in `onRequest` and on [MagicError.request], for reading only, as
+  /// [withoutSession] is. An interceptor that sends the request again asks for
+  /// bytes again when this is true.
+  final bool wantsBytes;
+
   MagicRequest({
     required this.url,
     this.method = 'GET',
@@ -70,6 +81,7 @@ class MagicRequest {
     this.id,
     @internal this.keptCredential,
     this.withoutSession = false,
+    this.wantsBytes = false,
   });
 }
 
@@ -121,6 +133,30 @@ class MagicResponse {
 
   /// The response headers.
   final Map<String, dynamic> headers;
+
+  /// The id the server gave this request, for a person to quote to support:
+  /// the `X-Request-Id` header, or the one that
+  /// `network.drivers.api.request_id_header` names. Null when that header is
+  /// missing or empty, and when no server answered.
+  ///
+  /// Not [id], which the app numbers itself. On the web a cross-origin server
+  /// has to list the header in `Access-Control-Expose-Headers`.
+  String? get requestId {
+    if (statusCode == 0) return null;
+
+    final String name = Config.get<String>(
+      'network.drivers.api.request_id_header',
+      'X-Request-Id',
+    )!.toLowerCase();
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (key.toLowerCase() != name) continue;
+      final String text = value?.toString() ?? '';
+
+      return text.isEmpty ? null : text;
+    }
+
+    return null;
+  }
 
   /// An optional message (useful for errors).
   final String? message;
@@ -285,6 +321,21 @@ class MagicResponse {
     caseSensitive: false,
   );
 
+  /// The body of a successful `Http.bytes` answer, or null when [data] is not
+  /// bytes: an error answer, which is decoded as JSON, among them.
+  ///
+  /// An interceptor's `onResponse` is shown the length in place of the bytes,
+  /// so it reads null here.
+  Uint8List? get bytes {
+    final Object? body = data;
+
+    return body is Uint8List ? body : null;
+  }
+
+  /// What stands for [body] wherever a response is printed or recorded.
+  @internal
+  static String describeBytes(Uint8List body) => '<${body.length} bytes>';
+
   /// Cast the data to a specific type.
   T dataAs<T>() => data as T;
 
@@ -295,6 +346,10 @@ class MagicResponse {
   }
 
   @override
-  String toString() =>
-      'MagicResponse(status: $statusCode, message: $message, data: $data)';
+  String toString() {
+    final Uint8List? body = bytes;
+
+    return 'MagicResponse(status: $statusCode, message: $message, '
+        'data: ${body == null ? data : describeBytes(body)})';
+  }
 }

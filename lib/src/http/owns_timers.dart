@@ -37,23 +37,36 @@ mixin OwnsTimers on MagicController {
     return cancellable;
   }
 
+  /// Cancels [cancellable] and lets go of it, so that a controller which lives
+  /// long can own one timer after another. Does nothing for one it does not
+  /// own, an already disowned one included.
+  void disown(Object cancellable) {
+    final int owned = _owned.length;
+    _owned.removeWhere((Object each) => identical(each, cancellable));
+    if (_owned.length < owned) _cancel(cancellable);
+  }
+
   @override
   void onClose() {
-    for (final Object cancellable in _owned) {
-      if (cancellable is PollHandle) {
-        cancellable.cancel();
-      } else if (cancellable is Countdown) {
-        cancellable.cancelAll();
-      } else if (cancellable is Debouncer) {
-        cancellable.cancelAll();
-      } else if (cancellable is Timer) {
-        cancellable.cancel();
-      } else if (cancellable is StreamSubscription) {
-        cancellable.cancel();
-      }
-    }
+    // A copy, since a cancel may run code that disowns another one.
+    final List<Object> owned = List<Object>.of(_owned);
     _owned.clear();
+    owned.forEach(_cancel);
 
     super.onClose();
+  }
+
+  void _cancel(Object cancellable) {
+    if (cancellable is PollHandle) {
+      cancellable.cancel();
+    } else if (cancellable is Countdown) {
+      cancellable.cancelAll();
+    } else if (cancellable is Debouncer) {
+      cancellable.cancelAll();
+    } else if (cancellable is Timer) {
+      cancellable.cancel();
+    } else if (cancellable is StreamSubscription) {
+      cancellable.cancel();
+    }
   }
 }

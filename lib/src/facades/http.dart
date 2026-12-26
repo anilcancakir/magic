@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import '../foundation/magic.dart';
+import '../network/connectivity_signal.dart';
 import '../network/contracts/network_driver.dart';
 import '../network/drivers/fake_network_driver.dart';
 import '../network/magic_response.dart';
@@ -24,6 +27,32 @@ class Http {
   static NetworkDriver get _driver => Magic.make<NetworkDriver>('network');
 
   // ---------------------------------------------------------------------------
+  // Connectivity
+  // ---------------------------------------------------------------------------
+
+  /// False from a request nobody answered until the next one somebody did.
+  ///
+  /// It starts as true. A [MagicNetworkFailure.connection] or
+  /// [MagicNetworkFailure.timeout] turns it false, and any answer turns it
+  /// true again, whatever its status; a retried request counts once, by its
+  /// last attempt. A cancelled request and a refused certificate leave it.
+  /// Listeners hear of a change only.
+  ///
+  /// It is not a check of the network and not a promise that the next request
+  /// succeeds: nothing is sent to find out, and only the requests of this
+  /// facade are seen, not those made on the driver itself.
+  ///
+  /// ```dart
+  /// ValueListenableBuilder<bool>(
+  ///   valueListenable: Http.online,
+  ///   builder: (context, online, child) =>
+  ///       online ? child! : const OfflineBanner(),
+  ///   child: const Orders(),
+  /// );
+  /// ```
+  static ValueListenable<bool> get online => ConnectivitySignal.online;
+
+  // ---------------------------------------------------------------------------
   // RESTful Resource Methods
   // ---------------------------------------------------------------------------
 
@@ -33,7 +62,9 @@ class Http {
     Map<String, dynamic>? filters,
     Map<String, String>? headers,
   }) {
-    return _driver.index(resource, filters: filters, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.index(resource, filters: filters, headers: headers),
+    );
   }
 
   /// Fetch a single resource (GET /resource/{id}).
@@ -42,7 +73,9 @@ class Http {
     String id, {
     Map<String, String>? headers,
   }) {
-    return _driver.show(resource, id, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.show(resource, id, headers: headers),
+    );
   }
 
   /// Create a new resource (POST /resource).
@@ -51,7 +84,9 @@ class Http {
     Map<String, dynamic> data, {
     Map<String, String>? headers,
   }) {
-    return _driver.store(resource, data, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.store(resource, data, headers: headers),
+    );
   }
 
   /// Update a resource (PUT /resource/{id}).
@@ -61,7 +96,9 @@ class Http {
     Map<String, dynamic> data, {
     Map<String, String>? headers,
   }) {
-    return _driver.update(resource, id, data, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.update(resource, id, data, headers: headers),
+    );
   }
 
   /// Delete a resource (DELETE /resource/{id}).
@@ -70,7 +107,9 @@ class Http {
     String id, {
     Map<String, String>? headers,
   }) {
-    return _driver.destroy(resource, id, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.destroy(resource, id, headers: headers),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -83,7 +122,18 @@ class Http {
     Map<String, dynamic>? query,
     Map<String, String>? headers,
   }) {
-    return _driver.get(url, query: query, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.get(url, query: query, headers: headers),
+    );
+  }
+
+  /// Perform a GET whose answer is read as bytes; see [PendingRequest.bytes].
+  static Future<MagicResponse> bytes(
+    String url, {
+    Map<String, dynamic>? query,
+    Map<String, String>? headers,
+  }) {
+    return const PendingRequest().bytes(url, query: query, headers: headers);
   }
 
   /// Perform a POST request.
@@ -92,7 +142,9 @@ class Http {
     dynamic data,
     Map<String, String>? headers,
   }) {
-    return _driver.post(url, data: data, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.post(url, data: data, headers: headers),
+    );
   }
 
   /// Perform a PUT request.
@@ -101,7 +153,9 @@ class Http {
     dynamic data,
     Map<String, String>? headers,
   }) {
-    return _driver.put(url, data: data, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.put(url, data: data, headers: headers),
+    );
   }
 
   /// Perform a PATCH request.
@@ -129,7 +183,7 @@ class Http {
     Map<String, String>? headers,
   }) {
     if (data == null && (query == null || query.isEmpty)) {
-      return _driver.delete(url, headers: headers);
+      return ConnectivitySignal.observe(_driver.delete(url, headers: headers));
     }
 
     return const PendingRequest().delete(
@@ -147,7 +201,9 @@ class Http {
     required Map<String, dynamic> files,
     Map<String, String>? headers,
   }) {
-    return _driver.upload(url, data: data, files: files, headers: headers);
+    return ConnectivitySignal.observe(
+      _driver.upload(url, data: data, files: files, headers: headers),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -192,6 +248,7 @@ class Http {
   static FakeNetworkDriver fake([dynamic stubs]) {
     final driver = FakeNetworkDriver(stubs: stubs);
     Magic.app.setInstance('network', driver);
+    ConnectivitySignal.reset();
     return driver;
   }
 
@@ -223,5 +280,6 @@ class Http {
   /// the original singleton binding.
   static void unfake() {
     Magic.app.removeInstance('network');
+    ConnectivitySignal.reset();
   }
 }

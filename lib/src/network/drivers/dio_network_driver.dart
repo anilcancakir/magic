@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -13,7 +14,7 @@ import '../magic_response.dart';
 /// The Dio-based Network Driver.
 ///
 /// Translates between Dio types and Magic types for interceptors.
-class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
+class DioNetworkDriver implements NetworkDriver, LeavesSessionOut, ReadsBytes {
   /// Where a request's id travels in [RequestOptions.extra], so every hop
   /// that only sees Dio's options (an error, a response) can still name it.
   static const String _requestIdKey = 'magic.request_id';
@@ -24,6 +25,10 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
   /// Where [MagicRequest.withoutSession] travels in [RequestOptions.extra],
   /// which every interceptor, attempt and error of the request shares.
   static const String _withoutSessionKey = 'magic.without_session';
+
+  /// Where [MagicRequest.wantsBytes] travels in [RequestOptions.extra]. Read
+  /// instead of the response type, which an app may set for every request.
+  static const String _wantsBytesKey = 'magic.wants_bytes';
 
   /// Where the [MagicNetworkFailure] of an interceptor's own answer travels in
   /// [Response.extra]: Dio's response has nowhere else to say why it is empty.
@@ -122,6 +127,7 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
           id: _requestId(options),
           keptCredential: note?.kept,
           withoutSession: _isWithoutSession(options),
+          wantsBytes: _wantsBytes(options),
         );
 
         final result = await interceptor.onRequest(magicRequest);
@@ -142,7 +148,7 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
       },
       onResponse: (response, handler) async {
         // Convert Dio Response to MagicResponse and call interceptor
-        final magicResponse = _toMagicResponse(response);
+        final magicResponse = _toMagicResponse(response, forInterceptor: true);
         await interceptor.onResponse(magicResponse);
         handler.next(response);
       },
@@ -156,11 +162,15 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
           queryParameters: error.requestOptions.queryParameters,
           id: _requestId(error.requestOptions),
           withoutSession: _isWithoutSession(error.requestOptions),
+          wantsBytes: _wantsBytes(error.requestOptions),
         );
 
         MagicResponse? magicResponse;
         if (error.response != null) {
-          magicResponse = _toMagicResponse(error.response!);
+          magicResponse = _toMagicResponse(
+            error.response!,
+            forInterceptor: true,
+          );
         }
 
         final magicError = MagicError(
@@ -387,10 +397,15 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
         options: Options(
           method: request.method,
           headers: request.headers,
-          // No credential is noted for a request that is to carry none.
-          extra: request.withoutSession
-              ? {_withoutSessionKey: true}
-              : _noteCredential(),
+          extra: {
+            // No credential is noted for a request that is to carry none.
+            if (request.withoutSession)
+              _withoutSessionKey: true
+            else
+              ...?_noteCredential(),
+            if (request.wantsBytes) _wantsBytesKey: true,
+          },
+          responseType: request.wantsBytes ? ResponseType.bytes : null,
           connectTimeout: options.timeout,
           // Dio's web adapter warns about a send timeout with nothing to send.
           sendTimeout: request.data == null ? null : options.timeout,
@@ -518,6 +533,9 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
   static bool _isWithoutSession(RequestOptions options) =>
       options.extra[_withoutSessionKey] == true;
 
+  static bool _wantsBytes(RequestOptions options) =>
+      options.extra[_wantsBytesKey] == true;
+
   /// The [RequestOptions.extra] of a request being made now.
   Map<String, dynamic>? _noteCredential() {
     final KeepsCredential? keeper = _credentials;
@@ -528,9 +546,21 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
   static _CredentialNote? _noteOf(RequestOptions options) =>
       options.extra[_credentialKey] as _CredentialNote?;
 
-  MagicResponse _toMagicResponse(Response response) {
+  /// An interceptor is shown the length of a binary body in place of the body,
+  /// so that one which prints or records what it sees keeps the bytes out.
+  MagicResponse _toMagicResponse(
+    Response response, {
+    bool forInterceptor = false,
+  }) {
+    final Object? body = _bodyOf(response);
+
     return MagicResponse(
-      data: response.data,
+      data:
+          forInterceptor &&
+              body is Uint8List &&
+              _wantsBytes(response.requestOptions)
+          ? MagicResponse.describeBytes(body)
+          : body,
       statusCode: response.statusCode ?? 0,
       headers: response.headers.map.map((k, v) => MapEntry(k, v.join(', '))),
       message: response.statusMessage,
@@ -539,9 +569,36 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut {
     );
   }
 
+  /// The body of [response]. Dio leaves every answer to a bytes request as
+  /// bytes, so one that is not a success is decoded here as Dio decodes it for
+  /// any other request.
+  static dynamic _bodyOf(Response response) {
+    final Object? body = response.data;
+    final int status = response.statusCode ?? 0;
+    if (body is! Uint8List ||
+        !_wantsBytes(response.requestOptions) ||
+        (status >= 200 && status < 300)) {
+      return body;
+    }
+
+    final String text = utf8.decode(body, allowMalformed: true);
+    final String? type = response.headers[Headers.contentTypeHeader]?.first;
+    if (!Transformer.isJsonMimeType(type)) return text;
+    if (text.isEmpty) return null;
+
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      // Labelled as JSON and not JSON: the status still says what happened.
+      return text;
+    }
+  }
+
   MagicResponse _handleError(DioException e) {
+    final Response<dynamic>? response = e.response;
+
     return MagicResponse(
-      data: e.response?.data,
+      data: response == null ? null : _bodyOf(response),
       statusCode: e.response?.statusCode ?? 0,
       headers:
           e.response?.headers.map.map((k, v) => MapEntry(k, v.join(', '))) ??

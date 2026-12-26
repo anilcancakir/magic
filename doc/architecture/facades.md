@@ -220,6 +220,10 @@ await Http.patch('/users/1', data: {...});
 await Http.delete('/users/1');
 await Http.delete('/user', data: {'password': '...'}, query: {'force': 1});
 
+// A binary answer, and whether the last request was answered
+final file = (await Http.bytes('/exports/1')).bytes;
+final bool online = Http.online.value;
+
 // Options for one request, before the verb
 await Http.timeout(const Duration(seconds: 4)).retry(3).get('/users');
 await Http.withoutSession.post('/auth/login', data: {...});

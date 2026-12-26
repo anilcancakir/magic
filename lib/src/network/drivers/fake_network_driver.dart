@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../contracts/magic_network_interceptor.dart';
 import '../contracts/network_driver.dart';
@@ -40,7 +41,7 @@ class StrayRequestException extends StateError implements Exception {
 /// final response = await fake.get('/users/42');
 /// fake.assertSent((r) => r.url.contains('users'));
 /// ```
-class FakeNetworkDriver implements NetworkDriver, LeavesSessionOut {
+class FakeNetworkDriver implements NetworkDriver, LeavesSessionOut, ReadsBytes {
   /// Recorded request/response pairs.
   final List<(MagicRequest, MagicResponse)> recorded = [];
 
@@ -349,7 +350,7 @@ class FakeNetworkDriver implements NetworkDriver, LeavesSessionOut {
     }
 
     final defaultResponse = MagicResponse(
-      data: <String, dynamic>{},
+      data: request.wantsBytes ? Uint8List(0) : <String, dynamic>{},
       statusCode: 200,
     );
     recorded.add((request, defaultResponse));

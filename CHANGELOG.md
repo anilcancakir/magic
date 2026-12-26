@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Http.online` tells whether the last request got an answer, and `OwnsTimers.disown` lets go of one timer.** The `ValueListenable<bool>` turns false on a connection failure or a timeout and true on the next answer of any status; it is not a check of the network. `disown` cancels an owned resource and takes it off the list, so a controller that lives long can own one timer after another. (`lib/src/facades/http.dart`, `lib/src/http/owns_timers.dart`) [#491](https://github.com/anilcancakir/magic/issues/491)
+- **`MagicResponse.requestId` is the server's id for a request, to quote to support.** It reads the `X-Request-Id` header whatever its case, or the one `network.drivers.api.request_id_header` names, and is null without one or when no server answered. (`lib/src/network/magic_response.dart`) [#496](https://github.com/anilcancakir/magic/issues/496)
+- **`Http.bytes(url, query:, headers:)` reads a binary answer, such as a ZIP, a PDF or an image.** It also sits on `Http.timeout`, `Http.retry` and `Http.withoutSession`. A successful body is a `Uint8List`, read with `response.bytes`; an error answer is decoded as JSON as usual. An interceptor reads the mark as `MagicRequest.wantsBytes` and is shown `<N bytes>` instead of the body. A custom driver supports it by implementing `ReadsBytes`. (`lib/src/network/`, `lib/src/facades/http.dart`, `lib/src/auth/auth_interceptor.dart`) [#498](https://github.com/anilcancakir/magic/issues/498)
+
+### Fixed
+
+- **`Magic.reload()` with a page pushed over a layout with `branches:` no longer throws in a debug build or a test.** It reported "Looking up a deactivated widget's ancestor is unsafe", which an app met when `Lang.setLocale()` reloaded from a pushed settings page. (`lib/src/routing/branched_shell_route.dart`) [#497](https://github.com/anilcancakir/magic/issues/497)
+
 ## [1.19.0] - 2026-12-25
 
 ### Added

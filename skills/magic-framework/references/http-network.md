@@ -36,6 +36,8 @@ Map<String, dynamic> defaultNetworkConfig = {
         'driver': 'dio',
         'base_url': 'https://api.example.com/v1',
         'timeout': 10000,
+        // The response header `MagicResponse.requestId` reads.
+        'request_id_header': 'X-Request-Id',
         'interceptors': [
           // Optional: user-defined interceptor class names
           // 'AuthInterceptor',
@@ -194,7 +196,7 @@ Files parameter accepts:
 
 ### Timeout and Retry per Request
 
-`Http.timeout(Duration)`, `Http.retry(int times, {Duration? delay})` and the getter `Http.withoutSession` return an immutable `PendingRequest` with `timeout`, `retry`, `withoutSession`, `get`, `post`, `put`, `patch` and `delete`.
+`Http.timeout(Duration)`, `Http.retry(int times, {Duration? delay})` and the getter `Http.withoutSession` return an immutable `PendingRequest` with `timeout`, `retry`, `withoutSession`, `get`, `bytes`, `post`, `put`, `patch` and `delete`.
 
 ```dart
 final response = await Http.timeout(const Duration(seconds: 4))
@@ -203,7 +205,7 @@ final response = await Http.timeout(const Duration(seconds: 4))
 ```
 
 - `timeout` limits connect, send and each wait for data (first byte, next chunk), per attempt; it is not a limit on the whole call. `Duration.zero` is no limit.
-- `retry(times)` is the TOTAL number of attempts and works with `get` only. A write after `retry` throws a `StateError` and sends nothing, since repeating it may act twice.
+- `retry(times)` is the TOTAL number of attempts and works with the reads, `get` and `bytes`, only. A write after `retry` throws a `StateError` and sends nothing, since repeating it may act twice.
 - Tried again: `MagicNetworkFailure.connection`, `MagicNetworkFailure.timeout`, 502, 503, 504. Final: every other status (500 and all 4xx included), `certificate`, `unknown`. The last answer is returned as it is.
 - The wait is `delay` (default 200 ms), doubled per attempt, plus up to half as jitter. A `Retry-After` in seconds replaces it up to 10; a longer one ends the retries.
 - Interceptors hear a retried request ONCE: one `onRequest`, then `onResponse` or `onError` with the final answer, all attempts under one request id and with the headers of that `onRequest`. A token another request refreshed during a wait is not picked up: that attempt ends in a 401 the caller reads.
@@ -248,6 +250,25 @@ if (response.successful) {
   print(response['name']); // Equivalent to response.data['name']
 }
 ```
+
+### Binary Answers, the Request Id and Connectivity
+
+```dart
+final response = await Http.retry(2).bytes('/exports/1');
+final Uint8List? file = response.bytes;      // null unless a 2xx bytes answer
+final String? code = response.requestId;     // the server's X-Request-Id
+
+ValueListenableBuilder<bool>(
+  valueListenable: Http.online,
+  builder: (context, online, child) => online ? child! : const OfflineBanner(),
+  child: const Orders(),
+);
+```
+
+- `Http.bytes(url, query:, headers:)` is a GET, also on `PendingRequest`. A 2xx `data` is a `Uint8List`; any other answer is decoded as usual, so `errors` and `errorMessage` work, and an empty or broken JSON body keeps its status. Needs a driver that implements `ReadsBytes` (extends `SendsRequests`, adds no member), else `UnsupportedError`. A custom driver copies `MagicRequest.wantsBytes` onto the requests it hands its interceptors.
+- `toString()` and an interceptor's `onResponse` get `<N bytes>` instead of the body. An interceptor that repeats a request with `wantsBytes` uses `Http.bytes`.
+- `requestId` reads `X-Request-Id` case-insensitively, or `network.drivers.api.request_id_header`; `null` when missing, empty or status 0. Not `response.id`, the app's own number. A cross-origin web server must list the header in `Access-Control-Expose-Headers`.
+- `Http.online` starts `true`; `connection` and `timeout` turn it `false`, any answer `true`; `certificate` and `unknown` (cancelled) leave it. A retried request counts once. Only requests of the facade are seen. It is not a network check or a promise. `Http.fake()`, `Http.unfake()` and `Magic.flush()` reset it.
 
 ### Validation Error Parsing
 
@@ -692,6 +713,8 @@ final response = await Http.retry(3).get('/orders');
 expect(response.successful, isTrue);
 fake.assertSentCount(2);
 ```
+
+A binary answer is stubbed with its bytes (`Http.response(Uint8List.fromList([...]))`); an unmatched `Http.bytes` request answers empty bytes.
 
 ### `Http.unfake()` → `void`
 
