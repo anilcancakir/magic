@@ -555,7 +555,10 @@ class DioNetworkDriver implements NetworkDriver, LeavesSessionOut, ReadsBytes {
     final Object? body = _bodyOf(response);
 
     return MagicResponse(
-      data: forInterceptor && body is Uint8List
+      data:
+          forInterceptor &&
+              body is Uint8List &&
+              _wantsBytes(response.requestOptions)
           ? MagicResponse.describeBytes(body)
           : body,
       statusCode: response.statusCode ?? 0,

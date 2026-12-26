@@ -104,7 +104,7 @@ The assumptions a Laravel developer gets wrong most: the container autowires (it
 | Facade | Key | Surface you reach for (verified in `lib/src/facades/`) |
 |---|---|---|
 | `Auth` | `auth` | `login(data, user)`, `logout()`, `check()`, `guest` (getter), `user<T>()`, `id()`, `getToken()`, `refreshToken()`, `refreshUser<T>()`, `replaceUser(user)`, `restore()`, `registerModel<T>(factory)`, `guard([name])`, `stateNotifier`, `manager`, `fake({user})` |
-| `Http` | `network` | `get/bytes/post/put/patch/delete`, `online` (a `ValueListenable<bool>`), `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get`), `withoutSession` before a verb (a public sign-in sent while a session is open), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
+| `Http` | `network` | `get/bytes/post/put/patch/delete`, `online` (a `ValueListenable<bool>`), `upload`, RESTful `index/show/store/update/destroy`, `timeout(duration)` and `retry(times, {delay})` before a verb (retry is for `get` and `bytes`), `withoutSession` before a verb (a public sign-in sent while a session is open), `fake([stubs])`, `response([data, code])`, `failure(kind)`, `unfake()` |
 | `Config` | (manager) | `get<T>`, `getOrFail<T>`, `set`, `has`, `all`, `merge`, `prepend`, `push`, `forget`, `flush`, `repository` |
 | `Cache` | `cache` | `put(key, value, {ttl})`, `forever(key, value)`, `get`, `has`, `forget`, `flush`, `remember<T>(key, ttl, cb)`, `fake()` |
 | `Log` | `log` | `info/error/warning/debug/notice/critical/alert/emergency`, `log(level, msg)`, `channel(name)`, `fake()` |
@@ -390,7 +390,7 @@ To drive the whole app without a device or a browser, run it with `flutter run -
 | `user.getAttribute('name')` outside the model | a typed getter (`user.name`) built on `get<String>('name')` | the model owns the key and the type |
 | controller passed through a view constructor | `Magic.find<T>()` or `MagicView` | that is how magic resolves controllers |
 | waiting for flash to expire after navigation | wire `Session.tick()` once at bootstrap | it is not automatic, so old input lingers |
-| `Http.retry(3).post(...)` | retry a `get` only | a repeated write may act twice, so it throws a `StateError` |
+| `Http.retry(3).post(...)` | retry a read (`get`, `bytes`) only | a repeated write may act twice, so it throws a `StateError` |
 | `response.body` | `response.data` | `.body` does not exist on `MagicResponse` |
 | `Http.get` for a file download | `Http.bytes(url)` then `response.bytes` | `get` decodes the body as text, which loses binary data |
 | reading `response.headers['x-request-id']` by hand | `response.requestId` | case-insensitive, config-aware, null when nobody answered |

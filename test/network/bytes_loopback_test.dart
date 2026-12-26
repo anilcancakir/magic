@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart' show Dio, ResponseType;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 
@@ -160,6 +161,17 @@ void main() {
       expect('$response', isNot(contains('80')));
       expect(recorder.responses.single.data, '<7 bytes>');
       expect(recorder.responses.single.bytes, isNull);
+    });
+
+    test('an app that reads every body as bytes still sees them', () async {
+      driver.configureDriver(
+        (Dio client) => client.options.responseType = ResponseType.bytes,
+      );
+
+      final MagicResponse response = await Http.get('/a');
+
+      expect(response.bytes, binary);
+      expect(recorder.responses.single.data, binary);
     });
 
     test('leaves a plain GET decoding as before', () async {

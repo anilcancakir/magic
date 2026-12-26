@@ -48,8 +48,10 @@ mixin OwnsTimers on MagicController {
 
   @override
   void onClose() {
-    _owned.forEach(_cancel);
+    // A copy, since a cancel may run code that disowns another one.
+    final List<Object> owned = List<Object>.of(_owned);
     _owned.clear();
+    owned.forEach(_cancel);
 
     super.onClose();
   }

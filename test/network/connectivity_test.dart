@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -129,6 +130,24 @@ void main() {
       expect(Http.online.value, isFalse);
 
       reset();
+
+      expect(Http.online.value, isTrue);
+    }
+  });
+
+  test('is not moved by a request sent before the last reset', () async {
+    for (final void Function() reset in <void Function()>[
+      Http.fake,
+      Http.unfake,
+      Magic.flush,
+    ]) {
+      final Completer<MagicResponse> held = Completer<MagicResponse>();
+      Http.fake((MagicRequest request) => held.future);
+      final Future<MagicResponse> late = Http.get('/a');
+
+      reset();
+      held.complete(lost());
+      await late;
 
       expect(Http.online.value, isTrue);
     }

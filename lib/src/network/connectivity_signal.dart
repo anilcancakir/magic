@@ -7,11 +7,16 @@ import 'magic_response.dart';
 abstract final class ConnectivitySignal {
   static final ValueNotifier<bool> _online = ValueNotifier<bool>(true);
 
+  /// Counts the resets, so that a request sent before one says nothing after.
+  static int _generation = 0;
+
   static ValueListenable<bool> get online => _online;
 
   /// Hand [answer] on, noting on the way whether anybody answered.
   static Future<MagicResponse> observe(Future<MagicResponse> answer) async {
+    final int generation = _generation;
     final MagicResponse response = await answer;
+    if (generation != _generation) return response;
 
     // A cancelled request and a refused certificate say nothing about the
     // link, so they leave the value as it is.
@@ -27,5 +32,8 @@ abstract final class ConnectivitySignal {
     return response;
   }
 
-  static void reset() => _online.value = true;
+  static void reset() {
+    _generation++;
+    _online.value = true;
+  }
 }

@@ -158,6 +158,25 @@ void main() {
       expect(stranger.isActive, isTrue);
     });
 
+    test('closing survives a cancel that disowns another resource', () {
+      final _TimedController controller = _TimedController();
+      late final Timer timer;
+      final StreamController<int> source = StreamController<int>(
+        sync: true,
+        onCancel: () => controller.disown(timer),
+      );
+      controller.own(source.stream.listen((int _) {}));
+      timer = controller.own(Timer(const Duration(seconds: 1), () {}));
+      final Timer last = controller.own(
+        Timer(const Duration(seconds: 1), () {}),
+      );
+
+      controller.dispose();
+
+      expect(timer.isActive, isFalse);
+      expect(last.isActive, isFalse);
+    });
+
     test('an owned StreamSubscription is cancelled', () async {
       final _TimedController controller = _TimedController();
       final StreamController<int> source = StreamController<int>();
