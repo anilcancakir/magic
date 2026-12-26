@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`Magic.reload()` with a page pushed over a layout with `branches:` no longer throws in a debug build or a test.** It reported "Looking up a deactivated widget's ancestor is unsafe", which an app met when `Lang.setLocale()` reloaded from a pushed settings page. (`lib/src/routing/branched_shell_route.dart`) [#497](https://github.com/anilcancakir/magic/issues/497)
+
 ## [1.19.0] - 2026-12-25
 
 ### Added

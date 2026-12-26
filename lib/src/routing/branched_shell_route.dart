@@ -175,6 +175,11 @@ class _BranchPlaceState extends State<BranchPlace> {
   /// and then this state moves to the page that shows the shell again.
   ModalRoute<Object?>? _left;
 
+  /// The page this state is in, kept for [_compareStack]: the router notifies
+  /// it also while it is deactivated, as `Magic.reload()` leaves it until the
+  /// frame ends, and the context answers no ancestor then.
+  ModalRoute<Object?>? _page;
+
   @override
   void initState() {
     super.initState();
@@ -186,8 +191,8 @@ class _BranchPlaceState extends State<BranchPlace> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ModalRoute<Object?>? page = ModalRoute.of(context);
-    if (_hasToLetGo(page)) _left = page;
+    _page = ModalRoute.of(context);
+    if (_hasToLetGo(_page)) _left = _page;
   }
 
   @override
@@ -197,8 +202,7 @@ class _BranchPlaceState extends State<BranchPlace> {
   }
 
   void _compareStack() {
-    final ModalRoute<Object?>? page = ModalRoute.of(context);
-    if (page != _left && _hasToLetGo(page)) setState(() => _left = page);
+    if (_page != _left && _hasToLetGo(_page)) setState(() => _left = _page);
   }
 
   /// Whether [page] has to let go. One that is leaving never comes back: a
