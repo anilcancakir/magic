@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`MagicResponse.requestId` is the server's id for a request, to quote to support.** It reads the `X-Request-Id` header whatever its case, or the one `network.drivers.api.request_id_header` names, and is null without one or when no server answered. (`lib/src/network/magic_response.dart`) [#496](https://github.com/anilcancakir/magic/issues/496)
 - **`Http.bytes(url, query:, headers:)` reads a binary answer, such as a ZIP, a PDF or an image.** It also sits on `Http.timeout`, `Http.retry` and `Http.withoutSession`. A successful body is a `Uint8List`, read with `response.bytes`; an error answer is decoded as JSON as usual. An interceptor reads the mark as `MagicRequest.wantsBytes` and is shown `<N bytes>` instead of the body. A custom driver supports it by implementing `ReadsBytes`. (`lib/src/network/`, `lib/src/facades/http.dart`, `lib/src/auth/auth_interceptor.dart`) [#498](https://github.com/anilcancakir/magic/issues/498)
 
 ### Fixed

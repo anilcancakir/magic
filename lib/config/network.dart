@@ -10,6 +10,8 @@ Map<String, dynamic> defaultNetworkConfig = {
         'driver': 'dio',
         'base_url': 'https://api.example.com/v1',
         'timeout': 10000,
+        // The response header `MagicResponse.requestId` reads.
+        'request_id_header': 'X-Request-Id',
         'interceptors': [
           // User-defined interceptor class names or factory functions
           // 'AuthInterceptor',
