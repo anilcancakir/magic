@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../foundation/magic.dart';
+import 'connectivity_signal.dart';
 import 'contracts/network_driver.dart';
 import 'contracts/sends_requests.dart';
 import 'magic_request_options.dart';
@@ -188,6 +189,6 @@ class PendingRequest {
       );
     }
 
-    return driver.send(request, _options);
+    return ConnectivitySignal.observe(driver.send(request, _options));
   }
 }

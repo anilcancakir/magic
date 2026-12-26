@@ -91,6 +91,73 @@ void main() {
       expect(fired, isFalse);
     });
 
+    test('a disowned resource is cancelled and let go of', () async {
+      final _TimedController controller = _TimedController();
+      final Debouncer debouncer = controller.own(Debouncer());
+      int fired = 0;
+      debouncer.run('reload', const Duration(milliseconds: 20), () => fired++);
+
+      controller.disown(debouncer);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(fired, equals(0));
+
+      // Armed again, it is no longer the controller's to cancel.
+      debouncer.run('reload', const Duration(milliseconds: 20), () => fired++);
+      controller.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fired, equals(1));
+    });
+
+    test('disown cancels by type, as closing does', () async {
+      final _TimedController controller = _TimedController();
+      final Timer timer = controller.own(
+        Timer(const Duration(seconds: 1), () {}),
+      );
+      final Countdown countdown = controller.own(Countdown());
+      countdown.start('retry', 5);
+      final PollHandle<int> poll = controller.own(
+        Poll.until<int>(
+          read: () async => 1,
+          done: (int value) => true,
+          every: const Duration(seconds: 1),
+          maxAttempts: 1,
+        ),
+      );
+      final StreamController<int> source = StreamController<int>();
+      final StreamSubscription<int> subscription = controller.own(
+        source.stream.listen((int _) {}),
+      );
+
+      controller.disown(timer);
+      controller.disown(countdown);
+      controller.disown(poll);
+      controller.disown(subscription);
+
+      expect(timer.isActive, isFalse);
+      expect(countdown.isRunning('retry'), isFalse);
+      expect(await poll.result, isA<PollCancelled<int>>());
+      expect(source.hasListener, isFalse);
+      await source.close();
+    });
+
+    test('disown leaves alone what the controller does not own', () {
+      final _TimedController controller = _TimedController();
+      final Timer stranger = Timer(const Duration(seconds: 1), () {});
+      addTearDown(stranger.cancel);
+      final Timer owned = controller.own(
+        Timer(const Duration(seconds: 1), () {}),
+      );
+
+      controller.disown(stranger);
+      controller.disown(owned);
+      controller.disown(owned);
+      controller.dispose();
+      controller.disown(owned);
+
+      expect(stranger.isActive, isTrue);
+    });
+
     test('an owned StreamSubscription is cancelled', () async {
       final _TimedController controller = _TimedController();
       final StreamController<int> source = StreamController<int>();

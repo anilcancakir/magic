@@ -6,6 +6,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 import '../facades/config.dart';
 import '../facades/log.dart';
 import '../logging/log_manager.dart';
+import '../network/connectivity_signal.dart';
 import '../routing/magic_router.dart';
 import '../support/service_provider.dart';
 import '../ui/magic_feedback.dart';
@@ -199,6 +200,7 @@ class Magic {
   static void flush() {
     app.flush();
     _controllers.clear();
+    ConnectivitySignal.reset();
   }
 
   // ---------------------------------------------------------------------------
