@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-26
+
 ### Added
 
 - **`Http.online` tells whether the last request got an answer, and `OwnsTimers.disown` lets go of one timer.** The `ValueListenable<bool>` turns false on a connection failure or a timeout and true on the next answer of any status; it is not a check of the network. `disown` cancels an owned resource and takes it off the list, so a controller that lives long can own one timer after another. (`lib/src/facades/http.dart`, `lib/src/http/owns_timers.dart`) [#491](https://github.com/anilcancakir/magic/issues/491)
