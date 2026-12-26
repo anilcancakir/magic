@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show internal;
 
 /// Why nobody answered a request.
@@ -61,6 +63,13 @@ class MagicRequest {
   /// the request an interceptor returns changes nothing.
   final bool withoutSession;
 
+  /// Whether the caller asked for the answer as bytes, through `Http.bytes`.
+  ///
+  /// Set in `onRequest` and on [MagicError.request], for reading only, as
+  /// [withoutSession] is. An interceptor that sends the request again asks for
+  /// bytes again when this is true.
+  final bool wantsBytes;
+
   MagicRequest({
     required this.url,
     this.method = 'GET',
@@ -70,8 +79,13 @@ class MagicRequest {
     this.id,
     @internal this.keptCredential,
     this.withoutSession = false,
+    this.wantsBytes = false,
   });
 }
+
+/// What stands for [body] wherever a response is printed or recorded.
+@internal
+String describeBytes(Uint8List body) => '<${body.length} bytes>';
 
 /// Magic Network Error.
 ///
@@ -285,6 +299,17 @@ class MagicResponse {
     caseSensitive: false,
   );
 
+  /// The body of a successful `Http.bytes` answer, or null when [data] is not
+  /// bytes: an error answer, which is decoded as JSON, among them.
+  ///
+  /// An interceptor's `onResponse` is shown the length in place of the bytes,
+  /// so it reads null here.
+  Uint8List? get bytes {
+    final Object? body = data;
+
+    return body is Uint8List ? body : null;
+  }
+
   /// Cast the data to a specific type.
   T dataAs<T>() => data as T;
 
@@ -295,6 +320,10 @@ class MagicResponse {
   }
 
   @override
-  String toString() =>
-      'MagicResponse(status: $statusCode, message: $message, data: $data)';
+  String toString() {
+    final Uint8List? body = bytes;
+
+    return 'MagicResponse(status: $statusCode, message: $message, '
+        'data: ${body == null ? data : describeBytes(body)})';
+  }
 }

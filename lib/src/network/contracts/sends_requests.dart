@@ -17,6 +17,17 @@ abstract interface class SendsRequests {
   Future<MagicResponse> send(MagicRequest request, MagicRequestOptions options);
 }
 
+/// A driver whose [send] reads the answer to a [MagicRequest.wantsBytes]
+/// request as bytes, which `Http.bytes` needs.
+///
+/// The body of a 2xx answer is a `Uint8List`. Any other is decoded as for any
+/// request (JSON by its content type, else text), and keeps its status when it
+/// cannot be. A driver that hands its interceptors a [MagicRequest] of its own
+/// copies the mark onto it. A contract of its own, so that a [SendsRequests]
+/// driver that does not know the mark is refused with an [UnsupportedError]
+/// instead of answering with text.
+abstract interface class ReadsBytes implements SendsRequests {}
+
 /// A driver that keeps [MagicRequest.withoutSession] on its way to the
 /// interceptors, which `Http.withoutSession` needs.
 ///

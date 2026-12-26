@@ -83,6 +83,30 @@ class PendingRequest {
     );
   }
 
+  /// Perform a GET whose answer is read as bytes (a ZIP, a PDF, an image).
+  ///
+  /// On a 2xx status [MagicResponse.bytes] is the body; any other answer is
+  /// decoded as JSON, so its `message` and `errors` can be read. The timeout
+  /// and [retry] apply as to [get].
+  ///
+  /// Throws an [UnsupportedError] when the bound driver does not implement
+  /// `ReadsBytes`.
+  Future<MagicResponse> bytes(
+    String url, {
+    Map<String, dynamic>? query,
+    Map<String, String>? headers,
+  }) {
+    return _send(
+      MagicRequest(
+        url: url,
+        headers: headers ?? const {},
+        queryParameters: query,
+        withoutSession: _withoutSession,
+        wantsBytes: true,
+      ),
+    );
+  }
+
   /// Perform a POST request. Throws a [StateError] after [retry].
   Future<MagicResponse> post(
     String url, {
@@ -146,6 +170,13 @@ class PendingRequest {
       throw UnsupportedError(
         'Http.withoutSession needs a network driver that implements '
         'LeavesSessionOut, and ${driver.runtimeType} does not.',
+      );
+    }
+
+    if (request.wantsBytes && driver is! ReadsBytes) {
+      throw UnsupportedError(
+        'Http.bytes needs a network driver that implements ReadsBytes, and '
+        '${driver.runtimeType} does not.',
       );
     }
 

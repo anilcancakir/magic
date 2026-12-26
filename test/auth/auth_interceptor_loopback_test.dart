@@ -381,6 +381,16 @@ void main() {
     },
   );
 
+  test('a binary read is sent again after a refresh, as bytes', () async {
+    await signInRefreshable();
+
+    final response = await Http.bytes('/exports/1');
+
+    expect(panel.presented.last, 'Bearer rotated-token');
+    expect(response.statusCode, 200);
+    expect(response.bytes, utf8.encode('{}'));
+  });
+
   test('refreshUser survives an expired token, notifying once', () async {
     await signInRefreshable();
     panel.answerWith = (path, authorization) => switch ((path, authorization)) {

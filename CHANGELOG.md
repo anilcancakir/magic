@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`Http.bytes(url, query:, headers:)` reads a binary answer, such as a ZIP, a PDF or an image.** It also sits on `Http.timeout`, `Http.retry` and `Http.withoutSession`. A successful body is a `Uint8List`, read with `response.bytes`; an error answer is decoded as JSON as usual. An interceptor reads the mark as `MagicRequest.wantsBytes` and is shown `<N bytes>` instead of the body. A custom driver supports it by implementing `ReadsBytes`. (`lib/src/network/`, `lib/src/facades/http.dart`, `lib/src/auth/auth_interceptor.dart`) [#498](https://github.com/anilcancakir/magic/issues/498)
+
 ### Fixed
 
 - **`Magic.reload()` with a page pushed over a layout with `branches:` no longer throws in a debug build or a test.** It reported "Looking up a deactivated widget's ancestor is unsafe", which an app met when `Lang.setLocale()` reloaded from a pushed settings page. (`lib/src/routing/branched_shell_route.dart`) [#497](https://github.com/anilcancakir/magic/issues/497)

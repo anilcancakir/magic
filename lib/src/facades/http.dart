@@ -86,6 +86,15 @@ class Http {
     return _driver.get(url, query: query, headers: headers);
   }
 
+  /// Perform a GET whose answer is read as bytes; see [PendingRequest.bytes].
+  static Future<MagicResponse> bytes(
+    String url, {
+    Map<String, dynamic>? query,
+    Map<String, String>? headers,
+  }) {
+    return const PendingRequest().bytes(url, query: query, headers: headers);
+  }
+
   /// Perform a POST request.
   static Future<MagicResponse> post(
     String url, {
