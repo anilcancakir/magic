@@ -568,7 +568,7 @@ ValueListenableBuilder<bool>(
 It starts as `true`. A `connection` or `timeout` failure turns it `false`, and the next answer turns it `true` again, whatever its status. A `certificate` or `unknown` failure (a cancelled request included) leaves it as it is, and a retried request counts once, by its last attempt. Listeners hear of a change only. `Http.fake()`, `Http.unfake()` and `Magic.flush()` set it back to `true`.
 
 > [!WARNING]
-> It is not a check of the network and not a promise that the next request succeeds. Nothing is sent to find out: it changes only when a request of the `Http` facade ends, so it stays `false` until you send one that is answered. A request made on the driver itself is not seen. The order is that of the calls ending, not of the server answering: a 401 handed back after a token refresh that got no connection turns it `true` again.
+> It is not a check of the network and not a promise that the next request succeeds. Nothing is sent to find out: it changes only when a request of the `Http` facade ends, so it stays `false` until you send one that is answered. A request made on the driver itself is not seen. The order is that of the calls ending, not of the server answering: a 401 handed back after a token refresh that got no connection turns it `true` again, and so does an interceptor that answers a lost connection itself, from a cache for one.
 
 <a name="the-server-request-id"></a>
 ### The Server's Request Id
