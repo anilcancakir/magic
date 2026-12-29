@@ -10,6 +10,8 @@ import '../contracts/logger_driver.dart';
 /// write, so lines of two messages do not mix. Respects the configured minimum
 /// log level.
 ///
+/// It writes in debug builds only: a release or profile build prints nothing.
+///
 /// Android keeps about a thousand bytes of one write, so there a longer message
 /// goes out as several writes, one directly after the other.
 class ConsoleLoggerDriver extends LoggerDriver {
@@ -38,6 +40,9 @@ class ConsoleLoggerDriver extends LoggerDriver {
 
   @override
   void log(String level, String message, [dynamic context]) {
+    // A context may hold personal data: it stays off a released app's console.
+    if (!kDebugMode) return;
+
     final int debug = _levels['debug']!;
     if ((_levels[level] ?? debug) > (_levels[minLevel] ?? debug)) return;
 

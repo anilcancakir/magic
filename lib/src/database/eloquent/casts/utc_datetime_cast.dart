@@ -1,3 +1,5 @@
+import 'package:meta/meta.dart';
+
 import '../../../support/carbon.dart';
 import '../model.dart';
 import 'casts_attributes.dart';
@@ -68,17 +70,28 @@ class UtcDateTimeCast implements CastsAttributes<Carbon> {
     ),
   };
 
+  /// Whether the texts [a] and [b] name the same millisecond.
+  @internal
+  static bool isSameInstant(Object? a, Object? b) {
+    final int? first = _millisecondsOf(a);
+
+    return first != null && first == _millisecondsOf(b);
+  }
+
   /// Whether the text [raw] names the same millisecond as [moment].
-  static bool _isSameTime(Object? raw, DateTime moment) {
-    if (raw is! String) return false;
+  static bool _isSameTime(Object? raw, DateTime moment) =>
+      _millisecondsOf(raw) == moment.millisecondsSinceEpoch;
+
+  /// The millisecond the text [raw] names, null when it names none.
+  static int? _millisecondsOf(Object? raw) {
+    if (raw is! String) return null;
 
     try {
-      return Carbon.parse(raw).millisecondsSinceEpoch ==
-          moment.millisecondsSinceEpoch;
+      return Carbon.parse(raw).millisecondsSinceEpoch;
     } on Exception {
       // `Carbon.parse` throws a `JiffyException` or a `FormatException` for a
-      // text it cannot read. That names no time, so the new one replaces it.
-      return false;
+      // text it cannot read. That names no time, so it is the same as none.
+      return null;
     }
   }
 

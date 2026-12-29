@@ -96,7 +96,7 @@ class Task extends Model {
     'is_completed': 'bool',
     'priority': 'int',
     'progress': 'double',
-    'due_date': 'datetime',
+    'due_date': 'date',
     'settings': 'json',
   };
   

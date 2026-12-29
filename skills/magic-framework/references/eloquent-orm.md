@@ -120,7 +120,7 @@ class Monitor extends Model with HasTimestamps, InteractsWithPersistence {
 | Cast | Dart Type | Conversion |
 | :--- | :--- | :--- |
 | `datetime` | `Carbon` in the device's zone | `UtcDateTimeCast()` by name: stored and sent as `2026-01-01T10:00:00.123Z`; a value that is no date or text is kept |
-| `date` | `Carbon` at local midnight | Calendar day, `yyyy-MM-dd`, no zone converted. For birthdays and server `date` columns |
+| `date` | `Carbon` at local midnight | Calendar day, `yyyy-MM-dd`, no zone converted; an impossible day throws. For birthdays and server `date` columns |
 | `json` | `Map<String, dynamic>` or `List` | JSON string ↔ Map/List; Map/List stored as JSON string |
 | `bool` | `bool` | int 0/1 or string `"true"`/`"false"` |
 | `int` | `int` | Safe parse via `int.tryParse` |

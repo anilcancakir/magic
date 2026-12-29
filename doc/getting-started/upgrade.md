@@ -16,12 +16,15 @@ What an app changes to move from magic 1.x to 2.0: how to find each place, and w
 
 Every official `magic_*` plugin released for 1.x asks for `magic: ^1.x`, so wait for a release of each plugin you use that accepts 2.0, then raise the constraints together. Run these searches from the root of your app; a search that finds nothing is a section you can skip.
 
-| Search | Section |
-|:---|:---|
-| `grep -rnE "'datetime'\|HasTimestamps" lib` | [Datetime](#datetime), [date cast](#date-cast) and [stored rows](#stored-rows) |
-| `grep -rn "hide TextDirection" lib test` | [TextDirection](#text-direction) |
-| `grep -rnE "\b(Logger\|Level\|PrettyPrinter\|SimplePrinter\|LogPrinter\|LogOutput\|LogFilter\|LogEvent\|OutputEvent\|ConsoleOutput\|MultiOutput\|ProductionFilter\|DevelopmentFilter)\b" lib test` | [logger](#logger) |
-| `grep -rnE "InstallStubs\|MagicRoute\.get\(" lib bin test` | [Removed members](#removed-members) |
+```bash
+grep -rnE "'datetime'|HasTimestamps" lib                        # datetime, date cast, stored rows
+grep -rnE "getAttribute\('(created|updated)_at'\)" lib          # datetime
+grep -rnwE "TextDirection" lib test                             # TextDirection
+grep -rnwE "Logger|Level|PrettyPrinter|SimplePrinter|LogPrinter|LogOutput|LogFilter|LogEvent|OutputEvent|ConsoleOutput|MultiOutput|ProductionFilter|DevelopmentFilter" lib test   # logger
+grep -rnE "InstallStubs|MagicRoute\.get\(" lib bin test           # removed members
+```
+
+**If your app keeps a local copy of server rows, read [Rows Already Stored](#stored-rows) before you ship:** the first save after the upgrade can move times on the server.
 
 <a name="datetime"></a>
 ## A Datetime Keeps Its Instant
@@ -84,30 +87,50 @@ A server that serialises a day as a moment in another zone (Laravel's `date` cas
 <a name="stored-rows"></a>
 ## Rows Already Stored
 
-This concerns local tables only, such as those of `magic_local_storage`. A 1.x row is still read correctly, and is written in the new form the next time its model is saved. Until then one column holds both forms, and because `ORDER BY` and `<` compare the texts, rows come in the wrong order. Repair each column once, in a migration that runs before the app reads it. Change the casts first: a day column that 2.0 rewrote under `datetime` has already moved.
+This concerns local tables only, such as those of `magic_local_storage`. A stored text without a zone is read as local time of the device, so it is right only when 1.x wrote it from a local time. 1.x wrote the reading of whatever clock it was given:
+
+| What 1.x stored | Holds | Read by 2.0 |
+|:---|:---|:---|
+| A local `DateTime` or `Carbon.now()` set on the device | Local time | Correctly |
+| A copy of a server's `...Z` value (a hydrated row that was saved or synced) | UTC | Shifted by the device's offset |
+| A `DateTime.utc` or a `Carbon` in a named zone set on the device | That zone's reading | Shifted |
+
+**The shift reaches the server.** `save()` sends the whole model, so editing only a name in such a row sends every `datetime` column moved by the offset. Repair the rows in a migration that runs before the app reads or saves them. Change the casts first.
 
 **A day column** that moves to the `date` cast:
 
 ```sql
 UPDATE people SET born_on = substr(born_on, 1, 10)
-WHERE born_on LIKE '____-__-__T%';
+WHERE born_on LIKE '____-__-__T__:__:__';
 ```
 
-**A moment written on the device**, in a model that never reads from a server (`useRemote` false):
+It keeps the day as written. A row that 2.0 already rewrote under `datetime` holds the UTC day and is not matched: take it from the server.
+
+**A column that holds only UTC readings**, such as one filled from server answers alone:
 
 ```sql
-UPDATE notes SET written_at = strftime('%Y-%m-%dT%H:%M:%fZ', written_at, 'utc')
+UPDATE notes SET written_at = written_at || '.000Z'
 WHERE written_at LIKE '____-__-__T__:__:__';
 ```
 
-Both statements leave a text that already has a zone alone, so running them twice is harmless. The second reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart:
+**A column that holds only local readings**, set on the device and never copied from a server:
+
+```sql
+UPDATE notes SET written_at = strftime('%Y-%m-%dT%H:%M:%fZ', written_at, 'utc')
+WHERE written_at GLOB '????-??-??[T ]??:??*'
+  AND written_at NOT LIKE '%Z'
+  AND written_at NOT GLOB '*[+-][0-9][0-9]:[0-9][0-9]';
+```
+
+It also takes the bare forms with a fraction, which a query builder writes when it binds a `DateTime`: pass `UtcDateTimeCast.textOf(moment)` to `insert` and `update` too, or new ones keep arriving. It reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart:
 
 ```dart
 final store = Magic.make<LocalModelStore>('local_model_store');
+final bare = RegExp(r'^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$');
 
 for (final row in await store.all('notes')) {
   final text = row['written_at'];
-  if (text is! String || text.length != 19) continue;
+  if (text is! String || !bare.hasMatch(text)) continue;
 
   await store.update('notes', 'id', row['id'], {
     ...row,
@@ -116,7 +139,9 @@ for (final row in await store.all('notes')) {
 }
 ```
 
-**A model that also reads from a server** needs care. 1.x copied a server's `...Z` value into the local row as a UTC reading without a zone, which cannot be told apart from a local one. Do not run the statement above on such a table. Fetch the rows from the server again and write its values over the local ones, keeping the changes not sent yet. Ask with `Http`: `findById` and `refresh` of a model with `useLocal` answer from the local row. The signed-in user cached by `Auth` is replaced by the next sync.
+**A column that holds both kinds**, which is usual for a model that writes on the device and reads from a server, cannot be repaired by a statement: the two look the same. Fetch the rows from the server again and write its values over the local ones, keeping the changes not sent yet, before any of them is saved. Ask with `Http`: `findById` and `refresh` of a model with `useLocal` answer from the local row.
+
+Until a column is repaired, it can hold both forms, and because `ORDER BY` and `<` compare the texts, rows come in the wrong order. The statements leave a text with a zone alone, so running them twice is harmless. The signed-in user cached by `Auth` is replaced by the next sync.
 
 <a name="text-direction"></a>
 ## TextDirection Is Flutter's
@@ -130,7 +155,7 @@ import 'package:magic/magic.dart' hide TextDirection;
 import 'package:magic/magic.dart';
 ```
 
-The `hide` can go, and the analyser warns about it. Code that used `intl`'s class through magic (`TextDirection.RTL`, the `Bidi` helpers) imports it itself: `import 'package:intl/intl.dart' as intl;`.
+The `hide` can go, and the analyser warns about it. Code that used `intl`'s class through magic (`TextDirection.RTL`, or comparing what a `Bidi` helper answers with it) imports `intl` itself, `import 'package:intl/intl.dart' as intl;`, and writes `intl.TextDirection.RTL`.
 
 <a name="logger"></a>
 ## The logger Package Is Gone
@@ -151,7 +176,7 @@ Log.info('Ready');
 import 'package:logger/logger.dart';
 ```
 
-The console channel writes `[LEVEL] message` with the context below it, without colours, emojis or boxes. Channels, levels and custom drivers are unchanged.
+The console channel writes `[LEVEL] message` with the context below it, without colours, emojis or boxes. It writes in debug builds only, as before. Channels, levels and custom drivers are unchanged.
 
 <a name="removed-members"></a>
 ## Removed Members

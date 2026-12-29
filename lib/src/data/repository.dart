@@ -249,10 +249,21 @@ abstract class Repository<T extends Model> extends ChangeNotifier
   /// raw stored attributes (hidden ones included), not on [Model.toMap], which
   /// drops hidden keys and would miss a change to one. No cached row is always
   /// a change.
+  ///
+  /// A date under a cast is compared by what it names: [patch] holds it in the
+  /// cast's text, and the server may write the same one otherwise.
   bool _sameRow(T? cached, T incoming) {
     if (cached == null) return false;
 
-    return sameValue(cached.attributes, incoming.attributes);
+    final Map<String, dynamic> held = cached.attributes;
+
+    return sameValue(held, {
+      for (final MapEntry<String, dynamic> entry in incoming.attributes.entries)
+        entry.key:
+            Model.isSameDate(incoming, entry.key, held[entry.key], entry.value)
+            ? held[entry.key]
+            : entry.value,
+    });
   }
 
   void _notify() {

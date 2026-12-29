@@ -173,7 +173,14 @@ void main() {
     });
 
     test('refuses what names no day, and names the column', () {
-      for (final Object value in ['', 'soon', '14.03.1994', 763603200]) {
+      for (final Object value in [
+        '',
+        'soon',
+        '14.03.1994',
+        '2026-02-31',
+        '0000-00-00',
+        763603200,
+      ]) {
         expect(
           () => _Person().setAttribute('born_on', value),
           throwsA(anyOf(isA<ArgumentError>(), isA<FormatException>())),

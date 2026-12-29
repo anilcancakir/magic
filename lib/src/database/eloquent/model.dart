@@ -687,6 +687,18 @@ abstract class Model {
   /// A value JSON cannot hold appears in its stored form, see [encodable].
   String toJson() => jsonEncode(encodable(this, toMap()));
 
+  /// Whether the stored texts [a] and [b] of [key] say the same under the cast
+  /// [model] gives it: one instant under `datetime`, one day under `date`.
+  ///
+  /// Static, so the name cannot meet a member of an app's model.
+  @internal
+  static bool isSameDate(Model model, String key, Object? a, Object? b) =>
+      switch (model.casts[key]) {
+        'datetime' || UtcDateTimeCast() => UtcDateTimeCast.isSameInstant(a, b),
+        'date' => DateCast.isSameDay(a, b),
+        _ => false,
+      };
+
   /// [map], the answer of [model]'s [toMap], with every value JSON cannot hold
   /// in its stored form: an enum as its name, any other value as its
   /// [CastsAttributes.set] gives it. A list stays a list.

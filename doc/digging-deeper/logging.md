@@ -69,7 +69,7 @@ Magic includes these built-in drivers:
 
 | Driver | Description |
 |:---|:---|
-| `console` | Writes `[LEVEL] message`, with the context below it, to the console |
+| `console` | Writes `[LEVEL] message`, with the context below it, to the console of a debug build |
 | `stack` | Broadcasts to multiple channels simultaneously |
 
 A channel with an unknown `driver` name falls back to `console`, unless a custom driver is registered under that name (see [Creating Custom Channels](#creating-custom-channels)).
