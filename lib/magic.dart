@@ -59,6 +59,8 @@ export 'src/perf/magic_perf_hooks.dart';
 export 'src/forms/magic_form_object.dart';
 
 // Routing
+export 'src/routing/grow_origin.dart' show GrowOrigin;
+export 'src/routing/magic_grow_page.dart' show GrowMotion;
 export 'src/routing/magic_overlay_page.dart' show MagicOverlayPresentation;
 export 'src/routing/magic_platform_page.dart';
 export 'src/routing/magic_router.dart';

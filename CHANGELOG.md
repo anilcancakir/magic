@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`RouteTransition.grow`: the tapped card grows into its page, and the page shrinks back into it.** Wrap the card in `GrowOrigin(shape:, child:)`. It keeps the back gestures of iOS and Android, is `platform` without a card, and cross-fades under reduced motion. `GrowMotion` sets durations and curves, on `MagicRouter.growMotion` or with `.growMotion()` on a route. **An app that switches exhaustively on `RouteTransition` has to add the `grow` case.** (`lib/src/routing/`) [#502](https://github.com/anilcancakir/magic/issues/502)
 - **`MagicMiddleware.handleSync()` answers without waiting, and `MagicRoute.usePendingPage(builder)` draws a page that is waited for.** `handleSync` returns true, false or null to ask `handle`; its default answers true when `handle` is not overridden. **A class that `implements MagicMiddleware` has to add it** (`bool? handleSync() => null;`); one that extends it needs nothing. (`lib/src/http/middleware/magic_middleware.dart`, `lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
 
 ### Changed

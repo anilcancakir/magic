@@ -294,6 +294,21 @@ Built-in transition animations via the `RouteTransition` enum:
 | `RouteTransition.slideRight` | Slide in from right, slide out to left | no |
 | `RouteTransition.slideUp` | Slide in from bottom | no |
 | `RouteTransition.scale` | Scale up with fade | no |
+| `RouteTransition.grow` | The tapped `GrowOrigin` grows into the page and it shrinks back; `platform` without one; cross-fade under reduced motion | yes |
+
+```dart
+MagicRoute.page('/items/:id', (id) => ItemView(id))
+    .stacked()
+    .transition(RouteTransition.grow)
+    .growMotion(const GrowMotion(duration: Duration(milliseconds: 450))); // optional
+
+GrowOrigin(
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  child: ItemCard(onTap: () => MagicRoute.to('/items/7')),
+);
+```
+
+Only a pointer tap names the card; the next touch, or a navigation that opens another page, forgets it. `MagicRouter.instance.growMotion` (`duration`, `reverseDuration`, `curve`, `reverseCurve`, `contentCurve`) is the app-wide motion.
 
 ```dart
 MagicRoute.page('/modal', () => ModalPage())

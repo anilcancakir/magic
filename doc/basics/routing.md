@@ -24,6 +24,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
     - [Navigating During Boot](#navigating-during-boot)
 - [Back Gestures and the Stack](#back-gestures-and-the-stack)
     - [Transitions](#transitions)
+    - [Growing a Card into its Page](#growing-a-card)
     - [Turning the Gesture Off](#turning-the-gesture-off)
     - [Changing What `platform` Looks Like](#changing-what-platform-looks-like)
 - [Bottom Sheet Routes](#bottom-sheet-routes)
@@ -865,6 +866,34 @@ The other values build a custom transition on a bare page route, which carries n
 
 A side menu needs no arbitration with the swipe, even though both live on the left edge. Flutter refuses the gesture on a route with nothing under it, so the detector never enters the gesture arena on a drawer's own screen; on a pushed route both are armed and the deeper one wins.
 
+<a name="growing-a-card"></a>
+### Growing a Card into its Page
+
+`RouteTransition.grow` opens a page out of the card that was tapped: the card grows in place to the page's rectangle and the page's content fades in after it. Closing it shrinks the page back to where the card is now, and the back gestures of iOS and Android drag it there.
+
+```dart
+MagicRoute.page('/items/:id', (id) => ItemView(id))
+    .stacked()
+    .transition(RouteTransition.grow);
+
+// In the list: the card names itself on tap.
+GrowOrigin(
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  child: ItemCard(onTap: () => MagicRoute.to('/items/7')),
+);
+```
+
+A tap names the card for the next page only: the next touch anywhere, or a navigation that opens another kind of page, forgets it. Without a card (a deep link, a cold start, an activation from the keyboard or a screen reader, or a card that has left the tree by the time the page closes) the route is `platform`. Under reduced motion it cross-fades.
+
+The motion is yours: set `MagicRouter.instance.growMotion` once for the app, or `.growMotion()` on one route.
+
+```dart
+MagicRouter.instance.growMotion = const GrowMotion(
+  duration: Duration(milliseconds: 450),
+  curve: Curves.easeOutCubic,
+);
+```
+
 <a name="turning-the-gesture-off"></a>
 ### Turning the Gesture Off
 
@@ -1187,6 +1216,7 @@ Widget build(BuildContext context) {
 | `MagicRoute.setTitle()` beside a `to()`, to name the page that opens | It names the page on top as it is called, which can still be the page being left; call it from the new page, or give its route a `.title()` |
 | A breadcrumb calling `to()` for an ancestor folder | `to()` pushes a stacked route again, so the ancestor opens a second time with fresh state; `backTo(path)` closes the pages above the open one instead |
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
+| A `grow` route that replaces the list page with `to()` | The card leaves with the page, so there is nothing to shrink back into; mark the route `.stacked()` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |
 | Giving two groups the same layout widget but no shared `layoutId` | Each group compiles to its own shell, so moving between them rebuilds the layout; give the groups one `layoutId` |
 | A tab bar that calls `MagicRoute.to()` in a layout with `branches:` | It opens the tab's first page every time; call `MagicShell.of(context).open(index)` to return to where the tab was left |

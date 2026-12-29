@@ -10,6 +10,8 @@ import '../http/middleware/magic_middleware.dart';
 import '../facades/auth.dart';
 import '../facades/log.dart';
 import 'branched_shell_route.dart';
+import 'grow_origin.dart';
+import 'magic_grow_page.dart';
 import 'browser_history_stub.dart'
     if (dart.library.js_interop) 'browser_history_web.dart'
     as browser_history;
@@ -170,6 +172,9 @@ class MagicRouter {
   /// Left at [RouteTransition.none] so nothing changes for an app that does
   /// not ask. A route's own `.transition()` always wins.
   RouteTransition defaultTransition = RouteTransition.none;
+
+  /// How a [RouteTransition.grow] page moves, for a route that does not say.
+  GrowMotion growMotion = const GrowMotion();
 
   /// Whether [to] pushes rather than replaces, for a route that does not say.
   ///
@@ -1183,6 +1188,18 @@ class MagicRouter {
           // Only this transition installs a gesture, so it is the only one
           // where refusing it means anything.
           swipeBack: route.isSwipeBackAllowed ?? true,
+          child: opaqueChild,
+        );
+
+      case RouteTransition.grow:
+        return MagicGrowPage<dynamic>(
+          key: state.pageKey,
+          name: pageName,
+          swipeBack: route.isSwipeBackAllowed ?? true,
+          motion: route.declaredGrowMotion ?? growMotion,
+          ground: transparentPages
+              ? null
+              : (context) => Theme.of(context).scaffoldBackgroundColor,
           child: opaqueChild,
         );
 
@@ -3752,6 +3769,9 @@ class MagicRouter {
     _landedStep = null;
     _shownChanges = _askedChanges;
     _keepHeldStack();
+    // The page this stack opens takes a tapped card as it is built; after
+    // that frame the card opens nothing.
+    GrowOriginState.expireAfterFrame();
     _dropRefusedPages();
     _forgetRefusedInStack();
     _followBranches();
