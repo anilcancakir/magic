@@ -4,11 +4,11 @@ import 'casts_attributes.dart';
 
 /// Cast a date and time attribute that has to name one instant everywhere.
 ///
-/// The built-in `datetime` cast writes a bare local reading
-/// (`2026-01-01T11:00:00`): no zone and no milliseconds, so a device in another
-/// zone reads another instant. This cast writes UTC with milliseconds and `Z`
-/// (`2026-01-01T10:00:00.123Z`), in the attributes, in [Model.toMap] and so in
-/// a request body and a local row, and answers a [Carbon] in the device's zone.
+/// The built-in `'datetime'` cast is this cast by name: both write UTC with
+/// milliseconds and `Z` (`2026-01-01T10:00:00.123Z`), in the attributes, in
+/// [Model.toMap] and so in a request body and a local row, and answer a
+/// [Carbon] in the device's zone. They differ for a value that is no date or
+/// text: `'datetime'` keeps it, this class throws.
 ///
 /// ```dart
 /// class Note extends Model {
@@ -21,9 +21,9 @@ import 'casts_attributes.dart';
 /// }
 /// ```
 ///
-/// A text without a zone, which is what `datetime` left behind, is read as
-/// local time. A text [Carbon.parse] cannot read throws, and so does a number,
-/// because it does not say whether it counts seconds or milliseconds.
+/// A text without a zone, which is what `'datetime'` stored before 2.0, is read
+/// as local time. A text [Carbon.parse] cannot read throws, and so does a
+/// number, because it does not say whether it counts seconds or milliseconds.
 class UtcDateTimeCast implements CastsAttributes<Carbon> {
   const UtcDateTimeCast();
 

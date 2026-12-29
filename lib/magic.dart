@@ -4,7 +4,7 @@ library;
 export 'package:wind_kit/wind_kit.dart';
 export 'package:dio/dio.dart';
 export 'package:go_router/go_router.dart';
-export 'package:intl/intl.dart';
+export 'package:intl/intl.dart' hide TextDirection;
 export 'package:jiffy/jiffy.dart';
 export 'package:flutter_secure_storage/flutter_secure_storage.dart';
 export 'package:timezone/timezone.dart';

@@ -9,7 +9,7 @@ import 'package:timezone/data/latest.dart' as tz;
 
 import '../../support/local_zone.dart';
 
-/// A plain column beside one with the cast.
+/// One column with the class, beside one with the cast by name.
 class _Note extends Model with HasTimestamps, InteractsWithPersistence {
   @override
   String get table => 'notes';
@@ -310,8 +310,8 @@ void main() {
       'id': 1,
       // The old text named 09:00 on this device.
       'written_at': '2026-01-01T08:00:00.000Z',
-      // Plain `datetime` stays as it was.
-      'due_at': '2026-01-01T09:00:00',
+      // Plain `datetime` writes the same form.
+      'due_at': '2026-01-01T09:00:00.000Z',
       'updated_at': stored,
     };
     expect(fake.recorded.single.$1.data, expected);

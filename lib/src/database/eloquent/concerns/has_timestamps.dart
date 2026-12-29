@@ -1,4 +1,5 @@
 import '../../../support/carbon.dart';
+import '../casts/utc_datetime_cast.dart';
 import '../model.dart';
 
 /// The Timestamps Concern.
@@ -19,6 +20,9 @@ import '../model.dart';
 /// await user.save();
 /// print(user.createdAt.diffForHumans()); // "a few seconds ago"
 /// ```
+///
+/// Both columns are written as UTC text (`2026-01-01T10:00:00.123Z`) and read in
+/// the device's zone, whether or not [Model.casts] names them.
 ///
 /// ## Disabling Timestamps
 ///
@@ -58,14 +62,7 @@ mixin HasTimestamps on Model {
   /// print(user.createdAt.diffForHumans()); // "2 hours ago"
   /// print(user.createdAt.format('MMMM do, yyyy')); // "December 28th, 2024"
   /// ```
-  Carbon? get createdAt {
-    final value = getAttribute(createdAtColumn);
-    if (value == null) return null;
-    if (value is Carbon) return value;
-    if (value is DateTime) return Carbon.fromDateTime(value);
-    if (value is String) return Carbon.parse(value);
-    return null;
-  }
+  Carbon? get createdAt => _timestamp(createdAtColumn);
 
   /// Get the updated_at timestamp.
   ///
@@ -74,12 +71,16 @@ mixin HasTimestamps on Model {
   /// ```dart
   /// print(user.updatedAt.diffForHumans()); // "a few seconds ago"
   /// ```
-  Carbon? get updatedAt {
-    final value = getAttribute(updatedAtColumn);
-    if (value == null) return null;
+  Carbon? get updatedAt => _timestamp(updatedAtColumn);
+
+  /// [column] as a [Carbon] in the device's zone, cast or not.
+  Carbon? _timestamp(String column) {
+    final value = getAttribute(column);
     if (value is Carbon) return value;
-    if (value is DateTime) return Carbon.fromDateTime(value);
-    if (value is String) return Carbon.parse(value);
+    if (value is DateTime || value is String) {
+      return const UtcDateTimeCast().get(this, column, value);
+    }
+
     return null;
   }
 
@@ -89,14 +90,31 @@ mixin HasTimestamps on Model {
   /// Set the updated_at timestamp.
   set updatedAt(dynamic value) => setAttribute(updatedAtColumn, value);
 
+  /// A time set on a timestamp column that [Model.casts] does not name is
+  /// stored as the `datetime` cast stores it, so the column names one instant
+  /// either way.
+  @override
+  void setAttribute(String key, dynamic value) {
+    final bool isUncastTime =
+        timestamps &&
+        (key == createdAtColumn || key == updatedAtColumn) &&
+        casts[key] == null &&
+        (value is Carbon || value is DateTime);
+
+    super.setAttribute(
+      key,
+      isUncastTime ? const UtcDateTimeCast().set(this, key, value) : value,
+    );
+  }
+
   /// Get a fresh timestamp for the model.
   ///
   /// Returns the current time as a [Carbon] instance.
   Carbon freshTimestamp() => Carbon.now();
 
-  /// Get a fresh timestamp as a string for storage.
-  String freshTimestampString() =>
-      freshTimestamp().format('yyyy-MM-ddTHH:mm:ss');
+  /// Get a fresh timestamp as a string for storage: UTC with milliseconds
+  /// and `Z`.
+  String freshTimestampString() => UtcDateTimeCast.textOf(freshTimestamp());
 
   /// Update the creation and update timestamps.
   ///
