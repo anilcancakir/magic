@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### BREAKING
+
+- **A class that `implements MagicMiddleware` has to add `handleSync`** (`bool? handleSync() => null;` keeps it as it was); one that extends it needs nothing.
+- **An exhaustive `switch` over `RouteTransition` has to add the `grow` case.**
+
 ### Added
 
 - **`RouteTransition.grow`: the tapped card grows into its page, and the page shrinks back into it.** Wrap the card in `GrowOrigin(shape:, child:)`. It keeps the back gestures of iOS and Android, is `platform` without a card, and cross-fades under reduced motion. `GrowMotion` sets durations and curves, on `MagicRouter.growMotion` or with `.growMotion()` on a route. **An app that switches exhaustively on `RouteTransition` has to add the `grow` case.** (`lib/src/routing/`) [#502](https://github.com/anilcancakir/magic/issues/502)
@@ -18,7 +23,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **`MagicRoute.back()` in the frame of a change of the signed-in user now goes back.** After `await Auth.refreshUser()` the popped page came back, and under a layout with a `layoutId` Flutter reported "Duplicate GlobalKey detected in widget tree". The refresh applies a copy of the stack before the navigators have built it; the router now keeps the stack it held when the copy is the same one, and draws the open pages and layouts again. (`lib/src/routing/magic_router.dart`) [#506](https://github.com/anilcancakir/magic/issues/506)
-- **A controller notified during a build no longer throws "setState() or markNeedsBuild() called during build".** A `MagicStatefulView`, `renderState`, `MagicSelector`, `MagicBuilder` and `MagicPaginatedListView` rebuild once, after the frame, however often they were told. An app met it when a view mounted with `RefetchesOnMount` called `refreshUI()` before its first `await` while another view of that controller was still on screen. (`lib/src/ui/`, `lib/src/http/magic_controller.dart`) [#503](https://github.com/anilcancakir/magic/issues/503)
+- **A controller notified during a build no longer throws "setState() or markNeedsBuild() called during build".** A `MagicStatefulView`, `renderState`, `MagicSelector`, `MagicBuilder` and `MagicPaginatedListView` rebuild once, after the frame, however often they were told. The app's first build, which runs outside any frame, is covered too. An app met it when a view mounted with `RefetchesOnMount` called `refreshUI()` before its first `await` while another view of that controller was still on screen. (`lib/src/ui/`, `lib/src/http/magic_controller.dart`) [#503](https://github.com/anilcancakir/magic/issues/503)
 
 ## [1.20.0] - 2026-12-26
 

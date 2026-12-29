@@ -14,7 +14,10 @@ mixin DefersWhileBuilding<W extends StatefulWidget> on State<W> {
   /// frame, however often it was deferred, unless the state is gone by then.
   bool deferWhileBuilding(VoidCallback listener) {
     final SchedulerBinding binding = SchedulerBinding.instance;
-    if (binding.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+    // The app's first build runs outside any frame, before the root is
+    // attached.
+    if (binding.schedulerPhase != SchedulerPhase.persistentCallbacks &&
+        WidgetsBinding.instance.isRootWidgetAttached) {
       return false;
     }
 
