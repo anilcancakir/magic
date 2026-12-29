@@ -55,14 +55,17 @@ class RowsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView.builder(
     itemCount: 60,
-    itemBuilder: (_, int index) => WButton(
-      onTap: detailPath == null
-          ? null
-          : () => MagicRoute.to('$detailPath/$index'),
-      className: 'w-full px-6 py-4',
-      child: WText(
-        '$label $index',
-        className: 'text-sm text-gray-900 dark:text-white',
+    // A row is what the page it opens grows out of.
+    itemBuilder: (_, int index) => GrowOrigin(
+      child: WButton(
+        onTap: detailPath == null
+            ? null
+            : () => MagicRoute.to('$detailPath/$index'),
+        className: 'w-full px-6 py-4',
+        child: WText(
+          '$label $index',
+          className: 'text-sm text-gray-900 dark:text-white',
+        ),
       ),
     ),
   );
