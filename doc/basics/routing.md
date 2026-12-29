@@ -969,6 +969,12 @@ MagicRoute.page('/admin', () => AdminPanel())
 
 See the [Middleware documentation](./middleware.md) for details on creating custom middleware.
 
+A page is built in the frame that opens it unless a middleware's `handle` has to be waited for (see [The first frame](./middleware.md#first-frame)). Such a page draws nothing until the answer, or what the app supplies once, from a service provider:
+
+```dart
+MagicRoute.usePendingPage((context) => const Center(child: AppSpinner()));
+```
+
 <a name="url-strategy"></a>
 ## URL Strategy
 

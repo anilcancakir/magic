@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`MagicMiddleware.handleSync()` answers without waiting, and `MagicRoute.usePendingPage(builder)` draws a page that is waited for.** `handleSync` returns true, false or null to ask `handle`; its default answers true when `handle` is not overridden. **A class that `implements MagicMiddleware` has to add it** (`bool? handleSync() => null;`); one that extends it needs nothing. (`lib/src/http/middleware/magic_middleware.dart`, `lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
+
+### Changed
+
+- **A page is on screen in its first frame wherever nothing has to be awaited, and no spinner is drawn.** A route without middleware, or behind guards that only override `redirectTarget` or `redirectTargetFor`, builds at once, so a `Hero` flies on the way in. A guard that overrides `handle` keeps its page unbuilt until it answers, as before, and now draws nothing meanwhile. `AllowAllMiddleware` no longer overrides `handle`. (`lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
+
 ### Fixed
 
 - **`MagicRoute.back()` in the frame of a change of the signed-in user now goes back.** After `await Auth.refreshUser()` the popped page came back, and under a layout with a `layoutId` Flutter reported "Duplicate GlobalKey detected in widget tree". The refresh applies a copy of the stack before the navigators have built it; the router now keeps the stack it held when the copy is the same one. (`lib/src/routing/magic_router.dart`) [#506](https://github.com/anilcancakir/magic/issues/506)

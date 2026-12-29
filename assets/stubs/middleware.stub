@@ -15,6 +15,10 @@ import 'package:magic/magic.dart';
 /// MagicRoute.page('/protected', () => controller.index())
 ///     .middleware(['{{ snakeName }}']);
 /// ```
+///
+/// A redirect belongs in `redirectTarget`, which needs no [handle]: the page
+/// is then on screen in its first frame. A page behind this `handle` is built
+/// once it has answered; see `handleSync` for an answer that needs no wait.
 class {{ className }} extends MagicMiddleware {
   @override
   Future<void> handle(void Function() next) async {

@@ -605,6 +605,8 @@ class EnsureAuthenticated extends MagicMiddleware {
 }
 ```
 
+A page is built in its first frame unless a middleware overrides `handle()` and `handleSync()` has no answer: such a page is not built until `handle()` answered, and draws nothing meanwhile, or `MagicRoute.usePendingPage((context) => ...)`. Override `bool? handleSync()` (true allow, false block, null ask `handle`) where the answer is often known already; keep it free of navigation and side effects, since it runs during a build. A class that `implements MagicMiddleware` declares it (`=> null`).
+
 The `handle()` hook must call `next()` to proceed; if it doesn't, the pipeline halts and the route is blocked. Redirect-style guards (the example above) instead override `redirectTarget`, which resolves before the route builds and never interacts with `next()`. The router actually calls `redirectTargetFor(Uri uri, String location)`, whose default returns `redirectTarget(location)`; override it when the guard needs the query string (see Redirect After Login below).
 
 ## RouteServiceProvider Pattern

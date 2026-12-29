@@ -6,6 +6,7 @@ Middleware lets you inspect and filter navigation requests before they reach a r
 - [Generating Middleware](#generating-middleware)
 - [Defining Middleware](#defining-middleware)
     - [Keeping the query](#keeping-the-query)
+    - [The first frame](#first-frame)
 - [Registering Middleware](#registering-middleware)
     - [Global Middleware](#global-middleware)
     - [Assigning Middleware To Routes](#assigning-middleware-to-routes)
@@ -60,6 +61,28 @@ Middleware has two hooks, and you pick the one that matches the intent:
 - **`handle(void Function() next)`** for async, non-redirecting concerns (logging, a blocked-state screen). Call `next()` to allow, skip it to block. Both hooks default to allow, so override only the one you need.
 
 On the web, the browser's Back and Forward bring back a whole stack of pages. Each page of it is asked once before any of them shows, the ones beneath the top included. A redirect is followed as on any navigation. A `redirectTarget` that throws is logged and stops the navigation: the page that was showing stays, and the address returns to it.
+
+<a name="first-frame"></a>
+### The first frame
+
+A page is built in the frame that opens it, so a `Hero` on it flies on the way in, wherever nothing has to be awaited. A middleware that overrides only `redirectTarget` or `redirectTargetFor` needs no change for that: the router has resolved its redirect already.
+
+A middleware that overrides `handle` is waited for: its page is not built until it has answered, and draws nothing until then, or what `MagicRoute.usePendingPage` gives it. When the answer is often known already, say so from `handleSync`: true lets the page through, false blocks it, null asks `handle`.
+
+```dart
+class EnsureSubscribed extends MagicMiddleware {
+  @override
+  bool? handleSync() => Plan.isLoaded ? Plan.isActive : null;
+
+  @override
+  Future<void> handle(void Function() next) async {
+    await Plan.load();
+    if (Plan.isActive) next();
+  }
+}
+```
+
+`handleSync` is asked while the page is being built, possibly more than once, so it decides and does nothing else. Override it only in the class whose `handle` it answers for: a subclass that overrides `handle` alone would still be answered for by it. A class that `implements MagicMiddleware` instead of extending it has to declare `handleSync`; `=> null` keeps it as it was.
 
 > [!IMPORTANT]
 > Prefer `redirectTarget` for redirects. Redirecting with an imperative `MagicRoute.to()` from inside `handle()` runs after the route has already mounted, so it remounts the destination view and recreates its state.
@@ -290,6 +313,7 @@ See the [Authorization documentation](../security/authorization.md) for more on 
 | Using a route alias nobody registered | `Magic.init` stops with a `StateError` naming the route and the alias; register it with `Kernel.register` or `Kernel.registerAll` |
 | Passing an instance to `Kernel.register` | It takes a factory: `Kernel.register('auth', () => EnsureAuthenticated())` |
 | Skipping `next()` in `handle()` without redirecting | The route renders an empty box in place of its page; send the user somewhere or show feedback |
+| Expecting a `Hero` to fly to a page behind an overridden `handle()` | The page is not built until `handle()` answers; move the redirect to `redirectTarget`, or answer from `handleSync()` |
 | `AuthorizeMiddleware` with no `/unauthorized` route | A failed ability redirects to `unauthorizedRoute` (default `/unauthorized`); register that route or pass your own |
 
 <a name="related-documentation"></a>

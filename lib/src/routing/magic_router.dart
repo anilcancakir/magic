@@ -188,6 +188,12 @@ class MagicRouter {
   /// `MagicRoute.useOverlayPresentation`.
   MagicOverlayPresentation Function(BuildContext context)? overlayPresentation;
 
+  /// What a page draws while a middleware's `handle` has not answered; null
+  /// draws nothing.
+  ///
+  /// Set once in a service provider, through `MagicRoute.usePendingPage`.
+  WidgetBuilder? pendingPage;
+
   /// An overlay location reached cold, pushed over its base once that builds.
   ///
   /// Set by [_handleRedirect], consumed by [_pushPendingOverlay].
@@ -3933,8 +3939,8 @@ class _MiddlewareGuard extends StatefulWidget {
 }
 
 class _MiddlewareGuardState extends State<_MiddlewareGuard> {
-  bool _isChecking = true;
-  bool _isAllowed = false;
+  /// Whether the middleware let the page through, or null while one is asked.
+  bool? _isAllowed;
 
   /// Counts the runs, so a late answer of an earlier one is dropped.
   int _run = 0;
@@ -3945,7 +3951,44 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
   void initState() {
     super.initState();
     _magic._branchOpenings.addListener(_runWhenOpenedAgain);
-    _runMiddleware();
+    _askAtOnce();
+  }
+
+  /// Take the answers the middleware have without waiting, in the frame that
+  /// mounts the page, and wait for the rest from the first one that has none.
+  void _askAtOnce() {
+    final List<MagicMiddleware> middlewares = _middlewares();
+    for (int index = 0; index < middlewares.length; index++) {
+      final bool? answer = middlewares[index].handleSync();
+      if (answer == null) {
+        _runMiddleware(middlewares.sublist(index));
+        return;
+      }
+      if (!answer) {
+        _isAllowed = false;
+        return;
+      }
+    }
+    _isAllowed = true;
+  }
+
+  /// The global middleware, then the route's own.
+  List<MagicMiddleware> _middlewares() {
+    // No guard against `resolveAll` throwing here, deliberately. The router
+    // validates every registered route's middleware when it builds
+    // (`_assertMiddlewareResolvable`), so an unresolvable entry stops the app
+    // at `Magic.init` and never reaches a navigation. A `try` here would be
+    // handling a case that cannot occur, and a first version of this change
+    // shipped one before the bootstrap check existed.
+    //
+    // "Every" is load-bearing and was briefly untrue: the check walked
+    // `_routes`, and a route inside `MagicRoute.group(layout: ...)` lives in
+    // the layout's children instead, so exactly the routes a shell or tab
+    // layout holds could still arrive here unresolvable.
+    return <MagicMiddleware>[
+      ...Kernel.globalMiddleware,
+      ...Kernel.resolveAll(widget.route.middlewares),
+    ];
   }
 
   @override
@@ -3966,71 +4009,31 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
       return;
     }
 
-    _runMiddleware();
+    _runMiddleware(_middlewares());
   }
 
-  Future<void> _runMiddleware() async {
+  Future<void> _runMiddleware(List<MagicMiddleware> middlewares) async {
     final int run = ++_run;
 
-    // Yield execution to allow build to finish
-    await Future.delayed(Duration.zero);
+    // `handle` may navigate, which it cannot while the page is being built. A
+    // microtask runs after that frame; a timer would not fire before a test's
+    // `pumpAndSettle` returns, with nothing drawn to keep it pumping.
+    await Future<void>.microtask(() {});
 
-    // Collect middleware: global + route-specific
-    final middlewares = <MagicMiddleware>[];
-
-    // Add global middleware
-    middlewares.addAll(Kernel.globalMiddleware);
-
-    // Add route-specific middleware.
-    //
-    // No guard against `resolveAll` throwing here, deliberately. The router
-    // validates every registered route's middleware when it builds
-    // (`_assertMiddlewareResolvable`), so an unresolvable entry stops the app
-    // at `Magic.init` and never reaches a navigation. A `try` here would be
-    // handling a case that cannot occur, and a first version of this change
-    // shipped one before the bootstrap check existed.
-    //
-    // "Every" is load-bearing and was briefly untrue: the check walked
-    // `_routes`, and a route inside `MagicRoute.group(layout: ...)` lives in
-    // the layout's children instead, so exactly the routes a shell or tab
-    // layout holds could still arrive here unresolvable.
-    middlewares.addAll(Kernel.resolveAll(widget.route.middlewares));
-
-    // If no middleware, allow immediately
-    if (middlewares.isEmpty) {
-      if (mounted && run == _run) {
-        setState(() {
-          _isChecking = false;
-          _isAllowed = true;
-        });
-      }
-      return;
-    }
-
-    // Execute middleware chain
-    final allowed = await Kernel.execute(middlewares);
+    final bool allowed = await Kernel.execute(middlewares);
 
     if (mounted && run == _run) {
-      setState(() {
-        _isChecking = false;
-        _isAllowed = allowed;
-      });
+      setState(() => _isAllowed = allowed);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Still checking middleware
-    if (_isChecking) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    // Middleware blocked - show nothing (redirect should handle)
-    if (!_isAllowed) {
-      return const SizedBox.shrink();
-    }
-
-    // Middleware passed - show the actual page
-    return widget.route.buildWidget(widget.pathParameters);
+    return switch (_isAllowed) {
+      null => _magic.pendingPage?.call(context) ?? const SizedBox.shrink(),
+      // Blocked: the middleware that refused redirects, if anything does.
+      false => const SizedBox.shrink(),
+      true => widget.route.buildWidget(widget.pathParameters),
+    };
   }
 }

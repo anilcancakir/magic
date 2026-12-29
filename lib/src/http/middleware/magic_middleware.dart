@@ -1,3 +1,37 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
+
+/// The `handle` of a middleware that overrides none.
+abstract class _AllowsByDefault {
+  /// Handle the navigation request.
+  ///
+  /// Call [next] to allow navigation to proceed.
+  /// If [next] is NOT called, navigation stops.
+  ///
+  /// Use this for async, non-redirecting concerns (logging, feature gating
+  /// that shows a blocked state). For redirect-style guards, override
+  /// [MagicMiddleware.redirectTarget] instead so the redirect resolves
+  /// pre-build.
+  ///
+  /// The default allows navigation, so a redirect-only guard can override
+  /// just `redirectTarget` and leave this alone. A page behind an overridden
+  /// `handle` is not built until it has answered, unless
+  /// [MagicMiddleware.handleSync] does first.
+  ///
+  /// ```dart
+  /// @override
+  /// Future<void> handle(void Function() next) async {
+  ///   if (await canProceed()) {
+  ///     next();
+  ///   }
+  /// }
+  /// ```
+  Future<void> handle(void Function() next) {
+    next();
+
+    return SynchronousFuture<void>(null);
+  }
+}
+
 /// The Base Middleware for Magic.
 ///
 /// Middleware intercepts navigation and can allow, block, or redirect.
@@ -46,7 +80,7 @@
 /// MagicRoute.page('/dashboard', () => controller.index())
 ///     .middleware(['auth']);
 /// ```
-abstract class MagicMiddleware {
+abstract class MagicMiddleware extends _AllowsByDefault {
   /// Resolve a redirect target for [location] BEFORE the route builds.
   ///
   /// This is the redirect-guard hook. Return a path to redirect to, or `null`
@@ -104,35 +138,35 @@ abstract class MagicMiddleware {
   String? redirectTargetFor(Uri uri, String location) =>
       redirectTarget(location);
 
-  /// Handle the navigation request.
+  /// The answer of this middleware where it has one without waiting: true lets
+  /// the navigation through, false blocks it, null asks [handle].
   ///
-  /// Call [next] to allow navigation to proceed.
-  /// If [next] is NOT called, navigation stops.
+  /// A page whose middleware all answer here is built in the frame that opens
+  /// it. The default answers true when [handle] is not overridden, so a guard
+  /// that only redirects needs nothing, and null when it is.
   ///
-  /// Use this for async, non-redirecting concerns (logging, feature gating
-  /// that shows a blocked state). For redirect-style guards, override
-  /// [redirectTarget] instead so the redirect resolves pre-build.
+  /// It is asked while the page is being built, possibly more than once:
+  /// decide, and do nothing else. To navigate, override [redirectTarget].
   ///
-  /// The default allows navigation, so a redirect-only guard can override
-  /// just [redirectTarget] and leave this alone.
+  /// Override it only in the class whose [handle] it answers for: a subclass
+  /// that overrides [handle] alone would still be answered for by this one.
   ///
   /// ```dart
-  /// @override
-  /// Future<void> handle(void Function() next) async {
-  ///   if (canProceed) {
-  ///     next();
+  /// class EnsureSubscribed extends MagicMiddleware {
+  ///   @override
+  ///   bool? handleSync() => Plan.isLoaded ? Plan.isActive : null;
+  ///
+  ///   @override
+  ///   Future<void> handle(void Function() next) async {
+  ///     await Plan.load();
+  ///     if (Plan.isActive) next();
   ///   }
   /// }
   /// ```
-  Future<void> handle(void Function() next) async => next();
+  bool? handleSync() => handle == super.handle ? true : null;
 }
 
 /// A simple middleware that always allows navigation.
 ///
 /// Useful as a base or for testing.
-class AllowAllMiddleware extends MagicMiddleware {
-  @override
-  Future<void> handle(void Function() next) async {
-    next();
-  }
-}
+class AllowAllMiddleware extends MagicMiddleware {}

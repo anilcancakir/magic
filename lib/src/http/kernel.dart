@@ -171,7 +171,8 @@ class Kernel {
 
   /// Execute middleware chain sequentially.
   ///
-  /// Returns true if all middleware called next(), false otherwise.
+  /// Returns true if all middleware called next(), false otherwise. One whose
+  /// [MagicMiddleware.handleSync] answers is not handed to `handle`.
   static Future<bool> execute(List<MagicMiddleware> middlewares) async {
     bool allowed = true;
     int index = 0;
@@ -181,10 +182,13 @@ class Kernel {
         final current = middlewares[index];
         index++;
 
-        bool nextCalled = false;
-        await current.handle(() {
-          nextCalled = true;
-        });
+        final bool? answer = current.handleSync();
+        bool nextCalled = answer ?? false;
+        if (answer == null) {
+          await current.handle(() {
+            nextCalled = true;
+          });
+        }
 
         if (nextCalled) {
           await runNext();
