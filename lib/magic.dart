@@ -68,6 +68,7 @@ export 'src/routing/magic_router_outlet.dart';
 export 'src/routing/magic_shell.dart';
 export 'src/routing/resource_controller.dart';
 export 'src/routing/route_definition.dart';
+export 'src/routing/screen_orientation.dart';
 export 'src/routing/title_manager.dart';
 
 // Facades

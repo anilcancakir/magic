@@ -29,6 +29,7 @@ Magic's routing wraps `go_router` with a Laravel-style fluent API: define routes
     - [Changing What `platform` Looks Like](#changing-what-platform-looks-like)
 - [Bottom Sheet Routes](#bottom-sheet-routes)
 - [Route Middleware](#route-middleware)
+- [Screen Orientation](#screen-orientation)
 - [URL Strategy](#url-strategy)
     - [URL Strategy (Path vs Hash)](#url-strategy-path-vs-hash)
 - [Navigator Observers](#navigator-observers)
@@ -1004,6 +1005,57 @@ A page is built in the frame that opens it unless a middleware's `handle` has to
 MagicRoute.usePendingPage((context) => const Center(child: AppSpinner()));
 ```
 
+<a name="screen-orientation"></a>
+## Screen Orientation
+
+Say once how the app stands, and free only the screens that need to turn. The default goes in `config/routing.dart`:
+
+```dart
+'routing': {
+  'orientations': 'phonePortrait', // Upright on a phone, free on a tablet.
+},
+```
+
+It takes `'phonePortrait'`, `'portrait'`, `'landscape'`, `'any'`, an `Orientations` or a list of `DeviceOrientation`. A phone is a display whose shortest side is under 600 logical pixels; the display counts and not the window, so a tablet stays free in split screen and a foldable is asked again as it opens.
+
+A route names its own policy:
+
+```dart
+MagicRoute.page('/video/:id', (id) => VideoView(id))
+    .stacked()
+    .orientations(Orientations.any);
+```
+
+The policy of the page **on top** counts, so:
+
+- a page pushed over the video decides for itself, and the video is free again once it closes;
+- a pop, a `replace()` and a switch of a layout's branches follow the page that shows;
+- a `.overlay()` sheet that names no policy keeps the one of the page beneath, and a dialog changes nothing.
+
+A part of a page that turns on its own, such as a full-screen player, holds a policy itself and releases it when done. The last one held counts over the routes, and releasing one twice does nothing:
+
+```dart
+final VoidCallback release = ScreenOrientation.acquire(Orientations.landscape);
+// later
+release();
+```
+
+While no config value, no route and no `acquire` ever named a policy, `SystemChrome` is not called at all, and on the web it never is.
+
+> [!IMPORTANT]
+> iOS turns only to what `UISupportedInterfaceOrientations` in `ios/Runner/Info.plist` lists. List the widest set there (portrait and both landscapes) and narrow it from the policy. An iPad with multitasking enabled ignores the request, and Android 16 does so on large screens.
+
+In a test, record what would be asked of the platform:
+
+```dart
+final orientation = ScreenOrientation.fake();
+
+MagicRoute.to('/video/1');
+await tester.pumpAndSettle();
+
+expect(orientation.current, DeviceOrientation.values);
+```
+
 <a name="url-strategy"></a>
 ## URL Strategy
 
@@ -1216,6 +1268,7 @@ Widget build(BuildContext context) {
 | `MagicRoute.setTitle()` beside a `to()`, to name the page that opens | It names the page on top as it is called, which can still be the page being left; call it from the new page, or give its route a `.title()` |
 | A breadcrumb calling `to()` for an ancestor folder | `to()` pushes a stacked route again, so the ancestor opens a second time with fresh state; `backTo(path)` closes the pages above the open one instead |
 | Expecting a swipe back or a working Android back button on a `to()` route | `to()` replaces the page list; mark drill-down routes with `.stacked()` and `.transition(RouteTransition.platform)` |
+| A route frees the screen with `.orientations()` but an iPhone does not turn | `Info.plist` lists portrait only; add both landscapes to `UISupportedInterfaceOrientations` |
 | A `grow` route that replaces the list page with `to()` | The card leaves with the page, so there is nothing to shrink back into; mark the route `.stacked()` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |
 | Giving two groups the same layout widget but no shared `layoutId` | Each group compiles to its own shell, so moving between them rebuilds the layout; give the groups one `layoutId` |

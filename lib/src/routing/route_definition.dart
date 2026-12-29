@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import 'magic_grow_page.dart';
+import 'screen_orientation.dart';
 
 /// Transition types for route animations.
 enum RouteTransition {
@@ -99,6 +100,9 @@ class RouteDefinition {
   /// How the route moves under [RouteTransition.grow], or null to follow the
   /// router's motion.
   GrowMotion? _growMotion;
+
+  /// The policy [orientations] set, or null to take the app's.
+  Orientations? _orientations;
 
   /// Page title for browser tab / app switcher.
   String? _title;
@@ -198,6 +202,21 @@ class RouteDefinition {
   /// ```
   RouteDefinition growMotion(GrowMotion motion) {
     _growMotion = motion;
+    return this;
+  }
+
+  /// Turn the screen the ways of [policy] while this page is on top.
+  ///
+  /// A page over it decides for itself, so a covered page gives way; a sheet
+  /// that names no policy keeps the one of the page beneath. See
+  /// `ScreenOrientation`.
+  ///
+  /// ```dart
+  /// MagicRoute.page('/video/:id', (id) => VideoView(id))
+  ///     .orientations(Orientations.any);
+  /// ```
+  RouteDefinition orientations(Orientations policy) {
+    _orientations = policy;
     return this;
   }
 
@@ -336,6 +355,9 @@ class RouteDefinition {
 
   /// The motion [growMotion] set, or null to take the router's.
   GrowMotion? get declaredGrowMotion => _growMotion;
+
+  /// The policy [orientations] set, or null to take the app's.
+  Orientations? get declaredOrientations => _orientations;
 
   /// Whether [stacked] was set here, or null to take the router's default.
   bool? get isStacked => _stacked;

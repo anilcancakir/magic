@@ -19,6 +19,7 @@ import 'layout_shell_route.dart';
 import 'magic_overlay_page.dart';
 import 'magic_platform_page.dart';
 import 'magic_shell.dart';
+import 'screen_orientation.dart';
 import 'not_found_route.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
@@ -3776,10 +3777,24 @@ class MagicRouter {
     _forgetRefusedInStack();
     _followBranches();
     _followTopPage();
+    ScreenOrientation.followRoute(_orientationsOnTop());
 
     _recordLinkedFrom();
     _disownUnreported();
     _heldStack = _router!.routerDelegate.currentConfiguration;
+  }
+
+  /// The orientation policy of the page on top. A sheet that names none is no
+  /// page of its own here, so the one beneath it answers.
+  Orientations? _orientationsOnTop() {
+    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
+    for (final (RouteMatch page, Uri _) in _pagesOf(stack).reversed) {
+      final RouteDefinition? definition = _definitionOf(page.route);
+      final Orientations? policy = definition?.declaredOrientations;
+      if (policy != null || definition?.isOverlay != true) return policy;
+    }
+
+    return null;
   }
 
   /// Give the delegate back the stack it held, when the one it took is a copy
