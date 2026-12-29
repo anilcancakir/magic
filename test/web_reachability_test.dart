@@ -25,6 +25,10 @@ Set<String> _reachedFrom(String entry) {
     )) {
       final String text = match[0]!;
       final String uri = (web.firstMatch(text) ?? quoted.firstMatch(text))![1]!;
+      if (uri.startsWith('package:magic/')) {
+        open.add(p.join('lib', uri.substring('package:magic/'.length)));
+        continue;
+      }
       if (uri.startsWith('package:') || uri.startsWith('dart:')) continue;
 
       open.add(p.normalize(p.join(p.dirname(file), uri)));
