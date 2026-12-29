@@ -13,6 +13,7 @@ Comprehensive guide to route registration, context-free navigation, middleware, 
 - [Route Transitions](#route-transitions)
 - [Stacking and the Back Button](#stacking-and-the-back-button)
 - [Bottom Sheet Routes](#bottom-sheet-routes)
+- [Screen Orientation](#screen-orientation)
 - [Context-Free Navigation](#context-free-navigation)
 - [Path & Query Parameters](#path--query-parameters)
 - [Named Routes](#named-routes)
@@ -294,6 +295,21 @@ Built-in transition animations via the `RouteTransition` enum:
 | `RouteTransition.slideRight` | Slide in from right, slide out to left | no |
 | `RouteTransition.slideUp` | Slide in from bottom | no |
 | `RouteTransition.scale` | Scale up with fade | no |
+| `RouteTransition.grow` | The tapped `GrowOrigin` grows into the page and it shrinks back; `platform` without one; cross-fade under reduced motion | yes |
+
+```dart
+MagicRoute.page('/items/:id', (id) => ItemView(id))
+    .stacked()
+    .transition(RouteTransition.grow)
+    .growMotion(const GrowMotion(duration: Duration(milliseconds: 450))); // optional
+
+GrowOrigin(
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  child: ItemCard(onTap: () => MagicRoute.to('/items/7')),
+);
+```
+
+Only a pointer tap names the card; the next touch, a navigation that opens another page, or one second without a page forgets it, so navigate before awaiting anything slow. `MagicRouter.instance.growMotion` (`duration`, `reverseDuration`, `curve`, `reverseCurve`, `contentCurve`) is the app-wide motion.
 
 ```dart
 MagicRoute.page('/modal', () => ModalPage())
@@ -382,6 +398,20 @@ MagicRoute.page('/stock/add', () => AddItemSheet())
 - Frame only: a `ModalBottomSheetRoute` on the ROOT navigator, `backgroundColor: Colors.transparent`, `isScrollControlled: true`, no drag handle, no safe area, no `constraints` (M3 640dp cap). Same frame as `showModalBottomSheet(..., useRootNavigator: true)`, so a self-styled panel (`MSBottomSheet`) gets the same frame by URL or by hand. No captured themes: the sheet inherits app-level themes, not a layout's local `Theme`/`DefaultTextStyle`. Do not wrap the panel in a `Scaffold`.
 - Dialog instead of sheet: `MagicRoute.useOverlayPresentation((context) => ... ? MagicOverlayPresentation.dialog : MagicOverlayPresentation.sheet)`, installed once in a provider. Asked once per open with the root navigator's context (has `MediaQuery`); an open frame never swaps. No resolver = sheet. Magic has no breakpoint logic, the app decides. The dialog is a `DialogRoute` (root navigator, sheet's scrim colour, `useSafeArea: false`, no themes) that puts a transparent `Material` above the panel, so a bare `Text` or `WText` gets the theme text style as it does in the sheet and the scrim still takes taps: the panel draws its own dialog surface and size. URL, cold entry, `canDismiss` (scrim + Escape off while false) and browser-history steps are identical; no drag. `MagicRouter.reset()` clears the resolver.
 - Declared inside a layout group, it keeps prefix and middleware but opens above the shell, and it is matched before the layout's pages (so it beats a trailing `/:path(.*)` catch-all). An overlay path must not also match a page path. `transition()`, `stacked()`, `swipeBack()` do not apply.
+
+## Screen Orientation
+
+```dart
+// config/routing.dart: 'phonePortrait' | 'portrait' | 'landscape' | 'any' | Orientations | List<DeviceOrientation> | null
+'routing': {'orientations': 'phonePortrait'},
+
+MagicRoute.page('/video/:id', (id) => VideoView(id)).stacked().orientations(Orientations.any);
+
+final VoidCallback release = ScreenOrientation.acquire(Orientations.landscape); // beats the route until released
+final fake = ScreenOrientation.fake(); // tests: fake.calls, fake.current
+```
+
+The page on top decides (a covered page gives way; an overlay without a policy keeps the one beneath). Phone = display shortest side under 600. Nothing is called while no policy was ever named, nor on the web. iOS needs the widest set in `Info.plist` `UISupportedInterfaceOrientations`. Do not call `SystemChrome.setPreferredOrientations` beside it.
 
 ## Context-Free Navigation
 
@@ -604,6 +634,8 @@ class EnsureAuthenticated extends MagicMiddleware {
   }
 }
 ```
+
+A page is built in its first frame unless a middleware overrides `handle()` and `handleSync()` has no answer: such a page is not built until `handle()` answered, and draws nothing meanwhile, or `MagicRoute.usePendingPage((context) => ...)`. Override `bool? handleSync()` (true allow, false block, null ask `handle`) where the answer is often known already; keep it free of navigation and side effects, since it runs during a build. A class that `implements MagicMiddleware` declares it (`=> null`).
 
 The `handle()` hook must call `next()` to proceed; if it doesn't, the pipeline halts and the route is blocked. Redirect-style guards (the example above) instead override `redirectTarget`, which resolves before the route builds and never interacts with `next()`. The router actually calls `redirectTargetFor(Uri uri, String location)`, whose default returns `redirectTarget(location)`; override it when the guard needs the query string (see Redirect After Login below).
 

@@ -150,6 +150,8 @@ if (confirmed == true) {
 
 On every platform but iOS the dialog's route is named by `title`, so a screen reader has a name to announce when it opens. On iOS the route has no name, because the focus moves to the title and VoiceOver would read it twice. A dialog drawn by your own confirm builder on `MagicViewRegistry` sets its own semantics.
 
+On Android the two buttons take a touch within 48 by 48 logical pixels around them, the size the platform asks for. They are drawn no larger, iOS is as drawn, and a touch on a drawn button goes to it even where the other one's area reaches that far.
+
 ### Dangerous Actions
 
 Use `isDangerous: true` for destructive confirmations (styled in red):

@@ -10,6 +10,8 @@ import '../http/middleware/magic_middleware.dart';
 import '../facades/auth.dart';
 import '../facades/log.dart';
 import 'branched_shell_route.dart';
+import 'grow_origin.dart';
+import 'magic_grow_page.dart';
 import 'browser_history_stub.dart'
     if (dart.library.js_interop) 'browser_history_web.dart'
     as browser_history;
@@ -17,6 +19,7 @@ import 'layout_shell_route.dart';
 import 'magic_overlay_page.dart';
 import 'magic_platform_page.dart';
 import 'magic_shell.dart';
+import 'screen_orientation.dart';
 import 'not_found_route.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
@@ -110,6 +113,9 @@ class MagicRouter {
   /// The built GoRouter instance (lazily created).
   GoRouter? _router;
 
+  /// The stack the delegate held after its last notification.
+  RouteMatchList _heldStack = RouteMatchList.empty;
+
   /// Current route state (for parameter access).
   GoRouterState? _currentState;
 
@@ -168,6 +174,9 @@ class MagicRouter {
   /// not ask. A route's own `.transition()` always wins.
   RouteTransition defaultTransition = RouteTransition.none;
 
+  /// How a [RouteTransition.grow] page moves, for a route that does not say.
+  GrowMotion growMotion = const GrowMotion();
+
   /// Whether [to] pushes rather than replaces, for a route that does not say.
   ///
   /// Off by default, and worth leaving off on web: `go()` already produces a
@@ -184,6 +193,12 @@ class MagicRouter {
   /// Set once in a service provider, through
   /// `MagicRoute.useOverlayPresentation`.
   MagicOverlayPresentation Function(BuildContext context)? overlayPresentation;
+
+  /// What a page draws while a middleware's `handle` has not answered; null
+  /// draws nothing.
+  ///
+  /// Set once in a service provider, through `MagicRoute.usePendingPage`.
+  WidgetBuilder? pendingPage;
 
   /// An overlay location reached cold, pushed over its base once that builds.
   ///
@@ -311,6 +326,10 @@ class MagicRouter {
   /// page that shows again. Late, so a router nothing navigated owns no
   /// notifier a test would have to release with [reset].
   late final ValueNotifier<int> _branchOpenings = ValueNotifier<int>(0);
+
+  /// Counts the stacks [_keepHeldStack] put back, so pages and layouts draw
+  /// again: go_router keeps the pages it built for an equal stack.
+  late final ValueNotifier<int> _stackRestores = ValueNotifier<int>(0);
 
   /// active route collector stack for group layouts.
   final List<List<RouteDefinition>> _collectionStack = [];
@@ -777,12 +796,15 @@ class MagicRouter {
           // The page is named here: with only a `builder` go_router picks a
           // `MaterialPage` or a `NoTransitionPage` by looking for a
           // `MaterialApp`, and go_router 18 recognises material_ui's alone.
-          pageBuilder: (context, state, shellChild) {
-            final shell = layout.builder(shellChild);
-            if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+          pageBuilder: (context, state, shellChild) => _buildShellPage(
+            _drawnAgainOnRestore(() {
+              final shell = layout.builder(shellChild);
+              if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
 
-            return _buildShellPage(shell, state);
-          },
+              return shell;
+            }),
+            state,
+          ),
           routes: pages
               .map(
                 (child) => _buildGoRoute(
@@ -807,6 +829,11 @@ class MagicRouter {
 
     return goRoutes;
   }
+
+  /// The layout [build] makes, made again when [_keepHeldStack] put a stack
+  /// back.
+  Widget _drawnAgainOnRestore(Widget Function() build) =>
+      ListenableBuilder(listenable: _stackRestores, builder: (_, _) => build());
 
   /// The page a [shell] sits in on the root navigator.
   Page<void> _buildShellPage(Widget shell, GoRouterState state) {
@@ -843,23 +870,28 @@ class MagicRouter {
       ],
       pageBuilder: (context, state, navigationShell) {
         bool isInStack() => _router != null && _isInStack(state.pageKey);
-        final shell = layout.builder(
-          BranchPlace(
-            stackChanges: Listenable.merge([_router?.routerDelegate]),
-            isInStack: isInStack,
-            isOnTop: () => _topRootPageKey == state.pageKey,
-            child: BranchHost(
-              key: (navigationShell.route as BranchedShellRoute).hostKey,
-              shell: navigationShell,
-              authState: () => _authState ??= _resolveAuthRefreshListenable(),
+        Widget buildLayout() {
+          final shell = layout.builder(
+            BranchPlace(
+              stackChanges: Listenable.merge([_router?.routerDelegate]),
               isInStack: isInStack,
-              onMounted: () =>
-                  _forgetBranches(navigationShell.route as BranchedShellRoute),
-              onDropped: _forgetBranches,
+              isOnTop: () => _topRootPageKey == state.pageKey,
+              child: BranchHost(
+                key: (navigationShell.route as BranchedShellRoute).hostKey,
+                shell: navigationShell,
+                authState: () => _authState ??= _resolveAuthRefreshListenable(),
+                isInStack: isInStack,
+                onMounted: () => _forgetBranches(
+                  navigationShell.route as BranchedShellRoute,
+                ),
+                onDropped: _forgetBranches,
+              ),
             ),
-          ),
-        );
-        if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+          );
+          if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+
+          return shell;
+        }
 
         return _buildShellPage(
           MagicShell(
@@ -868,7 +900,7 @@ class MagicRouter {
               navigationShell.route as BranchedShellRoute,
               index,
             ),
-            child: shell,
+            child: _drawnAgainOnRestore(buildLayout),
           ),
           state,
         );
@@ -1174,6 +1206,18 @@ class MagicRouter {
           // Only this transition installs a gesture, so it is the only one
           // where refusing it means anything.
           swipeBack: route.isSwipeBackAllowed ?? true,
+          child: opaqueChild,
+        );
+
+      case RouteTransition.grow:
+        return MagicGrowPage<dynamic>(
+          key: state.pageKey,
+          name: pageName,
+          swipeBack: route.isSwipeBackAllowed ?? true,
+          motion: route.declaredGrowMotion ?? growMotion,
+          ground: transparentPages
+              ? null
+              : (context) => Theme.of(context).scaffoldBackgroundColor,
           child: opaqueChild,
         );
 
@@ -3742,13 +3786,57 @@ class MagicRouter {
   void _onRouteChanged() {
     _landedStep = null;
     _shownChanges = _askedChanges;
+    _keepHeldStack();
+    // The page this stack opens takes a tapped card as it is built; after
+    // that frame the card opens nothing.
+    GrowOriginState.expireAfterFrame();
     _dropRefusedPages();
     _forgetRefusedInStack();
     _followBranches();
     _followTopPage();
+    ScreenOrientation.followRoute(_orientationsOnTop());
 
     _recordLinkedFrom();
     _disownUnreported();
+    _heldStack = _router!.routerDelegate.currentConfiguration;
+  }
+
+  /// The orientation policy of the page on top. A sheet that names none is no
+  /// page of its own here, so the one beneath it answers.
+  Orientations? _orientationsOnTop() {
+    final RouteMatchList stack = _router!.routerDelegate.currentConfiguration;
+    for (final (RouteMatch page, Uri _) in _pagesOf(stack).reversed) {
+      final RouteDefinition? definition = _definitionOf(page.route);
+      final Orientations? policy = definition?.declaredOrientations;
+      if (policy != null || definition?.isOverlay != true) return policy;
+    }
+
+    return null;
+  }
+
+  /// Give the delegate back the stack it held, when the one it took is a copy
+  /// of it read from the entry the router already reported.
+  ///
+  /// A refresh, for a changed auth state, decodes the stack from that entry
+  /// into new matches and applies them at once, while the navigators show the
+  /// pages of the matches before until the next frame. A pop in between names
+  /// a match the copy does not hold: nothing is removed, the same stack is
+  /// restored, and the popped page is back, under a navigator key that is
+  /// still in the tree when it lies in a layout.
+  void _keepHeldStack() {
+    final GoRouterDelegate delegate = _router!.routerDelegate;
+    final RouteMatchList taken = delegate.currentConfiguration;
+    if (identical(taken, _heldStack) ||
+        _heldStack.isEmpty ||
+        _isNavigationUnreported) {
+      return;
+    }
+
+    final RouteInformation entry = _router!.routeInformationProvider.value;
+    if (_isInEntry(_heldStack, entry) && _isInEntry(taken, entry)) {
+      delegate.currentConfiguration = _heldStack;
+      _stackRestores.value++;
+    }
   }
 
   /// Give up every page's claim to its browser entry when the browser is on
@@ -3803,6 +3891,7 @@ class MagicRouter {
     _instance?._router?.dispose();
     _instance?._refreshSignal?.dispose();
     _instance?._branchOpenings.dispose();
+    _instance?._stackRestores.dispose();
     _instance?._routes.clear();
     _instance?._layouts.clear();
     _instance?._notFoundRoute = null;
@@ -3904,8 +3993,8 @@ class _MiddlewareGuard extends StatefulWidget {
 }
 
 class _MiddlewareGuardState extends State<_MiddlewareGuard> {
-  bool _isChecking = true;
-  bool _isAllowed = false;
+  /// Whether the middleware let the page through, or null while one is asked.
+  bool? _isAllowed;
 
   /// Counts the runs, so a late answer of an earlier one is dropped.
   int _run = 0;
@@ -3916,12 +4005,53 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
   void initState() {
     super.initState();
     _magic._branchOpenings.addListener(_runWhenOpenedAgain);
-    _runMiddleware();
+    _magic._stackRestores.addListener(_drawAgain);
+    _askAtOnce();
+  }
+
+  void _drawAgain() => setState(() {});
+
+  /// Take the answers the middleware have without waiting, in the frame that
+  /// mounts the page, and wait for the rest from the first one that has none.
+  void _askAtOnce() {
+    final List<MagicMiddleware> middlewares = _middlewares();
+    for (int index = 0; index < middlewares.length; index++) {
+      final bool? answer = middlewares[index].handleSync();
+      if (answer == null) {
+        _runMiddleware(middlewares.sublist(index));
+        return;
+      }
+      if (!answer) {
+        _isAllowed = false;
+        return;
+      }
+    }
+    _isAllowed = true;
+  }
+
+  /// The global middleware, then the route's own.
+  List<MagicMiddleware> _middlewares() {
+    // No guard against `resolveAll` throwing here, deliberately. The router
+    // validates every registered route's middleware when it builds
+    // (`_assertMiddlewareResolvable`), so an unresolvable entry stops the app
+    // at `Magic.init` and never reaches a navigation. A `try` here would be
+    // handling a case that cannot occur, and a first version of this change
+    // shipped one before the bootstrap check existed.
+    //
+    // "Every" is load-bearing and was briefly untrue: the check walked
+    // `_routes`, and a route inside `MagicRoute.group(layout: ...)` lives in
+    // the layout's children instead, so exactly the routes a shell or tab
+    // layout holds could still arrive here unresolvable.
+    return <MagicMiddleware>[
+      ...Kernel.globalMiddleware,
+      ...Kernel.resolveAll(widget.route.middlewares),
+    ];
   }
 
   @override
   void dispose() {
     _magic._branchOpenings.removeListener(_runWhenOpenedAgain);
+    _magic._stackRestores.removeListener(_drawAgain);
     super.dispose();
   }
 
@@ -3937,71 +4067,31 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
       return;
     }
 
-    _runMiddleware();
+    _runMiddleware(_middlewares());
   }
 
-  Future<void> _runMiddleware() async {
+  Future<void> _runMiddleware(List<MagicMiddleware> middlewares) async {
     final int run = ++_run;
 
-    // Yield execution to allow build to finish
-    await Future.delayed(Duration.zero);
+    // `handle` may navigate, which it cannot while the page is being built. A
+    // microtask runs after that frame; a timer would not fire before a test's
+    // `pumpAndSettle` returns, with nothing drawn to keep it pumping.
+    await Future<void>.microtask(() {});
 
-    // Collect middleware: global + route-specific
-    final middlewares = <MagicMiddleware>[];
-
-    // Add global middleware
-    middlewares.addAll(Kernel.globalMiddleware);
-
-    // Add route-specific middleware.
-    //
-    // No guard against `resolveAll` throwing here, deliberately. The router
-    // validates every registered route's middleware when it builds
-    // (`_assertMiddlewareResolvable`), so an unresolvable entry stops the app
-    // at `Magic.init` and never reaches a navigation. A `try` here would be
-    // handling a case that cannot occur, and a first version of this change
-    // shipped one before the bootstrap check existed.
-    //
-    // "Every" is load-bearing and was briefly untrue: the check walked
-    // `_routes`, and a route inside `MagicRoute.group(layout: ...)` lives in
-    // the layout's children instead, so exactly the routes a shell or tab
-    // layout holds could still arrive here unresolvable.
-    middlewares.addAll(Kernel.resolveAll(widget.route.middlewares));
-
-    // If no middleware, allow immediately
-    if (middlewares.isEmpty) {
-      if (mounted && run == _run) {
-        setState(() {
-          _isChecking = false;
-          _isAllowed = true;
-        });
-      }
-      return;
-    }
-
-    // Execute middleware chain
-    final allowed = await Kernel.execute(middlewares);
+    final bool allowed = await Kernel.execute(middlewares);
 
     if (mounted && run == _run) {
-      setState(() {
-        _isChecking = false;
-        _isAllowed = allowed;
-      });
+      setState(() => _isAllowed = allowed);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Still checking middleware
-    if (_isChecking) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    // Middleware blocked - show nothing (redirect should handle)
-    if (!_isAllowed) {
-      return const SizedBox.shrink();
-    }
-
-    // Middleware passed - show the actual page
-    return widget.route.buildWidget(widget.pathParameters);
+    return switch (_isAllowed) {
+      null => _magic.pendingPage?.call(context) ?? const SizedBox.shrink(),
+      // Blocked: the middleware that refused redirects, if anything does.
+      false => const SizedBox.shrink(),
+      true => widget.route.buildWidget(widget.pathParameters),
+    };
   }
 }

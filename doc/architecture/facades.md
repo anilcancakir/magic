@@ -191,6 +191,9 @@ MagicRoute.isBuilt;
 // The location of the page on top, pushed pages included
 MagicRoute.topLocation;
 
+// What a page draws while a middleware's handle() has not answered
+MagicRoute.usePendingPage((context) => const AppSpinner());
+
 // Route definition
 MagicRoute.page('/path', () => Widget());
 MagicRoute.notFound((path) => NotFoundView(path: path)); // No route matches

@@ -9,6 +9,7 @@ import '../http/magic_controller.dart';
 import '../http/rx_status.dart';
 import '../validation/contracts/rule.dart';
 import '../validation/form_validator.dart';
+import 'defers_while_building.dart';
 
 /// The Base View for Magic MVC.
 ///
@@ -158,7 +159,8 @@ abstract class MagicStatefulViewState<
   T extends MagicController,
   V extends MagicStatefulView<T>
 >
-    extends State<V> {
+    extends State<V>
+    with DefersWhileBuilding<V> {
   /// Cached controller instance.
   late final T _controller;
 
@@ -282,6 +284,9 @@ abstract class MagicStatefulViewState<
   /// The contract is the ticker mode, not visibility: an app that wraps a
   /// painted view in `TickerMode(enabled: false)` (to freeze its animations)
   /// also freezes its controller rebuilds until the tickers are re-enabled.
+  ///
+  /// A notification that arrives while the framework is building never calls
+  /// `setState` there: the view rebuilds once, after the frame.
   void _onControllerChanged() {
     if (!mounted) return;
 
@@ -289,6 +294,8 @@ abstract class MagicStatefulViewState<
       _rebuildPending = true;
       return;
     }
+    if (deferWhileBuilding(_onControllerChanged)) return;
+
     setState(() {});
   }
 

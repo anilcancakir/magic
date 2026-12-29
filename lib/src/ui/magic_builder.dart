@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'defers_while_building.dart';
+
 /// A simplified builder for ValueListenable objects.
 ///
 /// Provides cleaner, more concise syntax than [ValueListenableBuilder] for
@@ -112,9 +114,9 @@ class MagicBuilder<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<T>(
-      valueListenable: listenable,
-      builder: (context, value, _) => builder(value),
+    return BuildSafeListenableBuilder(
+      listenable: listenable,
+      builder: (context) => builder(listenable.value),
     );
   }
 }

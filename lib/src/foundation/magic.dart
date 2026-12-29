@@ -8,6 +8,7 @@ import '../facades/log.dart';
 import '../logging/log_manager.dart';
 import '../network/connectivity_signal.dart';
 import '../routing/magic_router.dart';
+import '../routing/screen_orientation.dart';
 import '../support/service_provider.dart';
 import '../ui/magic_feedback.dart';
 import '../ui/magic_view_registry.dart';
@@ -82,6 +83,9 @@ class Magic {
     if (Config.get('routing.url_strategy') == 'path') {
       usePathUrlStrategy();
     }
+
+    // Before the providers, so the boot screen already stands the right way.
+    ScreenOrientation.apply();
 
     // 2. Bind Core Services (before providers so they can use Log)
     app.singleton('log', () => LogManager());
@@ -201,6 +205,7 @@ class Magic {
     app.flush();
     _controllers.clear();
     ConnectivitySignal.reset();
+    ScreenOrientation.reset();
   }
 
   // ---------------------------------------------------------------------------

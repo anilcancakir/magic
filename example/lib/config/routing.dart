@@ -7,5 +7,6 @@ Map<String, dynamic> get routingConfig => {
   'routing': {
     'url_strategy':
         null, // 'path' for clean URLs on web, null for default hash strategy
+    'orientations': 'phonePortrait', // Upright on a phone, free on a tablet.
   },
 };

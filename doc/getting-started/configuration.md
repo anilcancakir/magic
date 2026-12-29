@@ -252,6 +252,7 @@ Magic recommends organising your configuration into logical files:
 | `cache.dart` | Cache stores and TTL settings | `cache` |
 | `logging.dart` | Log levels and channels | `logging` |
 | `localization.dart` | Supported locales and defaults | `localization` |
+| `routing.dart` | [URL strategy](../basics/routing.md#url-strategy) and the default [screen orientation](../basics/routing.md#screen-orientation) | `routing` |
 
 ### Example: app.dart
 

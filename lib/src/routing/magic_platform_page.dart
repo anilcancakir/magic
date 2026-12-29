@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'pops_in_front.dart';
+
 /// A page whose route carries the platform's own transition and back gestures.
 ///
 /// go_router's `CustomTransitionPage` builds a bare `PageRoute` and calls the
@@ -39,7 +41,7 @@ class MagicPlatformPage<T> extends Page<T> {
 }
 
 class _MagicPlatformPageRoute<T> extends PageRoute<T>
-    with MaterialRouteTransitionMixin<T> {
+    with MaterialRouteTransitionMixin<T>, PopsInFront<T> {
   _MagicPlatformPageRoute(MagicPlatformPage<T> page) : super(settings: page);
 
   MagicPlatformPage<T> get _page => settings as MagicPlatformPage<T>;
@@ -53,10 +55,6 @@ class _MagicPlatformPageRoute<T> extends PageRoute<T>
   @override
   bool get maintainState => true;
 
-  // Narrowing only. `super` already refuses when the route is first in the
-  // stack, when a pop would be handled internally, when a `PopScope` vetoes
-  // it, and mid-animation, so this adds the app's own answer on top of
-  // Flutter's rather than replacing it.
   @override
-  bool get popGestureEnabled => _page.swipeBack && super.popGestureEnabled;
+  bool get allowsSwipeBack => _page.swipeBack;
 }

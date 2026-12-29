@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### BREAKING
+
+- **A class that `implements MagicMiddleware` has to add `handleSync`** (`bool? handleSync() => null;` keeps it as it was); one that extends it needs nothing.
+- **An exhaustive `switch` over `RouteTransition` has to add the `grow` case.**
+- **`package:magic/magic.dart` exports four new names: `ScreenOrientation`, `Orientations`, `GrowOrigin` and `GrowMotion`.** A file that uses a class of its own by one of these names, imported beside magic, no longer compiles: rename yours, or add `hide ScreenOrientation` to the magic import.
+
+### Added
+
+- **`RouteTransition.grow`: the tapped card grows into its page, and the page shrinks back into it.** Wrap the card in `GrowOrigin(shape:, child:)`. It keeps the back gestures of iOS and Android, is `platform` without a card, and cross-fades under reduced motion. `GrowMotion` sets durations and curves, on `MagicRouter.growMotion` or with `.growMotion()` on a route. (`lib/src/routing/`) [#502](https://github.com/anilcancakir/magic/issues/502)
+- **Screen orientation per route.** `routing.orientations` sets the app's default (`'phonePortrait'` holds phones upright and leaves tablets free), `.orientations(Orientations.any)` on a route counts while its page is on top, `ScreenOrientation.acquire(...)` holds one until released, and `ScreenOrientation.fake()` records the requests. An app that names none is never affected, and the web is left alone. **To use it on iOS, `UISupportedInterfaceOrientations` in `Info.plist` has to list the widest set.** (`lib/src/routing/screen_orientation.dart`) [#507](https://github.com/anilcancakir/magic/issues/507)
+- **`MagicMiddleware.handleSync()` answers without waiting, and `MagicRoute.usePendingPage(builder)` draws a page that is waited for.** `handleSync` returns true, false or null to ask `handle`; its default answers true when `handle` is not overridden. (`lib/src/http/middleware/magic_middleware.dart`, `lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
+
+### Changed
+
+- **The buttons of `MagicFeedback.confirm` take a touch within 48 by 48 on Android.** They are drawn where and as large as before, iOS is unchanged, and a touch on a drawn button goes to it. A confirm builder of your own is not affected. (`lib/src/ui/magic_feedback.dart`)
+- **A page is on screen in its first frame wherever nothing has to be awaited, and no spinner is drawn.** A route without middleware, or behind guards that only override `redirectTarget` or `redirectTargetFor`, builds at once, so a `Hero` flies on the way in. A guard that overrides `handle` keeps its page unbuilt until it answers, as before, and now draws nothing meanwhile. `AllowAllMiddleware` no longer overrides `handle`. (`lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
+
+### Fixed
+
+- **One Android back gesture closes one page.** A `RouteTransition.platform` page inside a layout also took the gesture while a pushed page or a dialog lay over the layout, or while another branch was open. Two pages closed, or the one under the dialog, and a hidden branch's page began to close. (`lib/src/routing/pops_in_front.dart`, `lib/src/routing/magic_platform_page.dart`)
+- **`MagicRoute.back()` in the frame of a change of the signed-in user now goes back.** After `await Auth.refreshUser()` the popped page came back, and under a layout with a `layoutId` Flutter reported "Duplicate GlobalKey detected in widget tree". The refresh applies a copy of the stack before the navigators have built it; the router now keeps the stack it held when the copy is the same one, and draws the open pages and layouts again. (`lib/src/routing/magic_router.dart`) [#506](https://github.com/anilcancakir/magic/issues/506)
+- **A controller notified during a build no longer throws "setState() or markNeedsBuild() called during build".** A `MagicStatefulView`, `renderState`, `MagicSelector`, `MagicBuilder` and `MagicPaginatedListView` rebuild once, after the frame, however often they were told. The app's first build, which runs outside any frame, is covered too. An app met it when a view mounted with `RefetchesOnMount` called `refreshUI()` before its first `await` while another view of that controller was still on screen. (`lib/src/ui/`, `lib/src/http/magic_controller.dart`) [#503](https://github.com/anilcancakir/magic/issues/503)
+
 ## [1.20.0] - 2026-12-26
 
 ### Added

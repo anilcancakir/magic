@@ -255,6 +255,7 @@ void main() {
         RouteTransition.slideRight,
         RouteTransition.slideUp,
         RouteTransition.scale,
+        RouteTransition.grow,
       ]);
     });
   });

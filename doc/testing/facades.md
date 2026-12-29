@@ -54,6 +54,8 @@ Each `fake()` call returns its fake instance so you can run assertions after the
 | `Launch` | `FakeLaunchService` | `Launch.unfake()` | [Launch.fake()](#launch-fake) |
 | `Http` | `FakeNetworkDriver` | `Http.unfake()` | [HTTP Tests](http-tests.md) |
 
+`ScreenOrientation.fake()` is no facade but works the same way: it returns a `FakeScreenOrientation` that records each request in `calls` (see [Screen Orientation](../basics/routing.md#screen-orientation)).
+
 All fake types are exported from `package:magic/testing.dart`. Import them alongside `package:magic/magic.dart` in test files.
 
 <a name="auth-fake"></a>

@@ -1,10 +1,13 @@
 /// Routing Configuration.
 ///
-/// Controls URL strategy and other routing behavior.
+/// Controls URL strategy, screen orientation and other routing behavior.
+/// Set `'orientations'` to `'phonePortrait'` to hold phones upright and leave tablets free; a route
+/// frees a screen with `.orientations(Orientations.any)`.
 /// Set `'url_strategy'` to `'path'` for clean web URLs (/dashboard instead of /#/dashboard).
 /// See: https://anilcancakir.com/magic/docs/basics/routing#url-strategy
 Map<String, dynamic> get routingConfig => {
   'routing': {
     'url_strategy': null, // 'path' for clean URLs on web, null for default hash strategy
+    'orientations': null, // 'phonePortrait', 'portrait', 'landscape', 'any', or null to leave it to the platform
   },
 };

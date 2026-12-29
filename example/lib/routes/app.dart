@@ -49,10 +49,13 @@ void registerAppRoutes() {
         '/lists',
         () => const RowsView(label: 'List', detailPath: '/lists'),
       ).title('Lists');
-      MagicRoute.page(
-        '/lists/:id',
-        (String id) => ListDetailView(id: id),
-      ).title('List').stacked();
+      // Grows out of the tapped row, and may turn: the rest of the app keeps
+      // to `routing.orientations`.
+      MagicRoute.page('/lists/:id', (String id) => ListDetailView(id: id))
+          .title('List')
+          .stacked()
+          .transition(RouteTransition.grow)
+          .orientations(Orientations.any);
       MagicRoute.page(
         '/notes',
         () => const RowsView(label: 'Note'),

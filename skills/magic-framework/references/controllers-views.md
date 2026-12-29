@@ -253,6 +253,8 @@ abstract class MagicStatefulViewState<T extends MagicController,
 
 A notification rebuilds the view only while its `TickerMode` is enabled. Under an opaque route (a detail page pushed over a list) or in an inactive go_router shell branch the tickers are disabled, so the notification is remembered and the view rebuilds once when it is uncovered, and not at all if nothing notified. A view under a dialog, bottom sheet or popover stays enabled and rebuilds as before. The signal is the ticker mode, not visibility: a painted view wrapped in `TickerMode(enabled: false)` also stops rebuilding until tickers return; a `MagicSelector` or `ListenableBuilder` inside the view listens for itself and is not deferred. Do not add a manual `ModalRoute.isCurrent` check to skip work under a cover: a page under a dialog is not current but is still painted.
 
+A notification that arrives while the framework builds (`refreshUI()` before the first `await` of a load started from `initState`) never throws for a `MagicStatefulView`, `renderState`, `MagicSelector`, `MagicBuilder` or `MagicPaginatedListView`: they rebuild once, after the frame. A hand-written `ListenableBuilder` on the controller still throws there.
+
 | Member | Type | Purpose |
 | :--- | :--- | :--- |
 | `controller` | `T` | Auto-resolved via `Magic.find<T>()` in `initState`. |

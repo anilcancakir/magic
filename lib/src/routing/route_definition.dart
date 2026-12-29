@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import 'magic_grow_page.dart';
+import 'screen_orientation.dart';
+
 /// Transition types for route animations.
 enum RouteTransition {
   /// No animation; the page switches instantly. The default.
@@ -35,6 +38,15 @@ enum RouteTransition {
 
   /// Scale and fade animation.
   scale,
+
+  /// The tapped card grows into the page, and the page shrinks back into it.
+  ///
+  /// The card is a `GrowOrigin`. Without one (a deep link, a cold start, a
+  /// card that left the tree) this is [platform]; with one it keeps the back
+  /// gestures of iOS and Android, and cross-fades under reduced motion. Like
+  /// [platform], a gesture needs a page beneath: see
+  /// [RouteDefinition.stacked]. `GrowMotion` sets its duration and curves.
+  grow,
 }
 
 /// A fluent route definition builder.
@@ -84,6 +96,13 @@ class RouteDefinition {
   /// to beat an app-wide default rather than be indistinguishable from
   /// silence.
   RouteTransition? _transition;
+
+  /// How the route moves under [RouteTransition.grow], or null to follow the
+  /// router's motion.
+  GrowMotion? _growMotion;
+
+  /// The policy [orientations] set, or null to take the app's.
+  Orientations? _orientations;
 
   /// Page title for browser tab / app switcher.
   String? _title;
@@ -169,6 +188,35 @@ class RouteDefinition {
   /// ```
   RouteDefinition transition(RouteTransition type) {
     _transition = type;
+    return this;
+  }
+
+  /// Set how this route moves under [RouteTransition.grow]; without it the
+  /// route follows `MagicRouter.growMotion`.
+  ///
+  /// ```dart
+  /// MagicRoute.page('/items/:id', (id) => ItemView(id))
+  ///     .stacked()
+  ///     .transition(RouteTransition.grow)
+  ///     .growMotion(const GrowMotion(duration: Duration(milliseconds: 450)));
+  /// ```
+  RouteDefinition growMotion(GrowMotion motion) {
+    _growMotion = motion;
+    return this;
+  }
+
+  /// Turn the screen the ways of [policy] while this page is on top.
+  ///
+  /// A page over it decides for itself, so a covered page gives way; a sheet
+  /// that names no policy keeps the one of the page beneath. See
+  /// `ScreenOrientation`.
+  ///
+  /// ```dart
+  /// MagicRoute.page('/video/:id', (id) => VideoView(id))
+  ///     .orientations(Orientations.any);
+  /// ```
+  RouteDefinition orientations(Orientations policy) {
+    _orientations = policy;
     return this;
   }
 
@@ -304,6 +352,12 @@ class RouteDefinition {
 
   /// The transition this route named, or null to take the router's default.
   RouteTransition? get declaredTransition => _transition;
+
+  /// The motion [growMotion] set, or null to take the router's.
+  GrowMotion? get declaredGrowMotion => _growMotion;
+
+  /// The policy [orientations] set, or null to take the app's.
+  Orientations? get declaredOrientations => _orientations;
 
   /// Whether [stacked] was set here, or null to take the router's default.
   bool? get isStacked => _stacked;

@@ -578,6 +578,18 @@ class MagicRoute {
     MagicRouter.instance.overlayPresentation = resolver;
   }
 
+  /// Draw [builder] on a page whose middleware has not answered yet; without
+  /// one such a page draws nothing.
+  ///
+  /// Only a middleware that overrides `handle` and has to await is waited for.
+  ///
+  /// ```dart
+  /// MagicRoute.usePendingPage((context) => const WSpinner());
+  /// ```
+  static void usePendingPage(WidgetBuilder builder) {
+    MagicRouter.instance.pendingPage = builder;
+  }
+
   // ---------------------------------------------------------------------------
   // Title Management
   // ---------------------------------------------------------------------------

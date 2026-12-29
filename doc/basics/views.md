@@ -145,6 +145,8 @@ A dialog, a bottom sheet or a popover is not opaque: the page under it stays pai
 > [!WARNING]
 > The signal is the ticker mode, not visibility. If you wrap a painted view in `TickerMode(enabled: false)` to freeze its animations, its controller rebuilds freeze with them until the tickers are re-enabled.
 
+A controller may also be notified while the framework is building: a view mounted by a route change tells a shared controller from `initState`, through `RefetchesOnMount` for one. The views already on screen rebuild once, after that frame. The same holds for `renderState`, `MagicSelector`, `MagicBuilder` and `MagicPaginatedListView`.
+
 > [!NOTE]
 > Only the view's own rebuild is deferred. A `MagicSelector`, `MagicBuilder` or `ListenableBuilder` inside the view listens for itself and still rebuilds its own subtree while covered.
 
@@ -379,6 +381,7 @@ dart run magic:dowel make:view Monitors/List --controller=Monitor --list --form=
 | Wrapping a visible view in `TickerMode(enabled: false)` | Its controller rebuilds freeze with the tickers; the view only defers rebuilds while a route covers it |
 | Releasing a microphone, a camera or a socket only in `onClose` | A covered view stays mounted; release it in [`onCovered`](#cover-hooks) too |
 | Passing `_onSubmit` straight to `onTap` | Route it through `submitOnce` and feed `isSubmitting` to `isLoading`, or a double tap writes twice |
+| A `ListenableBuilder` of your own on a controller that a view loads from `initState` | It calls `setState` during that build and throws; use `renderState`, `MagicSelector` or `MagicBuilder`, which wait for the frame |
 
 <a name="related-documentation"></a>
 ## Related Documentation

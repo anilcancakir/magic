@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../http/magic_paginator.dart';
+import 'defers_while_building.dart';
 
 /// Builds one row of a [MagicPaginatedListView].
 typedef MagicPaginatedItemBuilder<E> = Widget Function(
@@ -80,7 +81,8 @@ class MagicPaginatedListView<E> extends StatefulWidget {
       _MagicPaginatedListViewState<E>();
 }
 
-class _MagicPaginatedListViewState<E> extends State<MagicPaginatedListView<E>> {
+class _MagicPaginatedListViewState<E> extends State<MagicPaginatedListView<E>>
+    with DefersWhileBuilding<MagicPaginatedListView<E>> {
   final ScrollController _controller = ScrollController();
 
   /// The collection the last viewport-fill attempt was made against.
@@ -121,7 +123,9 @@ class _MagicPaginatedListViewState<E> extends State<MagicPaginatedListView<E>> {
   }
 
   void _onPaginatorChanged() {
-    if (mounted) setState(() {});
+    if (!mounted || deferWhileBuilding(_onPaginatorChanged)) return;
+
+    setState(() {});
   }
 
   /// Fetches again when the rows in hand do not fill the viewport.

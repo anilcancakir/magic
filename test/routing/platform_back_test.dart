@@ -581,6 +581,98 @@ void main() {
       expect(Navigator.of(ctx).canPop(), isTrue);
     });
 
+    group('one Android back gesture closes the page in front alone', () {
+      Future<void> send(WidgetTester tester, String method, [double? to]) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            SystemChannels.backGesture.name,
+            SystemChannels.backGesture.codec.encodeMethodCall(
+              MethodCall(method, <String, Object>{
+                if (to != null) ...{
+                  'touchOffset': <double>[5, 300],
+                  'progress': to,
+                  'swipeEdge': 0,
+                },
+              }),
+            ),
+            (_) {},
+          );
+
+      Future<void> swipe(WidgetTester tester) async {
+        await send(tester, 'startBackGesture', 0);
+        await send(tester, 'updateBackGestureProgress', 0.5);
+        await tester.pump();
+        await send(tester, 'commitBackGesture');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      /// A page pushed inside a layout with two branches.
+      Future<void> bootLayout(WidgetTester tester) async {
+        MagicRouter.instance.defaultTransition = RouteTransition.platform;
+        MagicRoute.group(
+          layoutId: 'tabs',
+          branches: ['/', '/b'],
+          layout: (Widget child) => child,
+          routes: () {
+            MagicRoute.page('/', () => const Text('list'));
+            MagicRoute.page('/item', () => const Text('item'));
+            MagicRoute.page('/b', () => const Text('tab b'));
+          },
+        );
+        MagicRoute.page('/top', () => const Text('top')).stacked();
+        await tester.pumpWidget(
+          MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+        );
+        await tester.pumpAndSettle();
+        MagicRoute.push('/item');
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('over a layout', (tester) async {
+        await bootLayout(tester);
+        MagicRoute.push('/top');
+        await tester.pumpAndSettle();
+
+        await swipe(tester);
+        expect(MagicRouter.instance.topLocation, '/item');
+
+        await swipe(tester);
+        expect(MagicRouter.instance.topLocation, '/');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('and leaves a page under a dialog', (tester) async {
+        await bootLayout(tester);
+        showDialog<void>(
+          context: tester.element(find.text('item')),
+          builder: (_) => const Text('dialog'),
+        );
+        await tester.pumpAndSettle();
+
+        await send(tester, 'startBackGesture', 0);
+        await send(tester, 'commitBackGesture');
+        await tester.pumpAndSettle();
+
+        expect(find.text('dialog'), findsNothing);
+        expect(MagicRouter.instance.topLocation, '/item');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('and leaves a page in a hidden branch', (tester) async {
+        await bootLayout(tester);
+        MagicRoute.to('/b');
+        await tester.pumpAndSettle();
+
+        await send(tester, 'startBackGesture', 0);
+        await send(tester, 'commitBackGesture');
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        final Element page = tester.element(
+          find.text('item', skipOffstage: false),
+        );
+        expect(ModalRoute.of(page)!.animation!.isCompleted, isTrue);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    });
+
     testWidgets('the root route has no gesture, whatever it asks for', (
       tester,
     ) async {
