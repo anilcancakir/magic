@@ -125,12 +125,6 @@ class MagicRoute {
     return route;
   }
 
-  /// DEPRECATED: Use [page] instead.
-  /// Kept for basic compatibility during refactor.
-  @Deprecated('Use MagicRoute.page() instead')
-  static RouteDefinition get(String path, Function handler) =>
-      page(path, handler);
-
   /// Define a group of routes with shared options.
   ///
   /// Routes inside the callback inherit the group's prefix and middleware.

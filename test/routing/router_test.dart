@@ -107,11 +107,6 @@ void main() {
       );
     });
 
-    test('MagicRoute.get() works as alias for page()', () {
-      MagicRoute.get('/home', () => const SizedBox());
-      expect(MagicRouter.instance.routes.first.method, 'PAGE');
-    });
-
     test('MagicRoute.page() returns RouteDefinition for chaining', () {
       final route = MagicRoute.page(
         '/dashboard',
