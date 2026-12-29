@@ -101,7 +101,7 @@ The `MagicApp` container manages service resolution. Access via `Magic.*` static
 
 ```dart
 // Bind a factory: new instance each call
-Magic.bind('logger', () => Logger());
+Magic.bind('report', () => ReportService());
 
 // Bind a singleton: same instance every call
 Magic.singleton('database', () => DatabaseConnection());

@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.62
+version: 0.4.63
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 1.21.0 | Skill v0.4.62 (2026-12-29). API surface verified against lib/src. -->
+<!-- magic 1.21.0 | Skill v0.4.63 (2026-12-29). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -133,8 +133,8 @@ class User extends Model with HasTimestamps, InteractsWithPersistence, Authentic
   @override List<String> get fillable => ['name', 'email'];
   @override bool get useLocal => true;   // opt in to SQLite (needs magic_local_storage); the default is API-only
   @override Map<String, dynamic> get casts => const {
-    'created_at': 'datetime',                       // Carbon, stored without a zone
-    'sent_at': UtcDateTimeCast(),                   // Carbon, stored in UTC with `Z`
+    'created_at': 'datetime',                       // Carbon, stored in UTC with `Z`
+    'born_on': 'date',                              // calendar day, `yyyy-MM-dd`
     'settings': 'json',                             // Map or List
     'status': EnumCast(UserStatus.values),          // class-based cast
     'tags': ListCast(EnumCast(UserTag.values)),     // element-wise list cast
@@ -155,7 +155,7 @@ class User extends Model with HasTimestamps, InteractsWithPersistence, Authentic
 }
 ```
 
-Casts: `datetime`, `json`, `bool`, `int`, `double` (string keys), plus class-based `CastsAttributes<T>` (`EnumCast(values, {strict})`, `ListCast(inner)`). `save()` is API-first and then syncs to the local store when `useLocal` is true; core resolves that store from the `LocalModelStore` contract (container key `'local_model_store'`, bound by `magic_local_storage`), and a `useLocal` model with nothing bound throws a `StateError` naming the plugin. Relations are decoded from nested API Maps and cached on first access.
+Casts: `datetime` (= `UtcDateTimeCast()`), `date`, `json`, `bool`, `int`, `double` (string keys), plus class-based `CastsAttributes<T>` (`EnumCast(values, {strict})`, `ListCast(inner)`). `save()` is API-first and then syncs to the local store when `useLocal` is true; core resolves that store from the `LocalModelStore` contract (container key `'local_model_store'`, bound by `magic_local_storage`), and a `useLocal` model with nothing bound throws a `StateError` naming the plugin. Relations are decoded from nested API Maps and cached on first access.
 
 ### Controller and reactive state
 

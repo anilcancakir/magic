@@ -119,7 +119,8 @@ class Monitor extends Model with HasTimestamps, InteractsWithPersistence {
 
 | Cast | Dart Type | Conversion |
 | :--- | :--- | :--- |
-| `datetime` | `Carbon` | ISO 8601 string ↔ Carbon; stored and sent as a bare clock reading (`yyyy-MM-ddTHH:mm:ss`), without zone or milliseconds. Use `UtcDateTimeCast()` for a column that must name one instant |
+| `datetime` | `Carbon` in the device's zone | `UtcDateTimeCast()` by name: stored and sent as `2026-01-01T10:00:00.123Z`; a value that is no date or text is kept |
+| `date` | `Carbon` at local midnight | Calendar day, `yyyy-MM-dd`, no zone converted. For birthdays and server `date` columns |
 | `json` | `Map<String, dynamic>` or `List` | JSON string ↔ Map/List; Map/List stored as JSON string |
 | `bool` | `bool` | int 0/1 or string `"true"`/`"false"` |
 | `int` | `int` | Safe parse via `int.tryParse` |
@@ -162,7 +163,7 @@ enum MonitorStatus { up, down, paused }
   'tags': ListCast(EnumCast(MonitorTag.values)),
 };
 
-// UtcDateTimeCast: a date and time that names one instant on every device.
+// UtcDateTimeCast: what 'datetime' is, to name in code or to extend.
 // Stored and sent as '2026-01-01T10:00:00.123Z', read as a Carbon in local time.
 @override Map<String, dynamic> get casts => const {
   'written_at': UtcDateTimeCast(),
@@ -171,15 +172,17 @@ enum MonitorStatus { up, down, paused }
 
 `ListCast.get()` accepts either a `List`, a JSON string, or a single value (coerced into `[value]`). `ListCast.set()` emits JSON when given a `List`; otherwise passes raw storage forms through unchanged.
 
-`UtcDateTimeCast`:
-- Use it for a moment that syncs or is compared with server time. Keep `datetime` for a plain clock reading (an alarm at 08:00). Never for a birthday or another date-only column: east of UTC it is stored as the day before.
-- A number, or a text `Carbon.parse` cannot read, throws on read and on write.
+`UtcDateTimeCast` and `'datetime'`:
+- A calendar day never goes under them: east of UTC it is stored as the day before. Use `'date'`.
+- A text `Carbon.parse` cannot read throws on read and on write. A number throws in the class and is kept by `'datetime'`.
+- A text without a zone is local time; a text with `Z` or an offset is that instant. `Carbon.parse` itself keeps such a text in UTC.
+- `HasTimestamps` writes `created_at` and `updated_at` this way with or without a cast.
 - Laravel does not convert the text to `app.timezone` and drops the milliseconds: set `app.timezone` to UTC, and use a column precision of 3 with `$dateFormat = 'Y-m-d H:i:s.v'` where milliseconds decide.
-- A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422 to the new text: first change it to one that takes both forms, `date` or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`, since older clients still send the bare one.
-- Old bare texts are read as local time and rewritten at the next save. Until then the two forms sort wrongly against each other. A bare text copied from a UTC API answer is read wrong: fetch it with `Http`, since `findById` and `refresh` of a `useLocal` model answer from the local row.
+- A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422: take both forms, `date` or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`.
+- Rows stored by 1.x, and everything else that changed in 2.0: `doc/getting-started/upgrade.md` (https://anilcancakir.com/magic/docs/getting-started/upgrade).
 - `where()` knows no casts, and a local `Carbon` is bound without its zone: pass `UtcDateTimeCast.textOf(carbon)`.
 - Writing back what was read leaves the model clean, also when the old text had another form.
-- `toMap()` still writes the bare form for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. A subclass changes the reading, not what `toMap()` writes.
+- `toMap()` writes a bare reading for a custom cast that answers a `Carbon`; extend `UtcDateTimeCast` to keep the zone. A subclass changes the reading, not what `toMap()` writes.
 
 `toMap()` and `toArray()` answer what `get` answers (the enum itself). `toJson()` and the body of `save()` hold the same, with a value JSON cannot hold in its stored form: an enum as its name, a list of enums as a list of names. An enum name the app does not know is `null` in `toMap()` and kept in the other two.
 

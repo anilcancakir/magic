@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### BREAKING
+
+Each change, how to find it in an app and what to do with stored rows: [Upgrade Guide](https://anilcancakir.com/magic/docs/getting-started/upgrade) (`doc/getting-started/upgrade.md`).
+
+- **The `datetime` cast stores the instant: `2026-01-01T10:00:00.123Z`, not `2026-01-01T10:00:00`.** It is `UtcDateTimeCast` by name, in attributes, `toMap()`, request bodies and local rows, and answers a `Carbon` in the device's zone, so a server's `Z` value now shows the device's hour. A server rule such as `date_format:Y-m-d\TH:i:s` refuses the new text. Find it with `grep -rnE "'datetime'|HasTimestamps" lib`; a local column that holds both forms sorts wrongly until repaired. (`lib/src/database/eloquent/`) [#405](https://github.com/anilcancakir/magic/issues/405)
+- **`created_at` and `updated_at` of a `HasTimestamps` model are written as UTC text, with or without a cast.** `createdAt` and `updatedAt` answer the device's zone, and `freshTimestampString()` answers UTC text. [#405](https://github.com/anilcancakir/magic/issues/405)
+- **A calendar day under `datetime` moves a day east of UTC: give it the `date` cast.** (`'born_on': 'datetime'` becomes `'born_on': 'date'`.) [#405](https://github.com/anilcancakir/magic/issues/405)
+- **`package:magic/magic.dart` no longer exports `intl`'s `TextDirection`, so the name is Flutter's.** A `hide TextDirection` on the magic import can go, and the analyser warns about it. Code that wants `intl`'s class imports `intl` itself. [#465](https://github.com/anilcancakir/magic/issues/465)
+- **`package:logger` is no longer a dependency, and magic no longer exports it.** `Logger`, `Level` and the printers are gone: use `Log`, or add `logger` to the app and import it. The console channel writes `[LEVEL] message` with the context below it, without colours or emojis. [#472](https://github.com/anilcancakir/magic/issues/472)
+- **`MagicRoute.get` and the deprecated `InstallStubs` methods are removed.** Use `MagicRoute.page`; `magic:install` publishes the files from `install.yaml`. The methods: `authConfigContent`, `networkConfigContent`, `viewConfigContent`, `cacheConfigContent`, `loggingConfigContent`, `routingConfigContent`, `routeServiceProviderContent`, `appServiceProviderContent`, `kernelDartContent`, `routesAppContent`, `welcomeViewContent`, `envContent` and `envExampleContent`.
+
+### Added
+
+- **A `date` cast: a calendar day stored as `yyyy-MM-dd`, without a zone.** (`lib/src/database/eloquent/casts/date_cast.dart`) [#405](https://github.com/anilcancakir/magic/issues/405)
+
+### Fixed
+
+- **A long console log message is no longer cut on Android.** (`lib/src/logging/drivers/console_logger_driver.dart`)
+
 ## [1.21.0] - 2026-12-29
 
 ### BREAKING

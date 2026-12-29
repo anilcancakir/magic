@@ -157,7 +157,7 @@ if (user != null) {
 
 | Member | Does |
 |:---|:---|
-| `table`, `resource`, `fillable`, `casts`, `relations` | Describe the model; casts include `datetime` (to `Carbon`), `json`, `bool`, `int`, `double`, `EnumCast`, `ListCast` and `UtcDateTimeCast` |
+| `table`, `resource`, `fillable`, `casts`, `relations` | Describe the model; casts include `datetime` (an instant, stored in UTC), `date` (a calendar day), `json`, `bool`, `int`, `double`, `EnumCast`, `ListCast` and `UtcDateTimeCast` |
 | `get<T>(key)`, `set(key, value)` | Typed attribute access for the model's own getters and setters |
 | `fill(map, {strict})`, `setRawAttributes(map, {sync})` | Mass assignment through `fillable`; hydration that bypasses it |
 | `save()`, `delete()` | Persist through the API (and the local store with `useLocal`); `save()` answers `true` when any leg succeeded, and `validationErrors` holds the remote leg's field errors |
@@ -442,7 +442,7 @@ Every page is at `https://anilcancakir.com/magic/docs/<section>/<page>`.
 
 ## Dependencies
 
-`wind_kit` for styling, re-exported so `WDiv` and `WText` come with the barrel; `material_ui` for the `MaterialApp` that `MagicApplication` builds; `dowel` for the CLI behind `dart run magic:dowel`; `dio` for the `Http` facade; `go_router` for routing; `flutter_secure_storage` for `Vault`; `flutter_dotenv` for `.env`; `intl` and `jiffy` for localisation and dates; `logger` for logging; `url_launcher` and `app_settings` for `Launch`. Core has no code generation and no dependency on the dev tools: `magic_devtools` carries those adapters.
+`wind_kit` for styling, re-exported so `WDiv` and `WText` come with the barrel; `material_ui` for the `MaterialApp` that `MagicApplication` builds; `dowel` for the CLI behind `dart run magic:dowel`; `dio` for the `Http` facade; `go_router` for routing; `flutter_secure_storage` for `Vault`; `flutter_dotenv` for `.env`; `intl` and `jiffy` for localisation and dates; `url_launcher` and `app_settings` for `Launch`. Core has no code generation and no dependency on the dev tools: `magic_devtools` carries those adapters.
 
 ## Links
 

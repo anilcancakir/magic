@@ -1,0 +1,170 @@
+# Upgrade Guide
+
+What an app changes to move from magic 1.x to 2.0: how to find each place, and what to do with the rows it has already stored.
+
+- [Before You Start](#before-you-start)
+- [A Datetime Keeps Its Instant](#datetime)
+- [Calendar Days Take the date Cast](#date-cast)
+- [Rows Already Stored](#stored-rows)
+- [TextDirection Is Flutter's](#text-direction)
+- [The logger Package Is Gone](#logger)
+- [Removed Members](#removed-members)
+- [Related Documentation](#related-documentation)
+
+<a name="before-you-start"></a>
+## Before You Start
+
+Every official `magic_*` plugin released for 1.x asks for `magic: ^1.x`, so wait for a release of each plugin you use that accepts 2.0, then raise the constraints together. Run these searches from the root of your app; a search that finds nothing is a section you can skip.
+
+| Search | Section |
+|:---|:---|
+| `grep -rnE "'datetime'\|HasTimestamps" lib` | [Datetime](#datetime), [date cast](#date-cast) and [stored rows](#stored-rows) |
+| `grep -rn "hide TextDirection" lib test` | [TextDirection](#text-direction) |
+| `grep -rnE "\b(Logger\|Level\|PrettyPrinter\|SimplePrinter\|LogPrinter\|LogOutput\|LogFilter\|LogEvent\|OutputEvent\|ConsoleOutput\|MultiOutput\|ProductionFilter\|DevelopmentFilter)\b" lib test` | [logger](#logger) |
+| `grep -rnE "InstallStubs\|MagicRoute\.get\(" lib bin test` | [Removed members](#removed-members) |
+
+<a name="datetime"></a>
+## A Datetime Keeps Its Instant
+
+**What broke.** The `datetime` cast stored the reading of a clock, without zone or milliseconds. It now stores the instant as UTC text, so it is `UtcDateTimeCast` by name. The new text is what `attributes`, `toMap()`, `toJson()`, request bodies and local rows hold.
+
+```dart
+note.setAttribute('written_at', DateTime.utc(2026, 1, 1, 10, 0, 0, 123));
+
+// 1.x
+note.toMap()['written_at']; // "2026-01-01T10:00:00"
+// 2.0
+note.toMap()['written_at']; // "2026-01-01T10:00:00.123Z"
+```
+
+**What you read.**
+
+| You call | Answers |
+|:---|:---|
+| `getAttribute` on a `datetime` field, `createdAt`, `updatedAt` | A `Carbon` in the device's zone |
+| `Carbon.parse(text)` (unchanged) | UTC for a text with `Z` or an offset, local time for a text without a zone |
+| `getAttribute` on a field without a cast (unchanged) | The stored text |
+
+- A stored text without a zone still means local time of the device.
+- A server's `2026-01-01T10:00:00Z` used to print as 10:00. It now prints the device's hour, 13:00 three hours east of UTC.
+- A `Carbon` in a named zone (`setTimezone`) used to be stored as that zone's reading. It is now stored as the instant and read back in the device's zone: call `setTimezone` again where you show it.
+- `created_at` and `updated_at` of a `HasTimestamps` model are written as UTC text with or without a cast, and `freshTimestampString()` answers UTC text. A view that prints `getAttribute('created_at')` of an uncast column now prints UTC: print `createdAt` instead.
+- A text the cast cannot read throws when it is set; before, it threw later, in `toMap()` and `save()`. A value that is no date or text, such as a number, is kept as before.
+- A field without a cast is written as before, and so is what a cast of your own makes `toMap()` answer.
+
+**Check the server before the app ships.** A Laravel rule such as `date_format:Y-m-d\TH:i:s` refuses the new text with a 422. Use `date`, or a rule that takes both forms (`date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`), because older clients still send the bare one. Eloquent does not convert a date to `app.timezone`, so set `app.timezone` to `UTC` or convert before you assign. Where milliseconds decide which of two rows is newer, give the column a precision (`$table->timestamp('written_at', 3)`) and the model `protected $dateFormat = 'Y-m-d H:i:s.v';`.
+
+**Queries.** A query builder does not know a model's casts. Compare a column with the stored form:
+
+```dart
+// 1.x
+query.where('written_at', '>', Carbon.now().subDays(7));
+// 2.0
+query.where('written_at', '>', UtcDateTimeCast.textOf(Carbon.now().subDays(7)));
+```
+
+<a name="date-cast"></a>
+## Calendar Days Take the date Cast
+
+**What broke.** A birthday under `datetime` is midnight on the device, which east of UTC is the day before: `DateTime(1994, 3, 14)` set in Istanbul is stored as `1994-03-13T21:00:00.000Z`, and a server's date column takes the 13th.
+
+**How to find it.** Read every `'datetime'` entry of your `casts` and ask whether the column holds a moment or a day. A `date` column on the server is a day.
+
+```dart
+// 1.x
+Map<String, dynamic> get casts => const {'born_on': 'datetime'};
+// 2.0
+Map<String, dynamic> get casts => const {'born_on': 'date'};
+```
+
+The `date` cast stores `yyyy-MM-dd` and converts no zone. A `Carbon` or `DateTime` gives the day its own clock shows, a text gives the day it is written with, and reading answers local midnight of that day. Any other text or value throws. In a query, compare with `moment.toDateString()`.
+
+A server that serialises a day as a moment in another zone (Laravel's `date` cast with an `app.timezone` other than `UTC`) sends the day before or after inside the text: make it send `date:Y-m-d`.
+
+<a name="stored-rows"></a>
+## Rows Already Stored
+
+This concerns local tables only, such as those of `magic_local_storage`. A 1.x row is still read correctly, and is written in the new form the next time its model is saved. Until then one column holds both forms, and because `ORDER BY` and `<` compare the texts, rows come in the wrong order. Repair each column once, in a migration that runs before the app reads it. Change the casts first: a day column that 2.0 rewrote under `datetime` has already moved.
+
+**A day column** that moves to the `date` cast:
+
+```sql
+UPDATE people SET born_on = substr(born_on, 1, 10)
+WHERE born_on LIKE '____-__-__T%';
+```
+
+**A moment written on the device**, in a model that never reads from a server (`useRemote` false):
+
+```sql
+UPDATE notes SET written_at = strftime('%Y-%m-%dT%H:%M:%fZ', written_at, 'utc')
+WHERE written_at LIKE '____-__-__T__:__:__';
+```
+
+Both statements leave a text that already has a zone alone, so running them twice is harmless. The second reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart:
+
+```dart
+final store = Magic.make<LocalModelStore>('local_model_store');
+
+for (final row in await store.all('notes')) {
+  final text = row['written_at'];
+  if (text is! String || text.length != 19) continue;
+
+  await store.update('notes', 'id', row['id'], {
+    ...row,
+    'written_at': UtcDateTimeCast.textOf(Carbon.parse(text)),
+  });
+}
+```
+
+**A model that also reads from a server** needs care. 1.x copied a server's `...Z` value into the local row as a UTC reading without a zone, which cannot be told apart from a local one. Do not run the statement above on such a table. Fetch the rows from the server again and write its values over the local ones, keeping the changes not sent yet. Ask with `Http`: `findById` and `refresh` of a model with `useLocal` answer from the local row. The signed-in user cached by `Auth` is replaced by the next sync.
+
+<a name="text-direction"></a>
+## TextDirection Is Flutter's
+
+**What broke.** The magic barrel no longer exports `intl`'s `TextDirection`, which hid Flutter's. It was the only name both exported.
+
+```dart
+// 1.x
+import 'package:magic/magic.dart' hide TextDirection;
+// 2.0
+import 'package:magic/magic.dart';
+```
+
+The `hide` can go, and the analyser warns about it. Code that used `intl`'s class through magic (`TextDirection.RTL`, the `Bidi` helpers) imports it itself: `import 'package:intl/intl.dart' as intl;`.
+
+<a name="logger"></a>
+## The logger Package Is Gone
+
+**What broke.** The magic barrel no longer exports `package:logger`, and magic no longer depends on it, so `Logger`, `Level`, the printers, filters and outputs are undefined.
+
+```dart
+// 1.x
+import 'package:magic/magic.dart';
+
+final logger = Logger();
+logger.i('Ready');
+
+// 2.0, through magic
+Log.info('Ready');
+
+// 2.0, keeping the package: flutter pub add logger
+import 'package:logger/logger.dart';
+```
+
+The console channel writes `[LEVEL] message` with the context below it, without colours, emojis or boxes. Channels, levels and custom drivers are unchanged.
+
+<a name="removed-members"></a>
+## Removed Members
+
+| Removed | Use instead |
+|:---|:---|
+| `MagicRoute.get(path, handler)` | `MagicRoute.page(path, handler)` |
+| `InstallStubs.authConfigContent`, `networkConfigContent`, `viewConfigContent`, `cacheConfigContent`, `loggingConfigContent`, `routingConfigContent` | `magic:install`, which publishes these files from `install.yaml` |
+| `InstallStubs.routeServiceProviderContent`, `appServiceProviderContent`, `kernelDartContent`, `routesAppContent`, `welcomeViewContent`, `envContent`, `envExampleContent` | The same |
+
+<a name="related-documentation"></a>
+## Related Documentation
+
+- [Installation](./installation.md): a new app, and the move from 0.0.x.
+- [Mutators & Casting](../eloquent/mutators.md): the casts in full.
+- [Logging](../digging-deeper/logging.md): channels, levels and custom drivers.

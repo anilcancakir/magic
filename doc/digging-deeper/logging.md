@@ -69,7 +69,7 @@ Magic includes these built-in drivers:
 
 | Driver | Description |
 |:---|:---|
-| `console` | Pretty-prints to the debug console with colours and emojis |
+| `console` | Writes `[LEVEL] message`, with the context below it, to the console |
 | `stack` | Broadcasts to multiple channels simultaneously |
 
 A channel with an unknown `driver` name falls back to `console`, unless a custom driver is registered under that name (see [Creating Custom Channels](#creating-custom-channels)).
@@ -154,7 +154,7 @@ Log.error('Payment failed', {
 });
 ```
 
-The console driver prints the context below the message.
+The console driver prints the context below the message, in one write per message. Android keeps about a thousand bytes of a write, so there a longer message goes out as several writes.
 
 <a name="creating-custom-channels"></a>
 ## Creating Custom Channels
