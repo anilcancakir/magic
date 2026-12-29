@@ -95,7 +95,7 @@ This concerns local tables only, such as those of `magic_local_storage`. A store
 | A copy of a server's `...Z` value (a hydrated row that was saved or synced) | UTC | Shifted by the device's offset |
 | A `DateTime.utc` or a `Carbon` in a named zone set on the device | That zone's reading | Shifted |
 
-**The shift reaches the server.** `save()` sends the whole model, so editing only a name in such a row sends every `datetime` column moved by the offset. Repair the rows in a migration that runs before the app reads or saves them. Change the casts first.
+**The shift reaches the server.** `save()` sends the whole model, so editing only a name in such a row sends every `datetime` column moved by the offset. Repair the rows once, before the app reads or saves them: a migration can run the statements below. Change the casts first.
 
 **A day column** that moves to the `date` cast:
 
@@ -122,7 +122,7 @@ WHERE written_at GLOB '????-??-??[T ]??:??*'
   AND written_at NOT GLOB '*[+-][0-9][0-9]:[0-9][0-9]';
 ```
 
-It also takes the bare forms with a fraction, which a query builder writes when it binds a `DateTime`: pass `UtcDateTimeCast.textOf(moment)` to `insert` and `update` too, or new ones keep arriving. It reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart:
+It also takes the bare forms with a fraction, which a query builder writes when it binds a `DateTime`: pass `UtcDateTimeCast.textOf(moment)` to `insert` and `update` too, or new ones keep arriving. It reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart. A migration's `up()` is synchronous and does not wait, so keep this loop out of it: `await` it at startup, once the database is ready and before `runApp()`.
 
 ```dart
 final store = Magic.make<LocalModelStore>('local_model_store');
