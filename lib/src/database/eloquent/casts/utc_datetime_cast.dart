@@ -1,14 +1,16 @@
+import 'package:meta/meta.dart';
+
 import '../../../support/carbon.dart';
 import '../model.dart';
 import 'casts_attributes.dart';
 
 /// Cast a date and time attribute that has to name one instant everywhere.
 ///
-/// The built-in `datetime` cast writes a bare local reading
-/// (`2026-01-01T11:00:00`): no zone and no milliseconds, so a device in another
-/// zone reads another instant. This cast writes UTC with milliseconds and `Z`
-/// (`2026-01-01T10:00:00.123Z`), in the attributes, in [Model.toMap] and so in
-/// a request body and a local row, and answers a [Carbon] in the device's zone.
+/// The built-in `'datetime'` cast is this cast by name: both write UTC with
+/// milliseconds and `Z` (`2026-01-01T10:00:00.123Z`), in the attributes, in
+/// [Model.toMap] and so in a request body and a local row, and answer a
+/// [Carbon] in the device's zone. They differ for a value that is no date or
+/// text: `'datetime'` keeps it, this class throws.
 ///
 /// ```dart
 /// class Note extends Model {
@@ -21,9 +23,9 @@ import 'casts_attributes.dart';
 /// }
 /// ```
 ///
-/// A text without a zone, which is what `datetime` left behind, is read as
-/// local time. A text [Carbon.parse] cannot read throws, and so does a number,
-/// because it does not say whether it counts seconds or milliseconds.
+/// A text without a zone, which is what `'datetime'` stored before 2.0, is read
+/// as local time. A text [Carbon.parse] cannot read throws, and so does a
+/// number, because it does not say whether it counts seconds or milliseconds.
 class UtcDateTimeCast implements CastsAttributes<Carbon> {
   const UtcDateTimeCast();
 
@@ -68,17 +70,28 @@ class UtcDateTimeCast implements CastsAttributes<Carbon> {
     ),
   };
 
+  /// Whether the texts [a] and [b] name the same millisecond.
+  @internal
+  static bool isSameInstant(Object? a, Object? b) {
+    final int? first = _millisecondsOf(a);
+
+    return first != null && first == _millisecondsOf(b);
+  }
+
   /// Whether the text [raw] names the same millisecond as [moment].
-  static bool _isSameTime(Object? raw, DateTime moment) {
-    if (raw is! String) return false;
+  static bool _isSameTime(Object? raw, DateTime moment) =>
+      _millisecondsOf(raw) == moment.millisecondsSinceEpoch;
+
+  /// The millisecond the text [raw] names, null when it names none.
+  static int? _millisecondsOf(Object? raw) {
+    if (raw is! String) return null;
 
     try {
-      return Carbon.parse(raw).millisecondsSinceEpoch ==
-          moment.millisecondsSinceEpoch;
+      return Carbon.parse(raw).millisecondsSinceEpoch;
     } on Exception {
       // `Carbon.parse` throws a `JiffyException` or a `FormatException` for a
-      // text it cannot read. That names no time, so the new one replaces it.
-      return false;
+      // text it cannot read. That names no time, so it is the same as none.
+      return null;
     }
   }
 

@@ -170,7 +170,8 @@ Map<String, String> get casts => const {
 
 | Cast | Returns |
 |:---|:---|
-| `datetime` | `Carbon` (Magic's date/time wrapper) |
+| `datetime` | `Carbon` in the device's zone, [stored in UTC](./mutators.md#utc-datetime-cast) |
+| `date` | `Carbon`, a [calendar day](./mutators.md#date-cast) |
 | `bool` | `bool` |
 | `int` | `int` |
 | `double` | `double` |

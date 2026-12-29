@@ -306,7 +306,7 @@ void main() {
         ..setAttribute('level', _Level.high)
         ..setAttribute('levels', [_Level.high])
         ..setAttribute('status', null)
-        ..setAttribute('due_at', DateTime(2026, 1, 1, 10))
+        ..setAttribute('due_at', DateTime.utc(2026, 1, 1, 10))
         ..setAttribute('count', 3);
 
       // The very text jsonEncode(toMap()) gave before.
@@ -317,7 +317,7 @@ void main() {
         'level': 3,
         'levels': [3],
         'status': null,
-        'due_at': '2026-01-01T10:00:00',
+        'due_at': '2026-01-01T10:00:00.000Z',
         'count': 3,
       });
     });

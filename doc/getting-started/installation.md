@@ -272,6 +272,8 @@ Magic includes **Wind UI** (`wind_kit`), a utility-first styling engine with Tai
 <a name="upgrading-from-0-0-x"></a>
 ## Upgrading from 0.0.x
 
+Coming from 1.x, read the [Upgrade Guide](./upgrade.md) instead.
+
 The CLI, the styling package, the SDK floor and four layers changed in 1.0.0. See the changelog for the full list; the steps an app needs are:
 
 1. Raise the SDK floor to Dart 3.13 and Flutter 3.47, then swap the packages: `dart pub remove fluttersdk_artisan fluttersdk_wind` and `dart pub add dowel wind_kit material_ui`. Run `flutter pub add magic` so the `magic` constraint moves to the 1.x line (a `^0.0.x` constraint does not admit it).
@@ -287,6 +289,7 @@ The dowel changelog for 0.0.21 carries the full recipe, including the `.mcp.json
 <a name="related-documentation"></a>
 ## Related Documentation
 
+- [Upgrade Guide](./upgrade.md): from magic 1.x to 2.0.
 - [Configuration](./configuration.md): how Magic's configuration system works.
 - [Directory Structure](./directory-structure.md): the recommended project layout.
 - [Service Providers](./service-providers.md): registering and booting services.

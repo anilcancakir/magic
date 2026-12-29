@@ -1,7 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-// The barrel re-exports `package:intl`, whose `TextDirection` class shadows the
-// `dart:ui` enum the view needs outside an app.
-import 'package:magic/magic.dart' hide TextDirection;
+import 'package:magic/magic.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Controller that records the lifecycle of the view it backs.

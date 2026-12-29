@@ -4,11 +4,10 @@ library;
 export 'package:wind_kit/wind_kit.dart';
 export 'package:dio/dio.dart';
 export 'package:go_router/go_router.dart';
-export 'package:intl/intl.dart';
+export 'package:intl/intl.dart' hide TextDirection;
 export 'package:jiffy/jiffy.dart';
 export 'package:flutter_secure_storage/flutter_secure_storage.dart';
 export 'package:timezone/timezone.dart';
-export 'package:logger/logger.dart';
 
 // Foundation
 export 'src/foundation/application.dart';
@@ -266,10 +265,7 @@ export 'src/launch/launch_service_provider.dart';
 export 'src/launch/launch_settings.dart';
 export 'src/facades/launch.dart';
 
-// CLI integrations (dowel dev-tooling ecosystem). Magic-aware dowel
-// provider + tinker REPL only. The tapir/crumbs adapters live in the sibling
-// `magic_devtools` package; add it as a dev_dependency and import
-// `package:magic_devtools/tapir.dart` / `package:magic_devtools/crumbs.dart`.
-// Magic core no longer depends on the tapir or crumbs packages directly.
-export 'src/cli/magic_dowel_provider.dart';
-export 'src/cli/tinker_integration.dart';
+// The dowel CLI provider is in `package:magic/cli.dart` and the tinker REPL
+// hooks are in `package:magic/tinker.dart`: both reach `dart:io` through
+// `dowel`, which would take the web and WASM from this library. The
+// tapir/crumbs adapters live in the sibling `magic_devtools` package.

@@ -2,7 +2,7 @@
 
 > The full-stack framework for Flutter: Eloquent-style models, auth, routing, realtime and payments, wired and ready on every device. The core package carries an IoC container, facades, service providers, Eloquent-style models over a REST API, reactive controllers, go_router routing without `BuildContext`, auth, validation, forms, events, cache, localisation and in-memory fakes for tests; scaffold with `dart run magic:dowel make:*`. Official plugins add realtime (`magic_socket`), payments (`magic_payments`), SQLite (`magic_local_storage`), notifications (`magic_notifications`), deep links (`magic_deeplink`), social sign-in (`magic_social_auth`), encryption (`magic_encryption`), file picking (`magic_picker`) and a starter kit (`magic_starter`); `flutter pub add magic` alone installs core only. Familiar to Laravel developers: the vocabulary carries over.
 
-**Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: `wind_kit`, `material_ui`, `dowel`, `dio`, `go_router`, `flutter_secure_storage`, `flutter_dotenv`, `intl`, `jiffy`, `logger`, `url_launcher` and a few more. `package:magic/magic.dart` re-exports `wind_kit`, `dio`, `go_router`, `intl`, `jiffy`, `flutter_secure_storage`, `timezone` and `logger`. No mockito (mock by inheriting a contract), no code generation.
+**Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: `wind_kit`, `material_ui`, `dowel`, `dio`, `go_router`, `flutter_secure_storage`, `flutter_dotenv`, `intl`, `jiffy`, `url_launcher` and a few more. `package:magic/magic.dart` re-exports `wind_kit`, `dio`, `go_router`, `intl`, `jiffy`, `flutter_secure_storage` and `timezone` (`intl` without its `TextDirection`). No mockito (mock by inheriting a contract), no code generation.
 
 **Setup**:
 
@@ -67,11 +67,12 @@ Android, iOS, macOS, Windows, Linux and the web. `Vault` uses the platform's sec
 
 ## Rules for agents
 
-- Import `package:magic/magic.dart` (`package:magic/testing.dart` in tests); everything under `src/` is private.
+- Import `package:magic/magic.dart` (`package:magic/testing.dart` in tests, `package:magic/tinker.dart` for `MagicTinkerIntegration`, `package:magic/cli.dart` for `MagicDowelProvider`); everything under `src/` is private.
 - `await Magic.init(...)` in `main()` before any facade call, and read the router config only after it completes.
 - Set the user model with `Auth.manager.setUserFactory((data) => User.fromMap(data))` in `AppServiceProvider.boot()`, and list `AppServiceProvider` before the auth provider; session restore fails without it.
 - `LaunchServiceProvider` is not registered automatically: `magic:install` adds it, and an app that skipped the installer adds it to the `providers` config. Plugin providers are added by `plugin:install`.
 - Pass configs that read `Env.get()` as `configFactories`, which run after `.env` loads; plain `configs` do not wait for it.
+- A `datetime` cast stores an instant as UTC text; a birthday or another calendar day takes the `date` cast.
 - Register listeners from a provider's `register()`, not `boot()`, as factories (`MagicListener Function()`), and name the type: `Event.listen<AuthLogin>(() => TrackSignIn())`.
 - A model with `useLocal => true` and no `magic_local_storage` throws `StateError`; `Model.query()`, `DB`, `Schema`, migrations and seeders live in that plugin. `Crypt` is `magic_encryption`, `Pick` is `magic_picker`, `Echo` is `magic_socket`.
 - `MagicResponse.errors` parses Laravel's `{"errors": {"field": ["msg"]}}` from a 422 response.
@@ -86,6 +87,7 @@ Android, iOS, macOS, Windows, Linux and the web. `Vault` uses the platform's sec
 ## Docs
 
 - [Installation](https://anilcancakir.com/magic/docs/getting-started/installation.md): install, bootstrap, requirements, the `wind_kit` setup, upgrading.
+- [Upgrade Guide](https://anilcancakir.com/magic/docs/getting-started/upgrade.md): from magic 1.x to 2.0, datetime casts, stored rows, removed members.
 - [Configuration](https://anilcancakir.com/magic/docs/getting-started/configuration.md): the `Config` facade, config files, environment.
 - [Service Providers](https://anilcancakir.com/magic/docs/getting-started/service-providers.md): `register` and `boot`, provider order.
 - [Directory Structure](https://anilcancakir.com/magic/docs/getting-started/directory-structure.md): the default project layout.

@@ -48,7 +48,7 @@ Magic ships a `dowel` executable (`pubspec.yaml` `executables: { dowel: }`, back
 
 **Pattern:** Service Provider + IoC Container + Facade. **Lifecycle:** `Magic.init()`, `Env.load()`, `configFactories`, providers `register()` (sync), providers `boot()` (async), router pre-build, ready. **Resolution:** facades are static stubs delegating to `Magic.make<T>('key')`; no `dart:mirrors`, bindings are string-keyed factory closures.
 
-Opt-in barrels beside `lib/magic.dart` (the public API): `lib/cli.dart` (the Flutter-free dowel provider) and `lib/testing.dart` (test fakes).
+Opt-in barrels beside `lib/magic.dart` (the public API): `lib/cli.dart` (the Flutter-free dowel provider), `lib/tinker.dart` (the tinker REPL hooks) and `lib/testing.dart` (test fakes).
 
 ```
 lib/

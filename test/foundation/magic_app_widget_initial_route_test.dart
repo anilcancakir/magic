@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-// The barrel re-exports intl's `TextDirection`, which would win over Flutter's.
-import 'package:magic/magic.dart' hide TextDirection;
+import 'package:magic/magic.dart';
 
 /// Where [MagicApplication] starts: `initialRoute`, and the boot-phase
 /// [MaterialApp]s ignoring the browser's deep path.

@@ -314,13 +314,13 @@ Carbon integrates with Eloquent models through attribute casting:
 class Post extends Model with HasTimestamps {
   @override
   Map<String, dynamic> get casts => const {
-    'published_at': UtcDateTimeCast(), // stored in UTC; 'datetime' stores no zone
-    'expires_at': 'datetime',
+    'published_at': 'datetime', // an instant, stored in UTC
+    'born_on': 'date', // a calendar day, stored as yyyy-MM-dd
   };
 
   // Typed getter
   Carbon? get publishedAt => getAttribute('published_at') as Carbon?;
-  Carbon? get expiresAt => getAttribute('expires_at') as Carbon?;
+  Carbon? get bornOn => getAttribute('born_on') as Carbon?;
 }
 ```
 

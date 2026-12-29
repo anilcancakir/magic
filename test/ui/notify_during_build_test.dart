@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:magic/magic.dart' hide TextDirection;
+import 'package:magic/magic.dart';
 import 'package:magic/testing.dart';
 
 /// A controller notified while the framework is building (#503).

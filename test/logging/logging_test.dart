@@ -108,26 +108,6 @@ void main() {
     });
   });
 
-  group('ConsoleLoggerDriver', () {
-    test('can be instantiated with default level', () {
-      final driver = ConsoleLoggerDriver();
-      expect(driver, isA<LoggerDriver>());
-    });
-
-    test('can be instantiated with custom level', () {
-      final driver = ConsoleLoggerDriver(minLevel: 'error');
-      expect(driver, isA<LoggerDriver>());
-    });
-
-    test('respects minimum log level', () {
-      // With minLevel 'error', debug/info should be ignored
-      final driver = ConsoleLoggerDriver(minLevel: 'error');
-      // This won't throw, just won't print (can't easily test console output)
-      driver.debug('Should be ignored');
-      driver.error('Should be logged');
-    });
-  });
-
   group('Custom Driver Registration', () {
     setUp(() {
       MagicApp.reset();

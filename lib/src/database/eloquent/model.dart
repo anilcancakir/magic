@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show internal, listEquals;
 import '../../perf/magic_perf_hooks.dart';
 import '../../support/carbon.dart';
 import 'casts/casts_attributes.dart';
+import 'casts/date_cast.dart';
 import 'casts/enum_cast.dart';
 import 'casts/list_cast.dart';
 import 'casts/utc_datetime_cast.dart';
@@ -26,7 +27,10 @@ import 'exceptions/mass_assignment_exception.dart';
 ///   List<String> get fillable => ['name', 'email'];
 ///
 ///   @override
-///   Map<String, String> get casts => const {'born_at': 'datetime'};
+///   Map<String, String> get casts => const {
+///     'seen_at': 'datetime',
+///     'born_on': 'date',
+///   };
 ///
 ///   // Typed accessors
 ///   String get name => getAttribute('name');
@@ -37,7 +41,8 @@ import 'exceptions/mass_assignment_exception.dart';
 /// ## Attribute Casting
 ///
 /// The model automatically casts attributes based on the [casts] map:
-/// - `datetime` → Carbon
+/// - `datetime` → Carbon, an instant stored in UTC
+/// - `date` → Carbon, a calendar day stored as `yyyy-MM-dd`
 /// - `json` → `Map<String, dynamic>`
 /// - `bool` → bool
 /// - `int` → int
@@ -129,7 +134,11 @@ abstract class Model {
   /// [CastsAttributes] for custom behaviour (enums, value objects, lists).
   ///
   /// Built-in cast types:
-  /// - `datetime` → Carbon
+  /// - `datetime` → Carbon in the device's zone, stored as UTC with
+  ///   milliseconds and `Z`: [UtcDateTimeCast] by name. A value that is no
+  ///   Carbon, DateTime or text is kept as it is, where the class throws.
+  /// - `date` → Carbon at local midnight, stored as `yyyy-MM-dd` without a
+  ///   zone, for a birthday and every other day of the calendar.
   /// - `json` → Map or List (whatever the stored JSON decodes to)
   /// - `bool` → bool
   /// - `int` → int
@@ -185,7 +194,7 @@ abstract class Model {
   /// Get an attribute from the model.
   ///
   /// Handles type casting based on the [casts] map:
-  /// - `datetime` strings are converted to [Carbon]
+  /// - `datetime` and `date` values are converted to [Carbon]
   /// - `json` strings are decoded to Map
   dynamic getAttribute(String key) {
     final value = _attributes[key];
@@ -221,13 +230,14 @@ abstract class Model {
 
     switch (castType) {
       case 'datetime':
+      case 'date':
       case 'bool':
       case 'int':
       case 'double':
         if (MagicPerfHooks.sink != null) {
           MagicPerfHooks.emit(AttributeCast(castType!));
         }
-        final computed = _applyBuiltInCast(castType!, value);
+        final computed = _applyBuiltInCast(key, castType!, value);
         // A cast that changed nothing is not worth a map entry, and storing
         // it would make every plain attribute pay for the cache.
         if (!identical(computed, value)) _castCache[key] = computed;
@@ -237,22 +247,24 @@ abstract class Model {
         if (MagicPerfHooks.sink != null) {
           MagicPerfHooks.emit(AttributeCast('json'));
         }
-        return _applyBuiltInCast('json', value);
+        return _applyBuiltInCast(key, 'json', value);
       default:
         return value;
     }
   }
 
-  /// The five built-in string casts, split out so [getAttribute] can memoise
+  /// The six built-in string casts, split out so [getAttribute] can memoise
   /// the memoisable ones without the switch appearing twice. `json` routes
   /// here too but its result is never cached; see [getAttribute].
-  dynamic _applyBuiltInCast(String castType, dynamic value) {
+  dynamic _applyBuiltInCast(String key, String castType, dynamic value) {
     switch (castType) {
       case 'datetime':
-        if (value is Carbon) return value;
-        if (value is DateTime) return Carbon.fromDateTime(value);
-        if (value is String) return Carbon.parse(value);
-        return value;
+        return _isDateValue(value)
+            ? const UtcDateTimeCast().get(this, key, value)
+            : value;
+
+      case 'date':
+        return const DateCast().get(this, key, value);
 
       case 'json':
         if (value is Map || value is List) return value;
@@ -278,10 +290,16 @@ abstract class Model {
     }
   }
 
+  /// Whether the `datetime` cast converts [value], rather than keeping it.
+  static bool _isDateValue(Object? value) =>
+      value is Carbon || value is DateTime || value is String;
+
   /// Set an attribute on the model.
   ///
   /// Handles type conversion for storage:
-  /// - [Carbon] values are converted to ISO 8601 strings
+  /// - a `datetime` value becomes UTC text, a `date` value `yyyy-MM-dd`
+  /// - a [Carbon] or [DateTime] on any other field becomes a bare reading of
+  ///   its clock, `yyyy-MM-ddTHH:mm:ss`
   /// - [Map] values for json casts are encoded to strings
   void setAttribute(String key, dynamic value) {
     final castType = casts[key];
@@ -292,8 +310,14 @@ abstract class Model {
     _castCache.remove(key);
     _relationCache.remove(key);
 
-    if (castType is CastsAttributes) {
-      _attributes[key] = castType.set(this, key, value);
+    final CastsAttributes<dynamic>? cast = switch (castType) {
+      final CastsAttributes<dynamic> own => own,
+      'date' => const DateCast(),
+      'datetime' when _isDateValue(value) => const UtcDateTimeCast(),
+      _ => null,
+    };
+    if (cast != null) {
+      _attributes[key] = cast.set(this, key, value);
       return;
     }
 
@@ -327,7 +351,7 @@ abstract class Model {
   /// final name = user.get<String>('name', defaultValue: 'Unknown');
   ///
   /// // Works with cast types (datetime returns Carbon)
-  /// final bornAt = user.get<Carbon>('born_at');
+  /// final seenAt = user.get<Carbon>('seen_at');
   ///
   /// // JSON fields return Map
   /// final settings = user.get<Map<String, dynamic>>('settings', defaultValue: {});
@@ -429,7 +453,7 @@ abstract class Model {
   ///
   /// ```dart
   /// user.set('name', 'John Doe');
-  /// user.set('born_at', Carbon.now());
+  /// user.set('seen_at', Carbon.now());
   /// user.set('settings', {'theme': 'dark'});
   /// ```
   void set(String key, dynamic value) => setAttribute(key, value);
@@ -617,9 +641,11 @@ abstract class Model {
       } else if (value is List && value.isNotEmpty && value.first is Model) {
         serialized[entry.key] = value.map((m) => (m as Model).toMap()).toList();
       } else if (value is Carbon) {
-        serialized[entry.key] = casts[entry.key] is UtcDateTimeCast
-            ? UtcDateTimeCast.textOf(value)
-            : value.format('yyyy-MM-ddTHH:mm:ss');
+        serialized[entry.key] = switch (casts[entry.key]) {
+          'datetime' || UtcDateTimeCast() => UtcDateTimeCast.textOf(value),
+          'date' => DateCast.textOf(value),
+          _ => value.format('yyyy-MM-ddTHH:mm:ss'),
+        };
       } else {
         serialized[entry.key] = value;
       }
@@ -660,6 +686,18 @@ abstract class Model {
   ///
   /// A value JSON cannot hold appears in its stored form, see [encodable].
   String toJson() => jsonEncode(encodable(this, toMap()));
+
+  /// Whether the stored texts [a] and [b] of [key] say the same under the cast
+  /// [model] gives it: one instant under `datetime`, one day under `date`.
+  ///
+  /// Static, so the name cannot meet a member of an app's model.
+  @internal
+  static bool isSameDate(Model model, String key, Object? a, Object? b) =>
+      switch (model.casts[key]) {
+        'datetime' || UtcDateTimeCast() => UtcDateTimeCast.isSameInstant(a, b),
+        'date' => DateCast.isSameDay(a, b),
+        _ => false,
+      };
 
   /// [map], the answer of [model]'s [toMap], with every value JSON cannot hold
   /// in its stored form: an enum as its name, any other value as its

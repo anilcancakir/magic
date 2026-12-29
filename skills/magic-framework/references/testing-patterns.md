@@ -218,11 +218,11 @@ class User extends Model with HasTimestamps, InteractsWithPersistence {
   bool get useRemote => false;
 
   @override
-  List<String> get fillable => ['name', 'email', 'born_at'];
+  List<String> get fillable => ['name', 'email', 'seen_at'];
 
   @override
   Map<String, String> get casts => const {
-    'born_at': 'datetime',
+    'seen_at': 'datetime',
   };
 
   String? get name => get<String>('name');
@@ -231,8 +231,8 @@ class User extends Model with HasTimestamps, InteractsWithPersistence {
   String? get email => get<String>('email');
   set email(String? value) => set('email', value);
 
-  Carbon? get bornAt => get<Carbon>('born_at');
-  set bornAt(dynamic value) => set('born_at', value);
+  Carbon? get seenAt => get<Carbon>('seen_at');
+  set seenAt(dynamic value) => set('seen_at', value);
 
   static Future<User?> find(dynamic id) =>
     InteractsWithPersistence.findById<User>(id, User.new);
@@ -378,13 +378,13 @@ void main() {
 ```dart
 test('casts datetime to Carbon', () {
   final user = User();
-  user.bornAt = Carbon.parse('2000-01-15T10:30:00');
+  user.seenAt = Carbon.parse('2000-01-15T10:30:00');
 
-  final bornAt = user.bornAt;
-  expect(bornAt, isA<Carbon>());
-  expect(bornAt!.year, 2000);
-  expect(bornAt.month, 1);
-  expect(bornAt.day, 15);
+  final seenAt = user.seenAt;
+  expect(seenAt, isA<Carbon>());
+  expect(seenAt!.year, 2000);
+  expect(seenAt.month, 1);
+  expect(seenAt.day, 15);
 });
 
 test('casts json to Map', () {
