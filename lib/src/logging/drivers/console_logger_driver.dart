@@ -1,13 +1,18 @@
-import 'package:logger/logger.dart' as lgr;
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 
 import '../contracts/logger_driver.dart';
 
 /// The Console Logger Driver.
 ///
-/// Uses the `logger` package to print pretty logs to the console.
-/// Respects the configured minimum log level.
+/// Writes `[LEVEL] message`, with the context below it, to the console in one
+/// write, so lines of two messages do not mix. Respects the configured minimum
+/// log level.
+///
+/// Android keeps about a thousand bytes of one write, so there a longer message
+/// goes out as several writes, one directly after the other.
 class ConsoleLoggerDriver extends LoggerDriver {
-  final lgr.Logger _logger;
   final String minLevel;
 
   /// Log level priority (RFC 5424).
@@ -22,50 +27,55 @@ class ConsoleLoggerDriver extends LoggerDriver {
     'debug': 7,
   };
 
+  /// The most UTF-8 bytes of one write on Android, under the 1023 logcat keeps.
+  static const int _androidWriteBytes = 1000;
+
   /// Create a new console logger driver.
   ///
-  /// [minLevel] is the minimum level to log (default: 'debug').
-  ConsoleLoggerDriver({this.minLevel = 'debug'})
-    : _logger = lgr.Logger(
-        printer: lgr.PrettyPrinter(
-          methodCount: 0,
-          errorMethodCount: 5,
-          lineLength: 80,
-          colors: true,
-          printEmojis: true,
-        ),
-      );
+  /// [minLevel] is the minimum level to log (default: 'debug'). A level name
+  /// that is none of the eight counts as 'debug', here and in [log].
+  ConsoleLoggerDriver({this.minLevel = 'debug'});
 
   @override
   void log(String level, String message, [dynamic context]) {
-    // Check if this level should be logged
-    final levelPriority = _levels[level] ?? 7;
-    final minPriority = _levels[minLevel] ?? 7;
+    final int debug = _levels['debug']!;
+    if ((_levels[level] ?? debug) > (_levels[minLevel] ?? debug)) return;
 
-    if (levelPriority > minPriority) return;
+    final String head = '[${level.toUpperCase()}] $message';
+    final String text = context == null ? head : '$head\n$context';
 
-    final logMessage = context != null ? '$message\n$context' : message;
-
-    switch (level) {
-      case 'emergency':
-      case 'alert':
-      case 'critical':
-        _logger.f(logMessage);
-        break;
-      case 'error':
-        _logger.e(logMessage);
-        break;
-      case 'warning':
-        _logger.w(logMessage);
-        break;
-      case 'notice':
-      case 'info':
-        _logger.i(logMessage);
-        break;
-      case 'debug':
-      default:
-        _logger.d(logMessage);
-        break;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      debugPrintSynchronously(text);
+      return;
     }
+
+    _parts(text).forEach(debugPrintSynchronously);
+  }
+
+  /// [text] in parts of at most [_androidWriteBytes] bytes, cut at a line break
+  /// where one fits and otherwise between two characters.
+  static Iterable<String> _parts(String text) sync* {
+    final List<int> bytes = utf8.encode(text);
+    int start = 0;
+
+    while (bytes.length - start > _androidWriteBytes) {
+      int end = start + _androidWriteBytes;
+      final int lineBreak = bytes.lastIndexOf(0x0A, end);
+
+      if (lineBreak > start) {
+        yield utf8.decode(bytes.sublist(start, lineBreak));
+        start = lineBreak + 1;
+        continue;
+      }
+
+      // A byte 10xxxxxx continues the character before it.
+      while (bytes[end] & 0xC0 == 0x80) {
+        end--;
+      }
+      yield utf8.decode(bytes.sublist(start, end));
+      start = end;
+    }
+
+    yield utf8.decode(bytes.sublist(start));
   }
 }

@@ -8,7 +8,6 @@ export 'package:intl/intl.dart' hide TextDirection;
 export 'package:jiffy/jiffy.dart';
 export 'package:flutter_secure_storage/flutter_secure_storage.dart';
 export 'package:timezone/timezone.dart';
-export 'package:logger/logger.dart';
 
 // Foundation
 export 'src/foundation/application.dart';

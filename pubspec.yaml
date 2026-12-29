@@ -14,13 +14,14 @@ topics:
 
 # Declared because pub.dev reads the platforms from the imports otherwise, and
 # `app_settings` has no Windows or Linux plugin. `Launch.settings` answers false
-# there without calling it. The web works and is left out: pub.dev holds a
-# package that lists it to WASM, and `logger` imports `dart:io`.
+# there without calling it. pub.dev holds a package that lists the web to WASM,
+# so no import may reach `dart:io` or `dart:html` without a `dart.library` guard.
 platforms:
   android:
   ios:
   linux:
   macos:
+  web:
   windows:
 
 environment:
@@ -58,7 +59,6 @@ dependencies:
   # newest version in the range. The two types used, `AppSettingsType.settings`
   # and `AppSettingsType.wireless`, are the same across the range.
   app_settings: ">=7.0.0 <10.0.0"
-  logger: ^2.8.0
   yaml: ^3.1.4
   dowel: ^1.0.0
   flutter_test:

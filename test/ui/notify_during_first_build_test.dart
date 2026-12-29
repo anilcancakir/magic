@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:magic/magic.dart' hide TextDirection;
+import 'package:magic/magic.dart';
 
 /// A controller notified during the app's first build (#503).
 ///

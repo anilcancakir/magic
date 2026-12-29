@@ -15,12 +15,12 @@ void main() {
           builder: (BuildContext context) {
             isRtl = Directionality.of(context) == TextDirection.rtl;
 
-            return const SizedBox();
+            return Text(Str.upper(isRtl ? 'rtl' : 'ltr'));
           },
         ),
       ),
     );
 
-    expect(isRtl, isTrue);
+    expect(find.text('RTL'), findsOneWidget);
   });
 }

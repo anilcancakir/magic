@@ -1,9 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-// `hide TextDirection`: the magic barrel blanket-exports `package:intl`, whose
-// `TextDirection` CLASS shadows the `dart:ui` enum, so `_wrap` below would not
-// compile. Tracked separately; it is not this change.
-import 'package:magic/magic.dart' hide TextDirection;
+import 'package:magic/magic.dart';
 
 import 'widget_build_counter.dart';
 
