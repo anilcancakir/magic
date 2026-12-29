@@ -12,6 +12,9 @@ void main() {
   /// Where the card sits, and whether it is in the tree.
   late ValueNotifier<Offset?> place;
 
+  /// Whether the card is in the tree and not painted.
+  late ValueNotifier<bool> hidden;
+
   setUp(() {
     MagicApp.reset();
     Magic.flush();
@@ -19,6 +22,7 @@ void main() {
     Kernel.flush();
     Log.fake();
     place = ValueNotifier<Offset?>(card.topLeft);
+    hidden = ValueNotifier<bool>(false);
   });
 
   Widget home([String target = '/item']) => Stack(
@@ -30,13 +34,18 @@ void main() {
             : Positioned(
                 left: at.dx,
                 top: at.dy,
-                child: GrowOrigin(
-                  child: GestureDetector(
-                    onTap: () => MagicRoute.to(target),
-                    child: const ColoredBox(
-                      key: Key('card'),
-                      color: Color(0xFF0000FF),
-                      child: SizedBox(width: 100, height: 60),
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: hidden,
+                  builder: (_, bool offstage, Widget? child) =>
+                      Offstage(offstage: offstage, child: child),
+                  child: GrowOrigin(
+                    child: GestureDetector(
+                      onTap: () => MagicRoute.to(target),
+                      child: const ColoredBox(
+                        key: Key('card'),
+                        color: Color(0xFF0000FF),
+                        child: SizedBox(width: 100, height: 60),
+                      ),
                     ),
                   ),
                 ),
@@ -408,13 +417,13 @@ void main() {
       'platform', (tester) async {
     await boot(tester);
     await openHalfWay(tester, find.byKey(const Key('card')));
-    place.value = null;
+    hidden.value = true;
     await tester.pumpAndSettle();
 
     await send(tester, 'startBackGesture', 0);
     await send(tester, 'updateBackGestureProgress', 0.4);
     await tester.pump();
-    place.value = card.topLeft;
+    hidden.value = false;
     await tester.pump();
     await send(tester, 'updateBackGestureProgress', 0.6);
     await tester.pump();
