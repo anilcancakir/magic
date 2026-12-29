@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-29
+
 ### BREAKING
 
 - **A class that `implements MagicMiddleware` has to add `handleSync`** (`bool? handleSync() => null;` keeps it as it was); one that extends it needs nothing.
