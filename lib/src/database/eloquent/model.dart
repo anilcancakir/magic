@@ -351,7 +351,7 @@ abstract class Model {
   /// final name = user.get<String>('name', defaultValue: 'Unknown');
   ///
   /// // Works with cast types (datetime returns Carbon)
-  /// final bornAt = user.get<Carbon>('born_at');
+  /// final seenAt = user.get<Carbon>('seen_at');
   ///
   /// // JSON fields return Map
   /// final settings = user.get<Map<String, dynamic>>('settings', defaultValue: {});
@@ -453,7 +453,7 @@ abstract class Model {
   ///
   /// ```dart
   /// user.set('name', 'John Doe');
-  /// user.set('born_at', Carbon.now());
+  /// user.set('seen_at', Carbon.now());
   /// user.set('settings', {'theme': 'dark'});
   /// ```
   void set(String key, dynamic value) => setAttribute(key, value);
