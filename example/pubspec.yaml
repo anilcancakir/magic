@@ -37,7 +37,7 @@ dependencies:
   magic:
     path: ..
     version: 2.0.0
-  dowel: ^1.1.0
+  dowel: ^1.2.1
   material_ui: ^1.14.0
 
 dev_dependencies:
