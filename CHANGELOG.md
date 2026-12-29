@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A controller notified during a build no longer throws "setState() or markNeedsBuild() called during build".** A `MagicStatefulView`, `renderState`, `MagicSelector`, `MagicBuilder` and `MagicPaginatedListView` rebuild once, after the frame, however often they were told. An app met it when a view mounted with `RefetchesOnMount` called `refreshUI()` before its first `await` while another view of that controller was still on screen. (`lib/src/ui/`, `lib/src/http/magic_controller.dart`) [#503](https://github.com/anilcancakir/magic/issues/503)
+
 ## [1.20.0] - 2026-12-26
 
 ### Added

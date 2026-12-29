@@ -5,6 +5,7 @@ import 'package:wind_kit/wind_kit.dart';
 import '../facades/gate.dart';
 import '../facades/http.dart';
 import '../perf/magic_perf_hooks.dart';
+import '../ui/defers_while_building.dart';
 import '../validation/exceptions/authorization_exception.dart';
 import 'load_failure.dart';
 import 'rx_status.dart';
@@ -360,9 +361,9 @@ mixin MagicStateMixin<T> on MagicController {
     Widget Function(String message)? onError,
     Widget? onEmpty,
   }) {
-    return AnimatedBuilder(
-      animation: this,
-      builder: (context, child) {
+    return BuildSafeListenableBuilder(
+      listenable: this,
+      builder: (context) {
         switch (_status.type) {
           case RxStatusType.loading:
             return onLoading ?? _defaultLoading();

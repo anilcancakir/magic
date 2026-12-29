@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../http/magic_controller.dart';
+import 'defers_while_building.dart';
 
 /// Rebuilds one subtree when one part of a controller changes, and leaves it
 /// alone the rest of the time.
@@ -120,7 +121,8 @@ class MagicSelector<C extends MagicController, T> extends StatefulWidget {
 }
 
 class _MagicSelectorState<C extends MagicController, T>
-    extends State<MagicSelector<C, T>> {
+    extends State<MagicSelector<C, T>>
+    with DefersWhileBuilding<MagicSelector<C, T>> {
   late T _value;
 
   /// The widget [MagicSelector.builder] last returned.
@@ -179,7 +181,7 @@ class _MagicSelectorState<C extends MagicController, T>
   }
 
   void _onNotified() {
-    if (!mounted) return;
+    if (!mounted || deferWhileBuilding(_onNotified)) return;
 
     final T next = widget.selector(widget.controller);
     if (next == _value) return;
