@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **The buttons of `MagicFeedback.confirm` take a touch within 48 by 48 on Android.** They are drawn where and as large as before, iOS is unchanged, and a touch on a drawn button goes to it. A confirm builder of your own is not affected. (`lib/src/ui/magic_feedback.dart`)
 - **A page is on screen in its first frame wherever nothing has to be awaited, and no spinner is drawn.** A route without middleware, or behind guards that only override `redirectTarget` or `redirectTargetFor`, builds at once, so a `Hero` flies on the way in. A guard that overrides `handle` keeps its page unbuilt until it answers, as before, and now draws nothing meanwhile. `AllowAllMiddleware` no longer overrides `handle`. (`lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
 
 ### Fixed

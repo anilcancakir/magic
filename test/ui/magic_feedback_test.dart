@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -139,6 +140,94 @@ void main() {
 
       expect(await answer, isNull);
     });
+  });
+
+  group('confirm touch targets', () {
+    tearDown(Config.flush);
+
+    Finder button(String label) =>
+        find.ancestor(of: find.text(label), matching: find.byType(WAnchor));
+
+    Future<List<bool>> open(
+      WidgetTester tester, {
+      String confirmText = 'Confirm',
+      String cancelText = 'Cancel',
+    }) async {
+      await tester.pumpWidget(harness());
+      final List<bool> answers = <bool>[];
+      unawaited(
+        MagicFeedback.confirm(
+          title: 'Delete?',
+          message: 'Sure?',
+          confirmText: confirmText,
+          cancelText: cancelText,
+        ).then(answers.add),
+      );
+      await tester.pumpAndSettle();
+
+      return answers;
+    }
+
+    /// The point [below] the drawn button.
+    Offset under(WidgetTester tester, String label, double below) =>
+        tester.getRect(button(label)).bottomCenter + Offset(0, below);
+
+    testWidgets('are 48 tall on Android, around the drawn button', (
+      tester,
+    ) async {
+      final List<bool> answers = await open(tester);
+      final Rect drawn = tester.getRect(button('Confirm'));
+      expect(drawn.height, lessThan(48));
+      final double reach = (48 - drawn.height) / 2;
+
+      await tester.tapAt(under(tester, 'Confirm', reach - 1));
+      await tester.pumpAndSettle();
+
+      expect(answers, [true]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('leave the buttons where they were', (tester) async {
+      await open(tester);
+      final Rect android = tester.getRect(button('Confirm'));
+      await tester.tap(button('Cancel'));
+      await tester.pumpAndSettle();
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await open(tester);
+      expect(tester.getRect(button('Confirm')), android);
+      debugDefaultTargetPlatformOverride = null;
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('stay as drawn on iOS', (tester) async {
+      final List<bool> answers = await open(tester);
+
+      await tester.tapAt(under(tester, 'Confirm', 3));
+      await tester.pumpAndSettle();
+
+      expect(answers, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('give a drawn button the touch where two areas overlap', (
+      tester,
+    ) async {
+      Config.set('view.confirm.actions_class', 'flex flex-row justify-end');
+      Config.set('view.confirm.button_cancel_class', 'p-1');
+      Config.set('view.confirm.button_confirm_class', 'p-1');
+      final List<bool> answers = await open(
+        tester,
+        confirmText: 'y',
+        cancelText: 'n',
+      );
+      final Rect no = tester.getRect(button('n'));
+      expect(no.width, lessThan(48));
+      expect(no.right, tester.getRect(button('y')).left);
+
+      // Within the reach of `y`, and drawn as `n`.
+      await tester.tapAt(no.centerRight - const Offset(1, 0));
+      await tester.pumpAndSettle();
+
+      expect(answers, [false]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('confirm label colour', () {

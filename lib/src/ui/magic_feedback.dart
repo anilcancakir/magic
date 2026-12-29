@@ -10,6 +10,7 @@ import '../routing/magic_router.dart';
 import '../facades/config.dart';
 import '../facades/log.dart';
 import 'magic_view_registry.dart';
+import 'touch_target.dart';
 
 /// The Magic Feedback Engine.
 ///
@@ -231,6 +232,8 @@ class MagicFeedback {
   /// Its route is named by [title] for a screen reader to announce, except on
   /// iOS, where the focus moves to the title; a builder registered on
   /// [MagicViewRegistry] names its own dialog.
+  ///
+  /// On Android the two buttons take a touch within 48 by 48 around them.
   static Future<bool> confirm({
     required String title,
     required String message,
@@ -297,42 +300,48 @@ class MagicFeedback {
         // announce. Not on iOS, where the focus lands on the title right after
         // and VoiceOver would read it twice (`AlertDialog` does the same).
         return Center(
-          child: Semantics(
-            role: SemanticsRole.alertDialog,
-            scopesRoute: true,
-            namesRoute: defaultTargetPlatform != TargetPlatform.iOS,
-            explicitChildNodes: true,
-            label: title,
-            child: Material(
-              color: Colors.transparent,
-              child: WDiv(
-                className: containerClass,
-                children: [
-                  WText(title, className: titleClass),
-                  WText(message, className: messageClass),
-                  WDiv(
-                    className: actionsClass,
-                    children: [
-                      WAnchor(
-                        onTap: () => Navigator.of(context).pop(false),
-                        child: WDiv(
-                          className: cancelBtnClass,
-                          child: WText(cancelText),
-                        ),
-                      ),
-                      WAnchor(
-                        onTap: () => Navigator.of(context).pop(true),
-                        child: WDiv(
-                          className: confirmBtnClass,
-                          child: WText(
-                            confirmText,
-                            className: confirmTextClass,
+          child: TouchTargetScope(
+            child: Semantics(
+              role: SemanticsRole.alertDialog,
+              scopesRoute: true,
+              namesRoute: defaultTargetPlatform != TargetPlatform.iOS,
+              explicitChildNodes: true,
+              label: title,
+              child: Material(
+                color: Colors.transparent,
+                child: WDiv(
+                  className: containerClass,
+                  children: [
+                    WText(title, className: titleClass),
+                    WText(message, className: messageClass),
+                    WDiv(
+                      className: actionsClass,
+                      children: [
+                        TouchTarget(
+                          child: WAnchor(
+                            onTap: () => Navigator.of(context).pop(false),
+                            child: WDiv(
+                              className: cancelBtnClass,
+                              child: WText(cancelText),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        TouchTarget(
+                          child: WAnchor(
+                            onTap: () => Navigator.of(context).pop(true),
+                            child: WDiv(
+                              className: confirmBtnClass,
+                              child: WText(
+                                confirmText,
+                                className: confirmTextClass,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
