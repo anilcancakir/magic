@@ -8,12 +8,13 @@ All notable changes to this project will be documented in this file.
 
 - **A class that `implements MagicMiddleware` has to add `handleSync`** (`bool? handleSync() => null;` keeps it as it was); one that extends it needs nothing.
 - **An exhaustive `switch` over `RouteTransition` has to add the `grow` case.**
+- **`package:magic/magic.dart` exports four new names: `ScreenOrientation`, `Orientations`, `GrowOrigin` and `GrowMotion`.** A file that uses a class of its own by one of these names, imported beside magic, no longer compiles: rename yours, or add `hide ScreenOrientation` to the magic import.
 
 ### Added
 
-- **`RouteTransition.grow`: the tapped card grows into its page, and the page shrinks back into it.** Wrap the card in `GrowOrigin(shape:, child:)`. It keeps the back gestures of iOS and Android, is `platform` without a card, and cross-fades under reduced motion. `GrowMotion` sets durations and curves, on `MagicRouter.growMotion` or with `.growMotion()` on a route. **An app that switches exhaustively on `RouteTransition` has to add the `grow` case.** (`lib/src/routing/`) [#502](https://github.com/anilcancakir/magic/issues/502)
+- **`RouteTransition.grow`: the tapped card grows into its page, and the page shrinks back into it.** Wrap the card in `GrowOrigin(shape:, child:)`. It keeps the back gestures of iOS and Android, is `platform` without a card, and cross-fades under reduced motion. `GrowMotion` sets durations and curves, on `MagicRouter.growMotion` or with `.growMotion()` on a route. (`lib/src/routing/`) [#502](https://github.com/anilcancakir/magic/issues/502)
 - **Screen orientation per route.** `routing.orientations` sets the app's default (`'phonePortrait'` holds phones upright and leaves tablets free), `.orientations(Orientations.any)` on a route counts while its page is on top, `ScreenOrientation.acquire(...)` holds one until released, and `ScreenOrientation.fake()` records the requests. An app that names none is never affected, and the web is left alone. **To use it on iOS, `UISupportedInterfaceOrientations` in `Info.plist` has to list the widest set.** (`lib/src/routing/screen_orientation.dart`) [#507](https://github.com/anilcancakir/magic/issues/507)
-- **`MagicMiddleware.handleSync()` answers without waiting, and `MagicRoute.usePendingPage(builder)` draws a page that is waited for.** `handleSync` returns true, false or null to ask `handle`; its default answers true when `handle` is not overridden. **A class that `implements MagicMiddleware` has to add it** (`bool? handleSync() => null;`); one that extends it needs nothing. (`lib/src/http/middleware/magic_middleware.dart`, `lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
+- **`MagicMiddleware.handleSync()` answers without waiting, and `MagicRoute.usePendingPage(builder)` draws a page that is waited for.** `handleSync` returns true, false or null to ask `handle`; its default answers true when `handle` is not overridden. (`lib/src/http/middleware/magic_middleware.dart`, `lib/src/routing/magic_router.dart`) [#501](https://github.com/anilcancakir/magic/issues/501)
 
 ### Changed
 

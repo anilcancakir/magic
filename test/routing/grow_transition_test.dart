@@ -370,6 +370,64 @@ void main() {
     expect(MagicRouter.instance.topLocation, '/');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  for (final (String end, bool closes) in [
+    ('commitBackGesture', true),
+    ('cancelBackGesture', false),
+  ]) {
+    testWidgets('a card that leaves the tree during the drag does not strand '
+        'the gesture ($end)', (tester) async {
+      await boot(tester);
+      await openHalfWay(tester, find.byKey(const Key('card')));
+      await tester.pumpAndSettle();
+
+      await send(tester, 'startBackGesture', 0);
+      place.value = null;
+      await send(tester, 'updateBackGestureProgress', 0.4);
+      await tester.pump();
+      expectBetween(pageRect(tester), card, screen);
+      await send(tester, 'updateBackGestureProgress', 0.6);
+      await tester.pump();
+      await send(tester, end);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(_Page), closes ? findsNothing : findsOneWidget);
+      if (!closes) {
+        expect(pageRect(tester), screen);
+        MagicRoute.back();
+        await tester.pumpAndSettle();
+      }
+      // A navigator that still waits for the gesture to end takes no touch.
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(_Page), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
+  testWidgets('a card that comes back during the drag leaves it to the '
+      'platform', (tester) async {
+    await boot(tester);
+    await openHalfWay(tester, find.byKey(const Key('card')));
+    place.value = null;
+    await tester.pumpAndSettle();
+
+    await send(tester, 'startBackGesture', 0);
+    await send(tester, 'updateBackGestureProgress', 0.4);
+    await tester.pump();
+    place.value = card.topLeft;
+    await tester.pump();
+    await send(tester, 'updateBackGestureProgress', 0.6);
+    await tester.pump();
+    await send(tester, 'commitBackGesture');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(_Page), findsNothing);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byType(_Page), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('a grown page covered by another leaves the back gesture to it', (
     tester,
   ) async {

@@ -80,6 +80,12 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
 
   final GrowOriginState? _origin;
 
+  /// Whether the page moves towards its card, and not as the platform's does.
+  late bool _isGrown = _origin != null;
+
+  /// Where the card was last seen.
+  Rect? _lastCard;
+
   MagicGrowPage<T> get _page => settings as MagicGrowPage<T>;
 
   @override
@@ -142,8 +148,17 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
   ) {
     final GrowOriginState? origin = _origin;
     final bool isStill = origin != null && _asksForLessMotion(context);
-    // A cross-fade needs no card to go to, so it outlasts one.
-    if (origin == null || (!isStill && origin.rect == null)) {
+    // Each way has its own listener for Android's back gesture. Changing it
+    // during one would drop the listener that has to end the gesture, and the
+    // navigator takes no touch until then.
+    final bool isHeld =
+        popGestureInProgress &&
+        Theme.of(context).platform == TargetPlatform.android;
+    if (!isHeld) {
+      // A cross-fade needs no card to go to, so it outlasts one.
+      _isGrown = isStill || origin?.rect != null;
+    }
+    if (origin == null || !_isGrown) {
       return super.buildTransitions(
         context,
         animation,
@@ -205,7 +220,8 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
         ? 1 - motion.reverseCurve!.transform(1 - value)
         : motion.curve.transform(value);
 
-    final Rect? card = origin.rect;
+    // A card that goes while a finger drags the page is still where it goes.
+    final Rect? card = _lastCard = origin.rect ?? _lastCard;
     final RenderObject? area = navigator?.context.findRenderObject();
     if (card == null || area is! RenderBox) return child;
 

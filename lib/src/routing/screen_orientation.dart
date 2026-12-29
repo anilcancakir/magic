@@ -74,7 +74,7 @@ class ScreenOrientation {
 
   static Orientations? _route;
 
-  static final List<({Orientations policy})> _claims = [];
+  static final List<_Claim> _claims = [];
 
   /// What the platform was last asked for, or null before the first time.
   static List<DeviceOrientation>? _sent;
@@ -101,17 +101,12 @@ class ScreenOrientation {
   /// _release();
   /// ```
   static VoidCallback acquire(Orientations policy) {
-    // A record of its own per call: two claims of one policy are two.
-    final claim = (policy: policy);
+    final _Claim claim = _Claim(policy);
     _claims.add(claim);
     _apply();
 
     return () {
-      final int index = _claims.indexWhere((held) => identical(held, claim));
-      if (index < 0) return;
-
-      _claims.removeAt(index);
-      _apply();
+      if (_claims.remove(claim)) _apply();
     };
   }
 
@@ -199,6 +194,14 @@ class ScreenOrientation {
 
     return display.size.shortestSide / display.devicePixelRatio;
   }
+}
+
+/// One call of [ScreenOrientation.acquire]. Compared by identity, so two
+/// claims of one policy are two.
+class _Claim {
+  _Claim(this.policy);
+
+  final Orientations policy;
 }
 
 class _DisplayObserver with WidgetsBindingObserver {
