@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **`MagicRoute.back()` in the frame of a change of the signed-in user now goes back.** After `await Auth.refreshUser()` the popped page came back, and under a layout with a `layoutId` Flutter reported "Duplicate GlobalKey detected in widget tree". The refresh applies a copy of the stack before the navigators have built it; the router now keeps the stack it held when the copy is the same one. (`lib/src/routing/magic_router.dart`) [#506](https://github.com/anilcancakir/magic/issues/506)
 - **A controller notified during a build no longer throws "setState() or markNeedsBuild() called during build".** A `MagicStatefulView`, `renderState`, `MagicSelector`, `MagicBuilder` and `MagicPaginatedListView` rebuild once, after the frame, however often they were told. An app met it when a view mounted with `RefetchesOnMount` called `refreshUI()` before its first `await` while another view of that controller was still on screen. (`lib/src/ui/`, `lib/src/http/magic_controller.dart`) [#503](https://github.com/anilcancakir/magic/issues/503)
 
 ## [1.20.0] - 2026-12-26

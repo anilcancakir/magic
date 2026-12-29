@@ -110,6 +110,9 @@ class MagicRouter {
   /// The built GoRouter instance (lazily created).
   GoRouter? _router;
 
+  /// The stack the delegate held after its last notification.
+  RouteMatchList _heldStack = RouteMatchList.empty;
+
   /// Current route state (for parameter access).
   GoRouterState? _currentState;
 
@@ -3742,6 +3745,7 @@ class MagicRouter {
   void _onRouteChanged() {
     _landedStep = null;
     _shownChanges = _askedChanges;
+    _keepHeldStack();
     _dropRefusedPages();
     _forgetRefusedInStack();
     _followBranches();
@@ -3749,6 +3753,31 @@ class MagicRouter {
 
     _recordLinkedFrom();
     _disownUnreported();
+    _heldStack = _router!.routerDelegate.currentConfiguration;
+  }
+
+  /// Give the delegate back the stack it held, when the one it took is a copy
+  /// of it read from the entry the router already reported.
+  ///
+  /// A refresh, for a changed auth state, decodes the stack from that entry
+  /// into new matches and applies them at once, while the navigators show the
+  /// pages of the matches before until the next frame. A pop in between names
+  /// a match the copy does not hold: nothing is removed, the same stack is
+  /// restored, and the popped page is back, under a navigator key that is
+  /// still in the tree when it lies in a layout.
+  void _keepHeldStack() {
+    final GoRouterDelegate delegate = _router!.routerDelegate;
+    final RouteMatchList taken = delegate.currentConfiguration;
+    if (identical(taken, _heldStack) ||
+        _heldStack.isEmpty ||
+        _isNavigationUnreported) {
+      return;
+    }
+
+    final RouteInformation entry = _router!.routeInformationProvider.value;
+    if (_isInEntry(_heldStack, entry) && _isInEntry(taken, entry)) {
+      delegate.currentConfiguration = _heldStack;
+    }
   }
 
   /// Give up every page's claim to its browser entry when the browser is on
