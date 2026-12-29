@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 
 import 'grow_origin.dart';
+import 'pops_in_front.dart';
 
 /// How a `RouteTransition.grow` page moves.
 ///
@@ -74,7 +75,7 @@ class MagicGrowPage<T> extends Page<T> {
 }
 
 class _MagicGrowPageRoute<T> extends PageRoute<T>
-    with MaterialRouteTransitionMixin<T> {
+    with MaterialRouteTransitionMixin<T>, PopsInFront<T> {
   _MagicGrowPageRoute(MagicGrowPage<T> page, this._origin)
     : super(settings: page);
 
@@ -95,7 +96,7 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
   bool get maintainState => true;
 
   @override
-  bool get popGestureEnabled => _page.swipeBack && super.popGestureEnabled;
+  bool get allowsSwipeBack => _page.swipeBack;
 
   @override
   Duration get transitionDuration =>
@@ -121,7 +122,7 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
   void handleCommitBackGesture() {
     final double left = controller!.value;
     super.handleCommitBackGesture();
-    if (_origin != null && controller!.isAnimating) {
+    if (_isGrown && controller!.isAnimating) {
       controller!.reverse(from: left);
     }
   }
@@ -307,30 +308,11 @@ class _PredictiveBackState extends State<_PredictiveBack>
 
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    if (backEvent.isButtonEvent ||
-        !_isInFront() ||
-        !widget.route.popGestureEnabled) {
+    if (backEvent.isButtonEvent || !widget.route.popGestureEnabled) {
       return false;
     }
 
     widget.route.handleStartBackGesture(progress: 1 - backEvent.progress);
-
-    return true;
-  }
-
-  /// Whether this page is the one on screen. A page on top of a branch's
-  /// navigator is current there while another page covers the layout, or
-  /// while another branch shows.
-  bool _isInFront() {
-    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
-
-    Route<Object?>? route = widget.route;
-    while (route != null) {
-      if (!route.isCurrent) return false;
-
-      final NavigatorState? navigator = route.navigator;
-      route = navigator == null ? null : ModalRoute.of(navigator.context);
-    }
 
     return true;
   }

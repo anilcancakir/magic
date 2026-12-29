@@ -413,6 +413,37 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
+  testWidgets('a page whose card is gone closes as the platform page does', (
+    tester,
+  ) async {
+    Future<double> closing(RouteTransition transition) async {
+      await boot(tester, transition: transition);
+      await tester.tap(find.byKey(const Key('card')));
+      await tester.pump();
+      hidden.value = true;
+      await tester.pumpAndSettle();
+      await send(tester, 'startBackGesture', 0);
+      await send(tester, 'updateBackGestureProgress', 0.6);
+      await tester.pump();
+      await send(tester, 'commitBackGesture');
+      await tester.pump();
+      final double left = ModalRoute.of(tester.element(find.byType(_Page)))!
+          .animation!
+          .value;
+      await tester.pumpAndSettle();
+      expect(find.byType(_Page), findsNothing);
+
+      return left;
+    }
+
+    final double platform = await closing(RouteTransition.platform);
+    await tester.pumpWidget(const SizedBox.shrink());
+    MagicRouter.reset();
+    hidden.value = false;
+
+    expect(await closing(RouteTransition.grow), platform);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('a card that comes back during the drag leaves it to the '
       'platform', (tester) async {
     await boot(tester);
