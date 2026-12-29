@@ -67,7 +67,7 @@ Android, iOS, macOS, Windows, Linux and the web. `Vault` uses the platform's sec
 
 ## Rules for agents
 
-- Import `package:magic/magic.dart` (`package:magic/testing.dart` in tests); everything under `src/` is private.
+- Import `package:magic/magic.dart` (`package:magic/testing.dart` in tests, `package:magic/tinker.dart` for `MagicTinkerIntegration`, `package:magic/cli.dart` for `MagicDowelProvider`); everything under `src/` is private.
 - `await Magic.init(...)` in `main()` before any facade call, and read the router config only after it completes.
 - Set the user model with `Auth.manager.setUserFactory((data) => User.fromMap(data))` in `AppServiceProvider.boot()`, and list `AppServiceProvider` before the auth provider; session restore fails without it.
 - `LaunchServiceProvider` is not registered automatically: `magic:install` adds it, and an app that skipped the installer adds it to the `providers` config. Plugin providers are added by `plugin:install`.

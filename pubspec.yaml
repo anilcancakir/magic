@@ -14,14 +14,15 @@ topics:
 
 # Declared because pub.dev reads the platforms from the imports otherwise, and
 # `app_settings` has no Windows or Linux plugin. `Launch.settings` answers false
-# there without calling it. The web works and is left out: pub.dev holds a
-# package that lists it to WASM, and the two `src/cli/` exports of
-# `lib/magic.dart` reach `dart:io` through `dowel`.
+# there without calling it. pub.dev holds a package that lists the web to WASM,
+# so nothing `lib/magic.dart` reaches may import `dart:io` or `dart:html`
+# without a `dart.library` guard, `dowel` included.
 platforms:
   android:
   ios:
   linux:
   macos:
+  web:
   windows:
 
 environment:

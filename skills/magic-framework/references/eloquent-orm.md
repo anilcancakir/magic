@@ -176,6 +176,7 @@ enum MonitorStatus { up, down, paused }
 - A calendar day never goes under them: east of UTC it is stored as the day before. Use `'date'`.
 - A text `Carbon.parse` cannot read throws on read and on write. A number throws in the class and is kept by `'datetime'`.
 - A text without a zone is local time; a text with `Z` or an offset is that instant. `Carbon.parse` itself keeps such a text in UTC.
+- A value read is a `Carbon` in the device's zone: to send it or query with it use `UtcDateTimeCast.textOf(value)`, not `toIso8601String()`, and compare instants with `compareTo`.
 - `HasTimestamps` writes `created_at` and `updated_at` this way with or without a cast.
 - Laravel does not convert the text to `app.timezone` and drops the milliseconds: set `app.timezone` to UTC, and use a column precision of 3 with `$dateFormat = 'Y-m-d H:i:s.v'` where milliseconds decide.
 - A strict server rule (`date_format:Y-m-d\TH:i:s`) answers 422: take both forms, `date` or `date_format:Y-m-d\TH:i:s,Y-m-d\TH:i:s.v\Z`.
