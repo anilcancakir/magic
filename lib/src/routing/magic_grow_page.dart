@@ -109,6 +109,17 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
   DelegatedTransitionBuilder? get delegatedTransition =>
       _origin == null ? super.delegatedTransition : null;
 
+  /// Flutter shrinks a committed back gesture from full size again; a grown
+  /// page goes on from where the finger left it.
+  @override
+  void handleCommitBackGesture() {
+    final double left = controller!.value;
+    super.handleCommitBackGesture();
+    if (_origin != null && controller!.isAnimating) {
+      controller!.reverse(from: left);
+    }
+  }
+
   /// A platform that asks for no animations runs one at a twentieth of its
   /// length, which would leave no cross-fade to see.
   @override
@@ -130,7 +141,9 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
     Widget child,
   ) {
     final GrowOriginState? origin = _origin;
-    if (origin == null || origin.rect == null) {
+    final bool isStill = origin != null && _asksForLessMotion(context);
+    // A cross-fade needs no card to go to, so it outlasts one.
+    if (origin == null || (!isStill && origin.rect == null)) {
       return super.buildTransitions(
         context,
         animation,
@@ -139,7 +152,6 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
       );
     }
 
-    final bool isStill = _asksForLessMotion(context);
     final Widget grown = AnimatedBuilder(
       animation: animation,
       child: child,
@@ -280,12 +292,29 @@ class _PredictiveBackState extends State<_PredictiveBack>
   @override
   bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     if (backEvent.isButtonEvent ||
-        !widget.route.isCurrent ||
+        !_isInFront() ||
         !widget.route.popGestureEnabled) {
       return false;
     }
 
     widget.route.handleStartBackGesture(progress: 1 - backEvent.progress);
+
+    return true;
+  }
+
+  /// Whether this page is the one on screen. A page on top of a branch's
+  /// navigator is current there while another page covers the layout, or
+  /// while another branch shows.
+  bool _isInFront() {
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
+
+    Route<Object?>? route = widget.route;
+    while (route != null) {
+      if (!route.isCurrent) return false;
+
+      final NavigatorState? navigator = route.navigator;
+      route = navigator == null ? null : ModalRoute.of(navigator.context);
+    }
 
     return true;
   }

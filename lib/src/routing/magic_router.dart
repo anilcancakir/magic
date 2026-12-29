@@ -327,6 +327,10 @@ class MagicRouter {
   /// notifier a test would have to release with [reset].
   late final ValueNotifier<int> _branchOpenings = ValueNotifier<int>(0);
 
+  /// Counts the stacks [_keepHeldStack] put back, so pages and layouts draw
+  /// again: go_router keeps the pages it built for an equal stack.
+  late final ValueNotifier<int> _stackRestores = ValueNotifier<int>(0);
+
   /// active route collector stack for group layouts.
   final List<List<RouteDefinition>> _collectionStack = [];
 
@@ -792,12 +796,15 @@ class MagicRouter {
           // The page is named here: with only a `builder` go_router picks a
           // `MaterialPage` or a `NoTransitionPage` by looking for a
           // `MaterialApp`, and go_router 18 recognises material_ui's alone.
-          pageBuilder: (context, state, shellChild) {
-            final shell = layout.builder(shellChild);
-            if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+          pageBuilder: (context, state, shellChild) => _buildShellPage(
+            _drawnAgainOnRestore(() {
+              final shell = layout.builder(shellChild);
+              if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
 
-            return _buildShellPage(shell, state);
-          },
+              return shell;
+            }),
+            state,
+          ),
           routes: pages
               .map(
                 (child) => _buildGoRoute(
@@ -822,6 +829,11 @@ class MagicRouter {
 
     return goRoutes;
   }
+
+  /// The layout [build] makes, made again when [_keepHeldStack] put a stack
+  /// back.
+  Widget _drawnAgainOnRestore(Widget Function() build) =>
+      ListenableBuilder(listenable: _stackRestores, builder: (_, _) => build());
 
   /// The page a [shell] sits in on the root navigator.
   Page<void> _buildShellPage(Widget shell, GoRouterState state) {
@@ -858,23 +870,28 @@ class MagicRouter {
       ],
       pageBuilder: (context, state, navigationShell) {
         bool isInStack() => _router != null && _isInStack(state.pageKey);
-        final shell = layout.builder(
-          BranchPlace(
-            stackChanges: Listenable.merge([_router?.routerDelegate]),
-            isInStack: isInStack,
-            isOnTop: () => _topRootPageKey == state.pageKey,
-            child: BranchHost(
-              key: (navigationShell.route as BranchedShellRoute).hostKey,
-              shell: navigationShell,
-              authState: () => _authState ??= _resolveAuthRefreshListenable(),
+        Widget buildLayout() {
+          final shell = layout.builder(
+            BranchPlace(
+              stackChanges: Listenable.merge([_router?.routerDelegate]),
               isInStack: isInStack,
-              onMounted: () =>
-                  _forgetBranches(navigationShell.route as BranchedShellRoute),
-              onDropped: _forgetBranches,
+              isOnTop: () => _topRootPageKey == state.pageKey,
+              child: BranchHost(
+                key: (navigationShell.route as BranchedShellRoute).hostKey,
+                shell: navigationShell,
+                authState: () => _authState ??= _resolveAuthRefreshListenable(),
+                isInStack: isInStack,
+                onMounted: () => _forgetBranches(
+                  navigationShell.route as BranchedShellRoute,
+                ),
+                onDropped: _forgetBranches,
+              ),
             ),
-          ),
-        );
-        if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+          );
+          if (kDebugMode) _checkDuplicateShell(slot, layout.id, shell);
+
+          return shell;
+        }
 
         return _buildShellPage(
           MagicShell(
@@ -883,7 +900,7 @@ class MagicRouter {
               navigationShell.route as BranchedShellRoute,
               index,
             ),
-            child: shell,
+            child: _drawnAgainOnRestore(buildLayout),
           ),
           state,
         );
@@ -3818,6 +3835,7 @@ class MagicRouter {
     final RouteInformation entry = _router!.routeInformationProvider.value;
     if (_isInEntry(_heldStack, entry) && _isInEntry(taken, entry)) {
       delegate.currentConfiguration = _heldStack;
+      _stackRestores.value++;
     }
   }
 
@@ -3873,6 +3891,7 @@ class MagicRouter {
     _instance?._router?.dispose();
     _instance?._refreshSignal?.dispose();
     _instance?._branchOpenings.dispose();
+    _instance?._stackRestores.dispose();
     _instance?._routes.clear();
     _instance?._layouts.clear();
     _instance?._notFoundRoute = null;
@@ -3986,8 +4005,11 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
   void initState() {
     super.initState();
     _magic._branchOpenings.addListener(_runWhenOpenedAgain);
+    _magic._stackRestores.addListener(_drawAgain);
     _askAtOnce();
   }
+
+  void _drawAgain() => setState(() {});
 
   /// Take the answers the middleware have without waiting, in the frame that
   /// mounts the page, and wait for the rest from the first one that has none.
@@ -4029,6 +4051,7 @@ class _MiddlewareGuardState extends State<_MiddlewareGuard> {
   @override
   void dispose() {
     _magic._branchOpenings.removeListener(_runWhenOpenedAgain);
+    _magic._stackRestores.removeListener(_drawAgain);
     super.dispose();
   }
 

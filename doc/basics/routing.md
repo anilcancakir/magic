@@ -884,7 +884,7 @@ GrowOrigin(
 );
 ```
 
-A tap names the card for the next page only: the next touch anywhere, or a navigation that opens another kind of page, forgets it. Without a card (a deep link, a cold start, an activation from the keyboard or a screen reader, or a card that has left the tree by the time the page closes) the route is `platform`. Under reduced motion it cross-fades.
+A tap names the card for the next page only: the next touch anywhere, a navigation that opens another kind of page, or one second without a page forgets it, so an `onTap` that awaits longer than that before navigating gets the platform's transition. Without a card (a deep link, a cold start, an activation from the keyboard or a screen reader, or a card that has left the tree by the time the page closes) the route is `platform`. Under reduced motion a page opened from a card cross-fades, also once the card is gone.
 
 The motion is yours: set `MagicRouter.instance.growMotion` once for the app, or `.growMotion()` on one route.
 

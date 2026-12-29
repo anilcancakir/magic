@@ -53,6 +53,48 @@ void main() {
   }
 
   for (final bool layouts in <bool>[true, false]) {
+    testWidgets('a refresh draws the new user on every open page, '
+        'layouts: $layouts', (tester) async {
+      Auth.fake(user: _User('A')).refreshUserUsing(() => _User('B'));
+      Widget name(String of) =>
+          Text('$of ${Auth.user<_User>()!.getAttribute('name')}');
+      void routes() {
+        MagicRoute.page('/', () => name('home'));
+        MagicRoute.page('/edit', () => name('edit'));
+      }
+
+      layouts
+          ? MagicRoute.group(
+              layoutId: 'shell',
+              layout: (Widget child) => Column(
+                children: [
+                  name('layout'),
+                  Expanded(child: child),
+                ],
+              ),
+              routes: routes,
+            )
+          : routes();
+      await tester.pumpWidget(
+        WidgetsApp.router(
+          color: const Color(0xFFFFFFFF),
+          routerConfig: MagicRouter.instance.routerConfig,
+        ),
+      );
+      await tester.pumpAndSettle();
+      MagicRoute.push('/edit');
+      await tester.pumpAndSettle();
+
+      await Auth.refreshUser<_User>();
+      await tester.pumpAndSettle();
+
+      expect(find.text('edit B'), findsOneWidget);
+      if (layouts) expect(find.text('layout B'), findsOneWidget);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+      expect(find.text('home B'), findsOneWidget);
+    });
+
     for (final bool frame in <bool>[false, true]) {
       testWidgets('back(), layouts: $layouts, a frame between: $frame', (
         tester,

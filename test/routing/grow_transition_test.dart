@@ -17,10 +17,11 @@ void main() {
     Magic.flush();
     MagicRouter.reset();
     Kernel.flush();
+    Log.fake();
     place = ValueNotifier<Offset?>(card.topLeft);
   });
 
-  Widget home() => Stack(
+  Widget home([String target = '/item']) => Stack(
     children: [
       ValueListenableBuilder<Offset?>(
         valueListenable: place,
@@ -31,7 +32,7 @@ void main() {
                 top: at.dy,
                 child: GrowOrigin(
                   child: GestureDetector(
-                    onTap: () => MagicRoute.to('/item'),
+                    onTap: () => MagicRoute.to(target),
                     child: const ColoredBox(
                       key: Key('card'),
                       color: Color(0xFF0000FF),
@@ -47,7 +48,11 @@ void main() {
         child: GrowOrigin(
           child: GestureDetector(
             onTap: () {},
-            child: const SizedBox(key: Key('inert'), width: 40, height: 40),
+            child: const ColoredBox(
+              key: Key('inert'),
+              color: Color(0xFF00FF00),
+              child: SizedBox(width: 40, height: 40),
+            ),
           ),
         ),
       ),
@@ -79,6 +84,53 @@ void main() {
 
   Rect pageRect(WidgetTester tester) =>
       tester.getRect(find.byKey(const Key('page')));
+
+  /// What Android sends while a back gesture is under way.
+  Future<void> send(WidgetTester tester, String method, [double? progress]) =>
+      tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.backGesture.name,
+        SystemChannels.backGesture.codec.encodeMethodCall(
+          MethodCall(method, <String, Object>{
+            if (progress != null) ...{
+              'touchOffset': <double>[5, 300],
+              'progress': progress,
+              'swipeEdge': 0,
+            },
+          }),
+        ),
+        (_) {},
+      );
+
+  /// A layout with two branches, the first of which holds the card and the
+  /// page it grows into, and `/top` over the layout.
+  Future<void> bootBranches(WidgetTester tester) async {
+    MagicRoute.group(
+      layoutId: 'tabs',
+      branches: ['/list', '/b'],
+      layout: (Widget child) => child,
+      routes: () {
+        MagicRoute.page('/list', () => home('/list/item'));
+        MagicRoute.page('/list/item', () => const _Page())
+            .transition(RouteTransition.grow)
+            .growMotion(
+              const GrowMotion(duration: duration, curve: Curves.linear),
+            );
+        MagicRoute.page('/b', () => const Text('tab b'));
+      },
+    );
+    MagicRoute.page(
+      '/top',
+      () => const SizedBox.expand(key: Key('top')),
+    ).stacked();
+    await tester.pumpWidget(
+      MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+    );
+    await tester.pumpAndSettle();
+    MagicRoute.to('/list');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card')));
+    await tester.pumpAndSettle();
+  }
 
   /// The push of [by] a finder, stopped half way.
   Future<void> openHalfWay(WidgetTester tester, Finder by) async {
@@ -205,6 +257,17 @@ void main() {
       await expectPlatformPush(tester);
     });
 
+    testWidgets('not one opened by code later, after a tap that opened '
+        'nothing', (tester) async {
+      await boot(tester);
+      await tester.tap(find.byKey(const Key('inert')));
+      await tester.pump(const Duration(seconds: 2));
+
+      MagicRoute.to('/item');
+
+      await expectPlatformPush(tester);
+    });
+
     testWidgets('not one a later touch opens', (tester) async {
       await boot(tester);
       await tester.tap(find.byKey(const Key('inert')));
@@ -289,33 +352,83 @@ void main() {
     await openHalfWay(tester, find.byKey(const Key('card')));
     await tester.pumpAndSettle();
 
-    Future<void> send(String method, [double? progress]) =>
-        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-          SystemChannels.backGesture.name,
-          SystemChannels.backGesture.codec.encodeMethodCall(
-            MethodCall(method, <String, Object>{
-              if (progress != null) ...{
-                'touchOffset': <double>[5, 300],
-                'progress': progress,
-                'swipeEdge': 0,
-              },
-            }),
-          ),
-          (_) {},
-        );
-
-    await send('startBackGesture', 0);
-    await send('updateBackGestureProgress', 0.5);
+    await send(tester, 'startBackGesture', 0);
+    await send(tester, 'updateBackGestureProgress', 0.8);
     await tester.pump();
 
-    expectBetween(pageRect(tester), card, screen);
+    final Rect dragged = pageRect(tester);
+    expectBetween(dragged, card, screen);
 
-    await send('commitBackGesture');
+    // It goes on from where the finger left it.
+    await send(tester, 'commitBackGesture');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(pageRect(tester).width, lessThanOrEqualTo(dragged.width));
     await tester.pumpAndSettle();
 
     expect(find.byType(_Page), findsNothing);
     expect(MagicRouter.instance.topLocation, '/');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a grown page covered by another leaves the back gesture to it', (
+    tester,
+  ) async {
+    await bootBranches(tester);
+    MagicRoute.push('/top');
+    await tester.pumpAndSettle();
+
+    await send(tester, 'startBackGesture', 0);
+    await send(tester, 'updateBackGestureProgress', 0.5);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await send(tester, 'commitBackGesture');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('top')), findsNothing);
+    expect(find.byType(_Page), findsOneWidget);
+    expect(MagicRouter.instance.topLocation, '/list/item');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a grown page in a hidden branch takes no back gesture', (
+    tester,
+  ) async {
+    await bootBranches(tester);
+    MagicRoute.to('/b');
+    await tester.pumpAndSettle();
+
+    await send(tester, 'startBackGesture', 0);
+    await send(tester, 'commitBackGesture');
+    await tester.pumpAndSettle();
+    MagicRoute.to('/list/item');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(_Page), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('under reduced motion a card that left the tree still '
+      'cross-fades', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(
+          disableAnimations: true,
+          reduceMotion: true,
+        );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await boot(tester);
+    await openHalfWay(tester, find.byKey(const Key('card')));
+    await tester.pumpAndSettle();
+
+    place.value = null;
+    await tester.pump();
+    MagicRoute.back();
+    await tester.pump();
+    await tester.pump(duration ~/ 2);
+
+    expect(pageRect(tester), screen);
+    await tester.pumpAndSettle();
+    expect(find.byType(_Page), findsNothing);
+  });
 
   testWidgets('a page pushed over a layout with branches grows too', (
     tester,

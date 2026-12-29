@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart' show internal;
@@ -12,8 +14,10 @@ import 'package:meta/meta.dart' show internal;
 /// ```
 ///
 /// A tap on [child] names it for the next page that opens. The next touch
-/// anywhere, or a navigation that opens another kind of page, forgets it, so a
-/// page opened later from elsewhere never grows from this card. An activation
+/// anywhere, a navigation that opens another kind of page, or one second
+/// without a page forgets it, so a page opened later from elsewhere never grows
+/// from this card: an `onTap` that awaits longer than that before navigating
+/// gets the platform's transition. An activation
 /// without a pointer (a keyboard, a screen reader) names nothing, and the page
 /// then takes the platform's transition.
 ///
@@ -41,6 +45,9 @@ class GrowOrigin extends StatefulWidget {
 class GrowOriginState extends State<GrowOrigin> {
   static GrowOriginState? _tapped;
 
+  /// Forgets a tap that opened nothing.
+  static Timer? _expiry;
+
   Offset? _down;
 
   /// The origin tapped last, which is then forgotten: one page grows from it.
@@ -65,6 +72,7 @@ class GrowOriginState extends State<GrowOrigin> {
     if (_tapped == null) return;
 
     _tapped = null;
+    _expiry?.cancel();
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onAnyPointer);
   }
 
@@ -74,15 +82,18 @@ class GrowOriginState extends State<GrowOrigin> {
 
   /// Where the card is now, in global coordinates, or null once it is gone.
   Rect? get rect {
-    if (!mounted) return null;
+    if (!_isActive) return null;
 
     final RenderObject? box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
 
     // An offstage subtree and a list item kept alive out of view keep their
-    // size, and are not there to shrink into.
+    // size, and are not there to shrink into. An ancestor inserted in this
+    // frame has no size yet to place the card by.
     for (RenderObject node = box; node.parent != null; node = node.parent!) {
-      if (!node.parent!.paintsChild(node)) return null;
+      final RenderObject parent = node.parent!;
+      if (parent is RenderBox && !parent.hasSize) return null;
+      if (!parent.paintsChild(node)) return null;
     }
 
     return MatrixUtils.transformRect(
@@ -103,7 +114,24 @@ class GrowOriginState extends State<GrowOrigin> {
 
     _forget();
     _tapped = this;
+    _expiry = Timer(const Duration(seconds: 1), _forget);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onAnyPointer);
+  }
+
+  /// Whether the card is in the tree. A state taken out of it in this frame is
+  /// still mounted, and has no render object to ask.
+  bool _isActive = true;
+
+  @override
+  void activate() {
+    super.activate();
+    _isActive = true;
+  }
+
+  @override
+  void deactivate() {
+    _isActive = false;
+    super.deactivate();
   }
 
   @override

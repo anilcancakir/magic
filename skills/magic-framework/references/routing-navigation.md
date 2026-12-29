@@ -309,7 +309,7 @@ GrowOrigin(
 );
 ```
 
-Only a pointer tap names the card; the next touch, or a navigation that opens another page, forgets it. `MagicRouter.instance.growMotion` (`duration`, `reverseDuration`, `curve`, `reverseCurve`, `contentCurve`) is the app-wide motion.
+Only a pointer tap names the card; the next touch, a navigation that opens another page, or one second without a page forgets it, so navigate before awaiting anything slow. `MagicRouter.instance.growMotion` (`duration`, `reverseDuration`, `curve`, `reverseCurve`, `contentCurve`) is the app-wide motion.
 
 ```dart
 MagicRoute.page('/modal', () => ModalPage())
