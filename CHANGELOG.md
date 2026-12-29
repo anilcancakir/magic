@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-30
+
 ### BREAKING
 
 Each change, how to find it in an app and what to do with stored rows: [Upgrade Guide](https://anilcancakir.com/magic/docs/getting-started/upgrade) (`doc/getting-started/upgrade.md`).

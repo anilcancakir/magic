@@ -145,10 +145,11 @@ WHERE written_at LIKE '____-__-__T__:__:__';
 UPDATE notes SET written_at = strftime('%Y-%m-%dT%H:%M:%fZ', written_at, 'utc')
 WHERE written_at GLOB '????-??-??[T ]??:??*'
   AND written_at NOT LIKE '%Z'
-  AND written_at NOT GLOB '*[+-][0-9][0-9]:[0-9][0-9]';
+  AND written_at NOT GLOB '*[+-][0-9][0-9]:[0-9][0-9]'
+  AND strftime('%Y-%m-%dT%H:%M:%fZ', written_at, 'utc') IS NOT NULL;
 ```
 
-It also takes the bare forms with a fraction, which a query builder writes when it binds a `DateTime`: pass `UtcDateTimeCast.textOf(moment)` to `insert` and `update` too, or new ones keep arriving. It reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart. A migration's `up()` is synchronous and does not wait, so keep this loop out of it: `await` it at startup, once the database is ready and before `runApp()`.
+The last condition leaves a text SQLite cannot read, such as one ending in `+0000`, as it is instead of emptying it. The statement also takes the bare forms with a fraction, which a query builder writes when it binds a `DateTime`: pass `UtcDateTimeCast.textOf(moment)` to `insert` and `update` too, or new ones keep arriving. It reads each text in the zone SQLite runs in. Where SQLite does not know it, as can happen on the web, convert in Dart. A migration's `up()` is synchronous and does not wait, so keep this loop out of it: `await` it at startup, once the database is ready and before `runApp()`.
 
 ```dart
 final store = Magic.make<LocalModelStore>('local_model_store');
