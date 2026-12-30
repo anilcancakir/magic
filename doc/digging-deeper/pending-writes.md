@@ -268,7 +268,7 @@ expect(queue.writes.single.refused, isFalse);
 | Two instances over one `store` | Keep one: they would write over each other |
 | No `resume()` after a restart | What the last run left is not read until `resume()` or another change |
 | Server keys that live exactly `ttl` | Keep them a day longer at least |
-| `Cache.flush()` with writes waiting | It deletes them; `forget` the keys you mean instead |
+| `Cache.flush()` with writes waiting | It deletes them; call `Cache.forget(key)` for the other keys instead |
 | Calling a disposed queue | `hold`, `replace`, `drop` and `takeBack` throw a `StateError` when they would write |
 
 <a name="related-documentation"></a>
