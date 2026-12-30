@@ -227,6 +227,8 @@ await Auth.logout();
 2. A refusal stores nothing under the key.
 3. Keys live at least as long as `ttl`.
 
+A server that answers 409 or 425 while the first try under a key is still in progress breaks the first point: the write would be marked refused although it may be stored. Keep those statuses with [`judge`](#sending).
+
 <a name="testing"></a>
 ## Testing
 

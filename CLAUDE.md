@@ -59,7 +59,7 @@ lib/
     ├── facades/             # Auth Cache Config Event Gate Http Lang Launch Log Route Session Storage Vault
     ├── auth/  policies/     # AuthManager, guards (Bearer/Basic/ApiKey), events; Policy
     ├── database/            # eloquent/ base Model, casts, HasTimestamps, InteractsWithPersistence; contracts/ LocalModelStore
-    ├── data/                # Repository and RepositoryQuery (row caches)
+    ├── data/                # Repository and RepositoryQuery (row caches), PendingWrites (unanswered writes)
     ├── actions/  forms/     # MagicAction, RunsActions; MagicFormObject
     ├── http/                # MagicController, middleware pipeline, Kernel
     ├── concerns/            # ValidatesRequests mixin (import from here, not http/)

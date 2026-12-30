@@ -138,8 +138,10 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// Bumped by [forget] and [dispose]: a pass begun before sends nothing more.
   int _epoch = 0;
 
+  /// Whether [resume] was called, so a reset goes on sending.
   bool _resumed = false;
 
+  /// Nothing is notified or started once this is true.
   bool _disposed = false;
 
   Timer? _timer;
@@ -150,8 +152,10 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// The keys the running pass has tried.
   final Set<String> _tried = <String>{};
 
+  /// Whether the running pass stored a write, which is what [onSent] follows.
   bool _stored = false;
 
+  /// The running pass, null between passes.
   Future<void>? _pass;
 
   /// Ends when the step under way does; every change of the rows and of the
