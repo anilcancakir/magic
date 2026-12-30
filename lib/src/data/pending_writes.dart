@@ -10,6 +10,7 @@ import '../facades/log.dart';
 import '../foundation/magic.dart';
 import '../session/session_scope.dart';
 import '../session/session_scoped.dart';
+import '../support/str.dart';
 import '../validation/exceptions/validation_exception.dart';
 import 'pending_write.dart';
 
@@ -134,6 +135,9 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// From the first [resume] or [hold] until [forget] or [dispose].
   bool _inUse = false;
 
+  /// Bumped by [forget] and [dispose]: a pass begun before sends nothing more.
+  int _epoch = 0;
+
   bool _resumed = false;
 
   bool _disposed = false;
@@ -194,6 +198,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
           key: key,
           input: input,
           heldAt: at < 0 ? DateTime.now() : _rows[at].heldAt,
+          version: Str.uuid(),
         );
         final List<_Row<T>> next = List<_Row<T>>.of(_rows);
         at < 0 ? next.add(row) : next[at] = row;
@@ -244,7 +249,12 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         throw StateError('replace() needs a refused write.');
       }
 
-      final _Row<T> row = _Row<T>(key: key, input: input, heldAt: old.heldAt);
+      final _Row<T> row = _Row<T>(
+        key: key,
+        input: input,
+        heldAt: old.heldAt,
+        version: Str.uuid(),
+      );
       final List<_Row<T>> next = <_Row<T>>[
         for (final _Row<T> other in _rows) identical(other, old) ? row : other,
       ];
@@ -261,7 +271,9 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
       final _Row<T>? row = _own(key);
       if (row == null) return;
 
-      await _change(_without(row), _owner!);
+      if (await _change(_without(row), _owner!)) {
+        _holding.remove(key)?.cancel();
+      }
     });
     _arm();
   }
@@ -303,6 +315,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// timer or listener behind.
   Future<void> forget() {
     _stop();
+    _epoch++;
 
     return _inTurn(() async {
       _rows = <_Row<T>>[];
@@ -337,6 +350,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    _epoch++;
     _stop();
     SessionScope.unregister(this);
     super.dispose();
@@ -351,19 +365,21 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   }
 
   Future<void> _run() async {
+    final int epoch = _epoch;
     _tried.clear();
     _stored = false;
     try {
       while (true) {
         final (_Row<T>, String)? step = await _inTurn(_next);
-        if (step == null || await _attempt(step.$1, step.$2)) break;
+        if (step == null || epoch != _epoch) break;
+        if (await _attempt(step.$1, step.$2)) break;
       }
     } finally {
       final bool stored = _stored;
       // Cleared before onSent, which may well call flush().
       _pass = null;
       _arm();
-      if (stored) await onSent();
+      if (stored && !_disposed) await onSent();
     }
   }
 
@@ -378,6 +394,8 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
 
     for (final _Row<T> row in _rows) {
       if (row.refused || _holding.containsKey(row.key)) continue;
+      // A version of the app that dropped its hook must not store it again.
+      if (row.takenBack && undo == null) continue;
       if (_tried.add(row.key)) return (row, owner);
     }
 
@@ -389,6 +407,8 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     if (!_stillOwns(owner)) return true;
     if (_find(sent) == null) return false;
 
+    // After an await only the identity is read outside a turn: a reset may be
+    // reading the device, and the steps below wait for it.
     final PendingWrite<T> write = sent.write;
     final O answer;
     try {
@@ -396,7 +416,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     } catch (error) {
       return _failed(sent, owner, error);
     }
-    if (!_stillOwns(owner)) return true;
+    if (SessionScope.identity() != owner) return true;
 
     // Decided in turn, so a takeBack() either finds the row gone or is seen.
     final bool takenBack = await _inTurn(() async {
@@ -407,7 +427,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
       return false;
     });
     if (!takenBack) return false;
-    if (!_stillOwns(owner)) return true;
+    if (SessionScope.identity() != owner) return true;
 
     try {
       await undo!(write, answer);
@@ -421,7 +441,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// What a send or an undo that threw [error] does to [sent]. True ends the
   /// pass.
   Future<bool> _failed(_Row<T> sent, String owner, Object error) async {
-    if (!_stillOwns(owner)) return true;
+    if (SessionScope.identity() != owner) return true;
 
     final PendingWriteVerdict verdict = judge(error);
     if (verdict == PendingWriteVerdict.refuse) {
@@ -449,15 +469,19 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         if (!identical(other, held)) other else ?next,
     ];
     _notify();
-    await _save(_rows, owner);
+    final String? sealed = await _seal(_rows, owner);
+    if (SessionScope.identity() == owner) await _put(sealed);
   }
 
   /// Saves [next] as [owner]'s payload and only then takes it into memory, so
   /// a failure changes nothing. False when the identity moved meanwhile.
   Future<bool> _change(List<_Row<T>> next, String owner) async {
+    final String? sealed = await _seal(next, owner);
+    if (SessionScope.identity() != owner) return false;
+
     final Object? previous = Cache.get(store);
     try {
-      if (!await _save(next, owner)) return false;
+      await _put(sealed);
     } catch (_) {
       // A driver may keep a value it then failed to save, so the old one goes
       // back. The caller hears the first failure, not this one's.
@@ -474,13 +498,11 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     return true;
   }
 
-  Future<bool> _save(List<_Row<T>> rows, String owner) async {
-    if (rows.isEmpty) {
-      await Cache.forget(store);
-      return true;
-    }
+  /// The payload of [rows], or null when there is none to keep.
+  Future<String?> _seal(List<_Row<T>> rows, String owner) async {
+    if (rows.isEmpty) return null;
 
-    final String sealed = await seal(
+    return seal(
       jsonEncode(<String, dynamic>{
         'identity': owner,
         'writes': <Map<String, dynamic>>[
@@ -488,11 +510,10 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         ],
       }),
     );
-    if (SessionScope.identity() != owner) return false;
-
-    await Cache.put(store, sealed, ttl: ttl);
-    return true;
   }
+
+  Future<void> _put(String? sealed) =>
+      sealed == null ? Cache.forget(store) : Cache.put(store, sealed, ttl: ttl);
 
   Future<void> _load() async {
     if (_read) return;
@@ -563,10 +584,11 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     return null;
   }
 
-  /// The row holding the same input as [sent], however it was marked since.
+  /// The row holding the same input as [sent], however it was marked since and
+  /// whether or not it was read from the device again.
   _Row<T>? _find(_Row<T> sent) {
     for (final _Row<T> row in _rows) {
-      if (identical(row.version, sent.version)) return row;
+      if (row.key == sent.key && row.version == sent.version) return row;
     }
 
     return null;
@@ -649,12 +671,12 @@ class _Row<T> {
     required this.key,
     required this.input,
     required this.heldAt,
+    required this.version,
     this.takenBack = false,
     this.refused = false,
     this.refusal,
     this.errors = const <String, String>{},
-    Object? version,
-  }) : version = version ?? Object();
+  });
 
   /// Throws on a row of another shape, and whatever [fromMap] throws.
   factory _Row.fromJson(
@@ -665,6 +687,7 @@ class _Row<T> {
       key: json['key'] as String,
       input: fromMap(json['input'] as Map<String, dynamic>),
       heldAt: DateTime.parse(json['held_at'] as String).toLocal(),
+      version: json['version'] as String,
       takenBack: json['taken_back'] as bool,
       refused: json['refused'] as bool,
       refusal: json['refusal'] as String?,
@@ -684,7 +707,7 @@ class _Row<T> {
   final Map<String, String> errors;
 
   /// New with every input, kept when the row is only marked.
-  final Object version;
+  final String version;
 
   PendingWrite<T> get write => PendingWrite<T>(
     key: key,
@@ -706,11 +729,7 @@ class _Row<T> {
   _Row<T> refuse(Object error) {
     final Map<String, String> fields = switch (error) {
       ValidationException() => error.errors,
-      ActionRequestFailed(:final response?) => <String, String>{
-        for (final MapEntry<String, List<String>> field
-            in response.errors.entries)
-          if (field.value.isNotEmpty) field.key: field.value.first,
-      },
+      ActionRequestFailed(:final response?) => _textErrors(response.data),
       _ => const <String, String>{},
     };
     final String? sentence = error is ActionRequestFailed
@@ -728,8 +747,23 @@ class _Row<T> {
     );
   }
 
+  /// The first message per field of a Laravel error bag. Read from the body,
+  /// since `MagicResponse.errors` throws on a list that holds anything else.
+  static Map<String, String> _textErrors(Object? body) {
+    final Object? errors = body is Map<String, dynamic> ? body['errors'] : null;
+    if (errors is! Map<String, dynamic>) return const <String, String>{};
+
+    return <String, String>{
+      for (final MapEntry<String, dynamic> field in errors.entries)
+        if (field.value case final List<dynamic> messages)
+          if (messages.whereType<String>().firstOrNull case final String first)
+            field.key: first,
+    };
+  }
+
   Map<String, dynamic> toJson(Map<String, dynamic> input) => <String, dynamic>{
     'key': key,
+    'version': version,
     'input': input,
     'held_at': heldAt.toUtc().toIso8601String(),
     'taken_back': takenBack,

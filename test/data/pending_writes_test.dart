@@ -29,6 +29,12 @@ class _Queue extends PendingWrites<String, String> {
   /// Makes [unseal] answer null, the way a lost key does.
   bool keyLost = false;
 
+  /// Keeps [unseal] from answering until it completes.
+  Completer<void>? slow;
+
+  /// Thrown by [seal] while set.
+  Object? unsealable;
+
   /// Inputs whose [fromMap] throws.
   final Set<String> unreadable = <String>{};
 
@@ -59,11 +65,16 @@ class _Queue extends PendingWrites<String, String> {
   }
 
   @override
-  Future<String> seal(String plain) async =>
-      'sealed:${base64Encode(utf8.encode(plain))}';
+  Future<String> seal(String plain) async {
+    final Object? error = unsealable;
+    if (error != null) throw error;
+
+    return 'sealed:${base64Encode(utf8.encode(plain))}';
+  }
 
   @override
   Future<String?> unseal(String sealed) async {
+    await slow?.future;
     final Object? error = locked;
     if (error != null) throw error;
     if (keyLost) return null;
@@ -565,6 +576,126 @@ void main() {
       final String logged = log.entries.map((e) => e.message).join('\n');
       expect(logged, contains('StateError'));
       expect(logged, isNot(contains('secret')));
+    });
+  });
+
+  group('a pass met by something else', () {
+    test('refuses on field errors that are not text', () async {
+      final _Queue queue = make();
+      queue.onSend = (PendingWrite<String> write) async {
+        if (write.key == 'a') {
+          throw _refused(422, <String, dynamic>{
+            'errors': <String, dynamic>{
+              'text': <Object>[
+                <String, String>{'code': 'x'},
+              ],
+              'day': <Object>['Closed.'],
+            },
+          });
+        }
+
+        return 'stored';
+      };
+      await hold(queue, 'a');
+      await hold(queue, 'b');
+
+      await queue.flush();
+
+      expect(_held(queue), <String>['a']);
+      expect(queue.writes.single.errors, <String, String>{'day': 'Closed.'});
+    });
+
+    for (final bool slow in <bool>[false, true]) {
+      test('keeps the answer of a send a reset met (slow: $slow)', () async {
+        final _Queue queue = make();
+        final Completer<String> answer = Completer<String>();
+        queue.onSend = (_) => answer.future;
+        await hold(queue, 'a');
+        final Future<void> pass = queue.flush();
+        await pumpEventQueue();
+
+        if (slow) queue.slow = Completer<void>();
+        final Future<void> reset = queue.resetForSession();
+        await pumpEventQueue();
+        answer.complete('stored');
+        await pumpEventQueue();
+        queue.slow?.complete();
+        await reset;
+        await pass;
+
+        expect(queue.writes, isEmpty);
+        expect(payload(), isNull);
+        expect(queue.tries.length, 1);
+        expect(queue.passesThatStored, 1);
+      });
+    }
+
+    test('keeps the refusal of a send a reset met', () async {
+      final _Queue queue = make();
+      final Completer<String> answer = Completer<String>();
+      queue.onSend = (_) => answer.future;
+      await hold(queue, 'a');
+      final Future<void> pass = queue.flush();
+      await pumpEventQueue();
+
+      await queue.resetForSession();
+      answer.completeError(_refused(422));
+      await pass;
+
+      expect(queue.writes.single.refused, isTrue);
+    });
+
+    for (final String end in <String>['forget', 'dispose']) {
+      test('sends nothing after $end while it reads', () async {
+        await hold(make(), 'a');
+        final _Queue queue = _Queue()..slow = Completer<void>();
+        final Future<void> pass = queue.flush();
+        await pumpEventQueue();
+
+        final Future<void>? forgotten = end == 'forget' ? queue.forget() : null;
+        if (end == 'dispose') queue.dispose();
+        queue.slow!.complete();
+        await pass;
+        await forgotten;
+
+        expect(queue.tries, isEmpty);
+        expect(queue.passesThatStored, 0);
+        if (end == 'forget') queue.dispose();
+      });
+    }
+
+    test('writes nothing when sealing fails', () async {
+      final _Queue queue = make();
+      await hold(queue, 'a');
+      final int before = cache.recorded
+          .where((c) => c.operation == 'put')
+          .length;
+      queue.unsealable = StateError('no key');
+
+      await expectLater(hold(queue, 'b'), throwsStateError);
+
+      expect(cache.recorded.where((c) => c.operation == 'put').length, before);
+      expect(_held(queue), <String>['a']);
+    });
+
+    testWidgets('leaves no holdFor timer for a dropped write', (tester) async {
+      final _Queue queue = make(window: const Duration(seconds: 5));
+      await hold(queue, 'a');
+
+      await queue.drop('a');
+      // No pending timer: testWidgets fails the case if one is left.
+    });
+
+    test('does not send a taken back write once undo is gone', () async {
+      final _Queue queue = make(hook: (_, _) async => throw _unanswered());
+      await hold(queue, 'a');
+      await queue.takeBack('a');
+      await pumpEventQueue();
+
+      queue.hook = null;
+      await queue.flush();
+
+      expect(queue.tries.length, 1);
     });
   });
 

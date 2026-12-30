@@ -189,7 +189,7 @@ if (!taken) await MagicAction.resolve(DeleteMeal.new).handle(meal);
 
 `takeBack` removes the write from `writes` and ends its `holdFor`. Because the first try may have been stored, the queue still sends it under its key, then calls `undo` with the answer. A send or an undo that would be kept by the table above goes again, also after a restart; any other refusal of either forgets the write. A refused write stored nothing, so it is only forgotten.
 
-It answers `false` when the key is no longer held: delete the stored record yourself. It throws an `UnsupportedError` while `undo` is `null`.
+It answers `false` when the key is no longer held: delete the stored record yourself. It throws an `UnsupportedError` while `undo` is `null`. A write taken back before the app lost its hook waits, unsent, until the hook is back or the payload expires.
 
 `holdFor` keeps a new write back while the undo is on offer, so the undo rarely meets a stored record. A pass skips it, `flush()` included.
 
@@ -216,7 +216,7 @@ await MealWrites.instance.forget();
 await Auth.logout();
 ```
 
-`ttl` counts from the last change of the payload. Once it passes without one, the cache no longer answers the payload, waiting writes included.
+`ttl` counts from the last change of the payload. Once it passes without one, the cache no longer answers the payload, waiting writes included. Every change restarts it for all that waits, so an old write can outlast `ttl` beside newer ones: keep keys on the server longer than any write can wait.
 
 <a name="what-the-server-owes"></a>
 ## What the Server Owes
