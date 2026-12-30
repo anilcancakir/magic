@@ -30,6 +30,32 @@ class _ProbeState extends State<_Probe> {
   }
 }
 
+/// Records what the context-bound readers answer whenever what it depends on
+/// changes.
+class _Reading extends StatefulWidget {
+  const _Reading({required this.reads});
+
+  final List<String> reads;
+
+  @override
+  State<_Reading> createState() => _ReadingState();
+}
+
+class _ReadingState extends State<_Reading> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final token = MagicRouter.instance.pathParameterOf(context, 'token');
+    final tab = MagicRouter.instance.queryParameterOf(context, 'tab');
+    // The loop this guards against never yields, so it would hang the run
+    // rather than fail it.
+    widget.reads.add('$token $tab');
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
 /// Tests for [MagicRouter.pathParameterOf] and [MagicRouter.queryParameterOf].
 ///
 /// The static readers answer from the state of the last page builder to run.
@@ -92,6 +118,72 @@ void main() {
       // answers from the page built last, which is the one underneath.
       expect(MagicRouter.instance.pathParameter('token'), 'token-a');
       expect(MagicRouter.instance.queryParameter('tab'), 'tab-a');
+    });
+
+    testWidgets('a page keeps its answer while its layout changes frame', (
+      tester,
+    ) async {
+      // One layout with two frames: the navigator moves from the first into
+      // the second with the page that leaves still in it, under a go_router
+      // registry that was made anew and does not know that page.
+      final reads = <String>[];
+      MagicRoute.group(
+        layoutId: 'guest',
+        layout: (child) => Builder(
+          builder: (context) =>
+              MagicRouter.instance.pathParameterOf(context, 'token') == 'a'
+              ? Column(children: [Expanded(child: child)])
+              : Row(children: [Expanded(child: child)]),
+        ),
+        routes: () {
+          MagicRoute.page('/from/:token', (token) => _Reading(reads: reads));
+          MagicRoute.page('/to/:token', (token) => const _Probe(label: 'B'));
+        },
+      );
+      MagicRouter.instance.setInitialLocation('/from/a?tab=tab-a');
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+      expect(reads, <String>['a tab-a']);
+
+      MagicRoute.to('/to/b?tab=tab-b');
+      await tester.pumpAndSettle();
+
+      expect(find.text('B of=b tab=tab-b'), findsOneWidget);
+      expect(reads.length, greaterThan(1));
+      expect(reads.toSet(), <String>{'a tab-a'});
+    });
+
+    testWidgets('a query change reaches a page that stays', (tester) async {
+      await mountTwoShells(tester);
+
+      MagicRoute.to('/a/token-a?tab=second');
+      await tester.pumpAndSettle();
+
+      expect(find.text('A of=token-a tab=second'), findsOneWidget);
+    });
+
+    testWidgets('a page that is covered and uncovered reads once', (
+      tester,
+    ) async {
+      final reads = <String>[];
+      MagicRoute.page('/under/:token', (token) => _Reading(reads: reads));
+      MagicRoute.page('/over', () => const Text('over')).stacked();
+      MagicRouter.instance.setInitialLocation('/under/a?tab=tab-a');
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+
+      MagicRoute.to('/over');
+      await tester.pumpAndSettle();
+      expect(find.text('over'), findsOneWidget);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(find.text('over'), findsNothing);
+      expect(reads, <String>['a tab-a']);
     });
 
     testWidgets('throws when no router page sits above the context', (
