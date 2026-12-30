@@ -301,8 +301,9 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// Undoes the write under [key]: it leaves [writes], is sent under its key
   /// because the first try may have been stored, and [undo] gets the answer.
   ///
-  /// Answers false when the key is no longer held: the caller then deletes the
-  /// stored record itself. Throws an [UnsupportedError] while [undo] is null.
+  /// Answers false when the key is no longer held or is past its [ttl]: the
+  /// caller then deletes the stored record itself. Throws an [UnsupportedError]
+  /// while [undo] is null.
   Future<bool> takeBack(String key) async {
     if (undo == null) {
       throw UnsupportedError('takeBack() needs an undo hook.');
