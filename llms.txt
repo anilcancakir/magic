@@ -58,6 +58,7 @@ void registerAppRoutes() {
 - `Cache` (`put`, `forever`, `get`, `has`, `forget`, `remember`), `Config` (`get`, `set`, `has`), `Event` (`dispatch`, `listen<T>`), `Lang` (`get`, `choice`, `setLocale`), `Log` (`info`, `error`, `channel`), `Session` (flash, `old`, `error`), `Storage` (`put`, `get`, `url`, `download`, `disk`), `Vault` (`put`, `get`, `delete`), `Launch` (`url`, `email`, `phone`, `sms`, `settings` behind `canOpenSettings`, iOS and Android only).
 - `Validator.make(data, rules).passes()` with rules `Required`, `Email`, `Min`, `Max`, `Confirmed`, `In`, `Unique` and more; `FormRequest`, `MagicFormData`, `ValidatesRequests`, `MagicFormObject` for forms.
 - `MagicAction<I, O>` is one write unit; `Repository<T>` and `RepositoryQuery<T>` cache remote rows by id; `SessionScope` and `SessionScoped` reset tenant state on identity change; `MagicPerfHooks.sink` is the diagnostics seam.
+- `PendingWrites<T, O>` keeps a write the server never answered, sealed by the subclass's `seal`/`unseal`, and sends it later under its idempotency key (`hold`, `resume`, `flush`, `writes`, `replace`, `drop`, `takeBack`, `forget`).
 - `MagicTest.init()` and `MagicTest.boot` (`package:magic/testing.dart`); fakes `Http.fake()`, `Auth.fake()`, `Cache.fake()`, `Vault.fake()`, `Log.fake()`, `Launch.fake()`.
 - CLI (`dart run magic:dowel`): `magic:install`, `make:model`, `make:controller`, `make:view`, `make:resource`, `make:action`, `make:request`, `make:form`, `make:policy`, `make:middleware`, `make:provider`, `make:event`, `make:listener`, `make:repository`, `make:enum`, `make:lang`, `make:test`, `make:component`, `design:sync`, `design:lint`, `previews:refresh`.
 
@@ -112,6 +113,7 @@ Android, iOS, macOS, Windows, Linux and the web. `Vault` uses the platform's sec
 - [Logging](https://anilcancakir.com/magic/docs/digging-deeper/logging.md): channels, levels, the stack channel.
 - [Session](https://anilcancakir.com/magic/docs/digging-deeper/session.md): flash data, old input and errors across one navigation.
 - [Session Scope](https://anilcancakir.com/magic/docs/digging-deeper/session-scope.md): resetting cached state when the identity changes.
+- [Pending Writes](https://anilcancakir.com/magic/docs/digging-deeper/pending-writes.md): keeping a write that got no answer and sending it later.
 - [Validation](https://anilcancakir.com/magic/docs/digging-deeper/validation.md): rules, messages, async rules.
 - [Carbon](https://anilcancakir.com/magic/docs/digging-deeper/carbon.md): the date and time utility.
 - [Perf Hooks](https://anilcancakir.com/magic/docs/digging-deeper/perf-hooks.md): `MagicPerfHooks.sink`, the diagnostics seam.

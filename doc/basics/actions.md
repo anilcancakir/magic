@@ -165,6 +165,7 @@ dart run magic:dowel make:action PauseMonitor --force    # Overwrite existing fi
 ## Related Documentation
 
 - [Controllers](./controllers.md)
+- [Pending Writes](../digging-deeper/pending-writes.md): keeping a write that got no answer and sending it later.
 - [Validation](../digging-deeper/validation.md)
 - [Testing Getting Started](../testing/getting-started.md)
 - [Magic CLI](../packages/magic-cli.md): `make:action`.

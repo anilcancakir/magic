@@ -565,6 +565,8 @@ ValueListenableBuilder<bool>(
 );
 ```
 
+[Pending Writes](../digging-deeper/pending-writes.md) sends what it kept when this turns `true`.
+
 It starts as `true`. A `connection` or `timeout` failure turns it `false`, and the next answer turns it `true` again, whatever its status. A `certificate` or `unknown` failure (a cancelled request included) leaves it as it is, and a retried request counts once, by its last attempt. Listeners hear of a change only. `Http.fake()`, `Http.unfake()` and `Magic.flush()` set it back to `true`.
 
 > [!WARNING]
@@ -832,6 +834,7 @@ The fake ignores `Http.timeout()`: stub a `timeout` failure rather than a slow a
 ## Related Documentation
 
 - [HTTP Tests](../testing/http-tests.md)
+- [Pending Writes](../digging-deeper/pending-writes.md)
 - [Controllers](./controllers.md)
 - [Forms](./forms.md)
 - [Authentication](../security/authentication.md)

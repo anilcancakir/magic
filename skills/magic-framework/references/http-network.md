@@ -270,6 +270,28 @@ ValueListenableBuilder<bool>(
 - `requestId` reads `X-Request-Id` case-insensitively, or `network.drivers.api.request_id_header`; `null` when missing, empty or status 0. Not `response.id`, the app's own number. A cross-origin web server must list the header in `Access-Control-Expose-Headers`.
 - `Http.online` starts `true`; `connection` and `timeout` turn it `false`, any answer `true`; `certificate` and `unknown` (cancelled) leave it. A retried request counts once. Only requests of the facade are seen. It is not a network check or a promise. `Http.fake()`, `Http.unfake()` and `Magic.flush()` reset it.
 
+### Writes That Got No Answer (`PendingWrites`)
+
+Subclass `PendingWrites<T, O>` (input, answer of `send`) with `store`, `toMap`, `fromMap`, `send`, `seal` and `unseal`; keep one instance per store. Sealing has no default: what waits is personal data.
+
+```dart
+final String key = Str.uuid();                          // both read BEFORE the first try
+final String? identity = SessionScope.identity();
+try {
+  await MagicAction.resolve(LogMeal.new).handle(meal.withKey(key));
+} on ActionRequestFailed catch (error) {
+  if (!error.isTransportFailure) rethrow;
+  await MealWrites.instance.hold(meal, key: key, identity: identity);
+}
+```
+
+- `resume()` once the session is confirmed; passes then run when `Http.online` turns true and every `retryEvery` (20 s). `flush()`, `writes` (`key`, `input`, `heldAt`, `refused`, `refusal`, `errors`), `replace(key, input)` (refused only, else `StateError`), `drop(key)`, `forget()`. The queue is a `Listenable`.
+- `send` throws `ActionRequestFailed` (with the response) or `ValidationException`; a normal return means stored. 0, 401, 408, 429, 502, 503, 504 end the pass; 500, other 5xx and errors without a response keep the write and go on; other 4xx refuse it. `judge(error)` overrides.
+- `takeBack(key)` needs the `undo` hook (else `UnsupportedError`): the write is still sent under its key, then `undo` gets the answer. `false`: no longer held, delete the record yourself. `holdFor` delays new writes while the undo is offered.
+- `unseal` answers `null` only for a payload that can never be read (dropped); it throws for a locked keychain (kept). With `magic_encryption`: `on MagicDecryptException { return null; }` around `Crypt.decryptWithDeviceKey`.
+- The payload belongs to `SessionScope.identity`: survives the same account's sign-out, dropped for another (a team in the identity drops it on a team switch).
+- Server contract: a held key is answered with the stored record before any other check, a refusal stores nothing under it, keys live at least `ttl` (30 days).
+
 ### Validation Error Parsing
 
 Magic automatically parses Laravel's validation error format: `{"errors": {"field": ["message"]}}`.
