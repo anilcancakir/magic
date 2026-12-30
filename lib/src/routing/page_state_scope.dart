@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 class PageStateScope extends InheritedWidget {
   const PageStateScope({super.key, required this.state, required super.child});
 
+  /// What the page or the layout was last built with.
   final GoRouterState state;
 
   /// The state of the nearest page or layout above [context], which then

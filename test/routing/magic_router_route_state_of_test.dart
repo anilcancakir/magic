@@ -164,6 +164,28 @@ void main() {
       expect(find.text('A of=token-a tab=second'), findsOneWidget);
     });
 
+    testWidgets('a page that is covered and uncovered reads once', (
+      tester,
+    ) async {
+      final reads = <String>[];
+      MagicRoute.page('/under/:token', (token) => _Reading(reads: reads));
+      MagicRoute.page('/over', () => const Text('over')).stacked();
+      MagicRouter.instance.setInitialLocation('/under/a?tab=tab-a');
+      await tester.pumpWidget(
+        MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
+      );
+      await tester.pumpAndSettle();
+
+      MagicRoute.to('/over');
+      await tester.pumpAndSettle();
+      expect(find.text('over'), findsOneWidget);
+      MagicRoute.back();
+      await tester.pumpAndSettle();
+
+      expect(find.text('over'), findsNothing);
+      expect(reads, <String>['a tab-a']);
+    });
+
     testWidgets('throws when no router page sits above the context', (
       tester,
     ) async {
