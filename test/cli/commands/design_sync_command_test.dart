@@ -70,7 +70,7 @@ const String _exampleDesign = '''
 ---
 version: alpha
 name: ExampleTV
-description: "One client for films, series and channels. Direction Stage: the artwork sets the room, the interface is type and glass over it, and desktop behaves like the 10-foot app."
+description: "A sample streaming app. Direction Stage: dark surfaces, one accent, and large type on every screen."
 colors:
   surface:
     light: "#F7F7F5"
