@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **A translation with replacements no longer builds a pattern on every call.** `trans`, `Lang.get` and `Lang.choice` sorted the keys and compiled a regular expression each time, on every rebuild of a widget that shows such a line; they now walk the sentence once. The answer is the same. (`lib/src/localization/translator.dart`)
+- **`Str.ascii` answers plain ASCII text as it is.** It rebuilt every string rune by rune, also one with nothing to fold.
+
 ## [2.1.1] - 2026-12-30
 
 ### Fixed

@@ -27,6 +27,7 @@ void main() {
           'chart_label': ':first_day :first, :last_day :last',
           'units': ':counts',
           'echo': ':first then :other',
+          'bare': 'a: :şehir :',
           'literal': ':total(x) :a.b :axb',
           'plain': 'Nothing to :fill',
           'tally': ':count_label: :count|:count_label: :count',
@@ -70,6 +71,11 @@ void main() {
         trans('literal', <String, dynamic>{'total(x)': '1', 'a.b': '2'}),
         '1 2 :axb',
       );
+    });
+
+    test('an empty key fills a bare colon, and a key may be any letters', () {
+      expect(trans('bare', {'şehir': 'X', '': ''}), 'a X ');
+      expect(trans('bare', {'şehir': 'X'}), 'a: X :');
     });
 
     test('an empty map leaves the sentence as it is', () {
