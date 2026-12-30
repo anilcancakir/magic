@@ -1,11 +1,11 @@
 ---
 name: magic-framework
 description: "Write idiomatic Flutter code on the magic framework: facades, models, controllers, views, routing, forms, auth and tests."
-version: 0.4.63
+version: 0.4.64
 when_to_use: "Use when code imports package:magic or touches Magic.init, a facade, a model, a controller, a provider or a make:* command."
 ---
 
-<!-- magic 2.0.0 | Skill v0.4.63 (2026-12-29). API surface verified against lib/src. -->
+<!-- magic 2.0.0 | Skill v0.4.64 (2026-12-30). API surface verified against lib/src. -->
 
 # Magic Framework
 
@@ -318,6 +318,8 @@ SessionScope.identity = () => Auth.check() ? '${Auth.id()}:$teamId' : null;
 SessionScope.attach();
 ```
 
+A write that got no answer is kept and sent later by a `PendingWrites` subclass, sealed by its own `seal`/`unseal`: `references/http-network.md` and `doc/digging-deeper/pending-writes.md`.
+
 `Repository` registers itself with `SessionScope` in its own constructor (never `Magic.put` or `findOrPut` it). Its write paths (`upsertFromList`, `upsertFromShow`, `patch`, `evict`) notify only when the cache actually changed, so a controller that must repaint after a read to clear its own loading flag calls its own `refreshUI()`. A controller implementing `SessionScoped` needs no registration: `SessionScope.sync()` finds it through `Magic.controllers.whereType<SessionScoped>()`. `OwnsTimers.own(cancellable)` accepts a `PollHandle`, `Countdown`, `Debouncer`, `Timer` or `StreamSubscription` and cancels each from `onClose`; `disown(cancellable)` cancels one earlier and takes it off the list. A `Countdown` follows the clock as well as its ticks, so time spent suspended counts, and `Carbon.setTestNow` drives that half in a test. `MagicFormObject` (one per `State`, disposed from `onClose`, never registered in the container) composes `MagicFormData`, `ValidatesRequests` and `RunsActions`; see `doc/basics/forms.md#magicformobject`.
 
 ### Support helpers
@@ -494,4 +496,5 @@ Two opt-in prompts the agent may raise after a fully completed magic task. Neith
 | `doc/basics/actions.md` | `MagicAction`, `RunsActions`, `MagicAction.bind`, `resolve`, `flush` |
 | `doc/eloquent/repositories.md` | `Repository`, `RepositoryQuery`, `showOnlyKeys`, session-reset behaviour |
 | `doc/digging-deeper/session-scope.md` | `SessionScope`, `SessionScoped`, the identity resolver, `attach` and `detach` |
+| `doc/digging-deeper/pending-writes.md` | `PendingWrites`: a write that got no answer, kept sealed and sent later (also in `references/http-network.md`) |
 | `doc/digging-deeper/perf-hooks.md` | `MagicPerfHooks.sink`, the `MagicPerfEvent` kinds, `MagicNotifyCause`, pairing HTTP by `MagicResponse.id` |

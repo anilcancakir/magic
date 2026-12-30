@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`PendingWrites<T, O>` keeps a write the server never answered and sends it later.** It is sealed on the device by the subclass, survives a restart, belongs to the `SessionScope` identity it was held under, and can be replaced, dropped or taken back. `ttl` is per write (30 days), so a server keeps an idempotency key longer than that by a day at least. New: `PendingWrites`, `PendingWrite`, `PendingWriteVerdict`. (`lib/src/data/pending_writes.dart`) [#491](https://github.com/anilcancakir/magic/issues/491)
+
 ## [2.0.0] - 2026-12-30
 
 ### BREAKING

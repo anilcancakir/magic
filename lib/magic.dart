@@ -154,6 +154,8 @@ export 'src/database/eloquent/casts/utc_datetime_cast.dart';
 export 'src/database/eloquent/exceptions/mass_assignment_exception.dart';
 
 // Data (id-keyed remote resource caches, over the Eloquent model shape)
+export 'src/data/pending_write.dart';
+export 'src/data/pending_writes.dart';
 export 'src/data/repository.dart';
 export 'src/data/repository_query.dart';
 
