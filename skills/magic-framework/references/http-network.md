@@ -290,7 +290,9 @@ try {
 - `takeBack(key)` needs the `undo` hook (else `UnsupportedError`): the write is still sent under its key, then `undo` gets the answer. `false`: no longer held, delete the record yourself. `holdFor` delays new writes while the undo is offered.
 - `unseal` answers `null` only for a payload that can never be read (dropped); it throws for a locked keychain (kept). With `magic_encryption`: `on MagicDecryptException { return null; }` around `Crypt.decryptWithDeviceKey`.
 - The payload belongs to `SessionScope.identity`: survives the same account's sign-out, dropped for another (a team in the identity drops it on a team switch).
-- Server contract: a held key is answered with the stored record before any other check, a refusal stores nothing under it, keys live at least `ttl` (30 days).
+- `ttl` (30 days) is per write: from the first hold of a key, again after a refusal or `replace`, not when a held key is held again. A write past it is removed, never sent or undone, and `takeBack` answers `false` for it.
+- `resume()` throws what `unseal` throws: wrap it in a `try` at startup, the timer reads again. `holdFor` does not survive a restart. `Cache.flush()` deletes what waits. A disposed queue writes nothing (`StateError` from a change).
+- Server contract: a held key is answered with the stored record before any other check, a refusal stores nothing under it, keys live longer than `ttl` by a day at least.
 
 ### Validation Error Parsing
 

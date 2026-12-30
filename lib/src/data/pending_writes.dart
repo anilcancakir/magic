@@ -10,6 +10,7 @@ import '../facades/log.dart';
 import '../foundation/magic.dart';
 import '../session/session_scope.dart';
 import '../session/session_scoped.dart';
+import '../support/carbon.dart';
 import '../support/str.dart';
 import '../validation/exceptions/validation_exception.dart';
 import 'pending_write.dart';
@@ -54,9 +55,13 @@ import 'pending_write.dart';
 /// sent and shown to that identity alone, survives its sign-out, and is dropped
 /// once another identity is in scope.
 ///
+/// Each write lives for [ttl] from its first hold, or from its last refusal or
+/// correction; after that it is removed, neither sent nor undone.
+///
 /// What the server owes: a key it holds is answered with the stored record
 /// before any other check, a refusal stores nothing under the key, and keys
-/// live at least as long as [ttl].
+/// live longer than [ttl] by a day at least, since the first try starts before
+/// [hold] and a send may be under way at the limit.
 abstract class PendingWrites<T, O> extends ChangeNotifier
     implements SessionScoped {
   /// Registers this queue with [SessionScope], see [resetForSession].
@@ -95,7 +100,8 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// offer. A pass skips it, [flush] included.
   Duration get holdFor => Duration.zero;
 
-  /// How long the payload stays on the device after its last change.
+  /// How long a write is kept, counted per write. It is also how long the
+  /// cache keeps the payload after its last change.
   Duration get ttl => const Duration(days: 30);
 
   /// Deletes what a taken back write stored, null when a write cannot be
@@ -181,7 +187,8 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
   /// Answers null, keeping nothing, when [identity] is null or no longer the
   /// current one. A key already held is replaced.
   ///
-  /// Throws what [unseal], [seal] or the cache throw, having held nothing.
+  /// Throws what [unseal], [seal] or the cache throw, having held nothing, and
+  /// a [StateError] once disposed.
   Future<PendingWrite<T>?> hold(
     T input, {
     required String key,
@@ -198,10 +205,13 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         if (identity != SessionScope.identity()) return null;
 
         final int at = _rows.indexWhere((_Row<T> row) => row.key == key);
+        final DateTime now = _now();
+        // A held key keeps its term: an earlier try may have been stored.
         final _Row<T> row = _Row<T>(
           key: key,
           input: input,
-          heldAt: at < 0 ? DateTime.now() : _rows[at].heldAt,
+          heldAt: at < 0 ? now : _rows[at].heldAt,
+          since: at < 0 ? now : _rows[at].since,
           version: Str.uuid(),
         );
         final List<_Row<T>> next = List<_Row<T>>.of(_rows);
@@ -257,6 +267,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         key: key,
         input: input,
         heldAt: old.heldAt,
+        since: _now(),
         version: Str.uuid(),
       );
       final List<_Row<T>> next = <_Row<T>>[
@@ -297,6 +308,12 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
       await _claim();
       final _Row<T>? row = _own(key);
       if (row == null) return false;
+      // Past its term the queue may no longer send it, so the caller deletes
+      // the record itself.
+      if (!row.refused && _expired(row)) {
+        await _change(_without(row), _owner!);
+        return false;
+      }
 
       // A refusal stored nothing under the key, so there is nothing to undo.
       final List<_Row<T>> next = row.refused
@@ -370,20 +387,26 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
 
   Future<void> _run() async {
     final int epoch = _epoch;
+    String? owner;
     _tried.clear();
     _stored = false;
     try {
       while (true) {
         final (_Row<T>, String)? step = await _inTurn(_next);
         if (step == null || epoch != _epoch) break;
+        // A pass belongs to one identity; another one's writes wait.
+        if ((owner ??= step.$2) != step.$2) break;
         if (await _attempt(step.$1, step.$2)) break;
       }
     } finally {
-      final bool stored = _stored;
+      // Not after a sign-out, an account change, forget() or dispose(): the app
+      // would read its lists for nobody, or for someone else.
+      final bool stored =
+          _stored && epoch == _epoch && owner == SessionScope.identity();
       // Cleared before onSent, which may well call flush().
       _pass = null;
       _arm();
-      if (stored && !_disposed) await onSent();
+      if (stored) await onSent();
     }
   }
 
@@ -395,6 +418,8 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     await _claim();
     final String? owner = _owner;
     if (owner == null || owner != SessionScope.identity()) return null;
+    await _expire(owner);
+    if (!_stillOwns(owner)) return null;
 
     for (final _Row<T> row in _rows) {
       if (row.refused || _holding.containsKey(row.key)) continue;
@@ -404,6 +429,20 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     }
 
     return null;
+  }
+
+  /// Removes the writes past their term, from the device too.
+  Future<void> _expire(String owner) async {
+    final List<_Row<T>> kept = <_Row<T>>[
+      for (final _Row<T> row in _rows)
+        if (!_expired(row)) row,
+    ];
+    if (kept.length == _rows.length) return;
+
+    _rows = kept;
+    _notify();
+    final String? sealed = await _seal(kept, owner);
+    if (!_disposed && SessionScope.identity() == owner) await _put(sealed);
   }
 
   /// Sends [sent], and undoes it if it was taken back. True ends the pass.
@@ -453,7 +492,11 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         final _Row<T>? row = _find(sent);
         if (row == null) return;
 
-        await _settle(row, owner, row.takenBack ? null : row.refuse(error));
+        await _settle(
+          row,
+          owner,
+          row.takenBack ? null : row.refuse(error, _now()),
+        );
       });
     } else if (verdict == PendingWriteVerdict.keep) {
       _log('send', error);
@@ -474,13 +517,18 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     ];
     _notify();
     final String? sealed = await _seal(_rows, owner);
-    if (SessionScope.identity() == owner) await _put(sealed);
+    // A new instance may hold the store by now.
+    if (!_disposed && SessionScope.identity() == owner) await _put(sealed);
   }
 
   /// Saves [next] as [owner]'s payload and only then takes it into memory, so
   /// a failure changes nothing. False when the identity moved meanwhile.
+  ///
+  /// Throws a [StateError] once disposed: a new instance may hold the store.
   Future<bool> _change(List<_Row<T>> next, String owner) async {
+    _checkNotDisposed();
     final String? sealed = await _seal(next, owner);
+    _checkNotDisposed();
     if (SessionScope.identity() != owner) return false;
 
     final Object? previous = Cache.get(store);
@@ -527,7 +575,7 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     if (sealed != null) {
       final String? plain = sealed is String ? await unseal(sealed) : null;
       payload = plain == null ? null : _decode(plain);
-      if (payload == null) await Cache.forget(store);
+      if (payload == null && !_disposed) await Cache.forget(store);
     }
 
     _owner = payload?.$1;
@@ -572,8 +620,16 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
     _rows = <_Row<T>>[];
     _owner = null;
     _notify();
-    await Cache.forget(store);
+    if (!_disposed) await Cache.forget(store);
   }
+
+  void _checkNotDisposed() {
+    if (_disposed) throw StateError('The queue was disposed.');
+  }
+
+  DateTime _now() => Carbon.now().toDateTime;
+
+  bool _expired(_Row<T> row) => !_now().isBefore(row.since.add(ttl));
 
   bool _stillOwns(String owner) =>
       owner == _owner && owner == SessionScope.identity();
@@ -675,6 +731,7 @@ class _Row<T> {
     required this.key,
     required this.input,
     required this.heldAt,
+    required this.since,
     required this.version,
     this.takenBack = false,
     this.refused = false,
@@ -691,6 +748,7 @@ class _Row<T> {
       key: json['key'] as String,
       input: fromMap(json['input'] as Map<String, dynamic>),
       heldAt: DateTime.parse(json['held_at'] as String).toLocal(),
+      since: DateTime.parse(json['since'] as String).toLocal(),
       version: json['version'] as String,
       takenBack: json['taken_back'] as bool,
       refused: json['refused'] as bool,
@@ -702,6 +760,9 @@ class _Row<T> {
   final String key;
   final T input;
   final DateTime heldAt;
+
+  /// Where the term starts: the first hold, the last refusal or correction.
+  final DateTime since;
 
   /// Undone by the person: no longer listed, still to be sent and undone.
   final bool takenBack;
@@ -726,11 +787,14 @@ class _Row<T> {
     key: key,
     input: input,
     heldAt: heldAt,
+    since: since,
     takenBack: true,
     version: version,
   );
 
-  _Row<T> refuse(Object error) {
+  /// The row as refused at [now], which starts its term again: a refusal
+  /// stored nothing under the key.
+  _Row<T> refuse(Object error, DateTime now) {
     final Map<String, String> fields = switch (error) {
       ValidationException() => error.errors,
       ActionRequestFailed(:final response?) => _textErrors(response.data),
@@ -744,6 +808,7 @@ class _Row<T> {
       key: key,
       input: input,
       heldAt: heldAt,
+      since: now,
       refused: true,
       refusal: sentence ?? fields.values.firstOrNull,
       errors: fields,
@@ -770,6 +835,7 @@ class _Row<T> {
     'version': version,
     'input': input,
     'held_at': heldAt.toUtc().toIso8601String(),
+    'since': since.toUtc().toIso8601String(),
     'taken_back': takenBack,
     'refused': refused,
     'refusal': refusal,

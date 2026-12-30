@@ -35,6 +35,25 @@ class _Queue extends PendingWrites<String, String> {
   /// Thrown by [seal] while set.
   Object? unsealable;
 
+  /// Runs as [seal] or [unseal] is called, for what happens meanwhile.
+  void Function()? onSeal;
+  void Function()? onUnseal;
+
+  /// Keeps [seal] from answering until it completes.
+  Completer<void>? sealing;
+
+  int seals = 0;
+
+  Duration term = const Duration(days: 30);
+
+  Duration pace = const Duration(seconds: 20);
+
+  @override
+  Duration get ttl => term;
+
+  @override
+  Duration get retryEvery => pace;
+
   /// Inputs whose [fromMap] throws.
   final Set<String> unreadable = <String>{};
 
@@ -66,6 +85,9 @@ class _Queue extends PendingWrites<String, String> {
 
   @override
   Future<String> seal(String plain) async {
+    seals++;
+    onSeal?.call();
+    await sealing?.future;
     final Object? error = unsealable;
     if (error != null) throw error;
 
@@ -74,6 +96,7 @@ class _Queue extends PendingWrites<String, String> {
 
   @override
   Future<String?> unseal(String sealed) async {
+    onUnseal?.call();
     await slow?.future;
     final Object? error = locked;
     if (error != null) throw error;
@@ -697,6 +720,324 @@ void main() {
 
       expect(queue.tries.length, 1);
     });
+  });
+
+  group('a term', () {
+    final DateTime start = DateTime.utc(2026, 1, 1, 12);
+
+    void day(int days) =>
+        Carbon.setTestNow(Carbon.fromDateTime(start.add(Duration(days: days))));
+
+    Future<String> unanswered(PendingWrite<String> write) async =>
+        throw _unanswered();
+
+    setUp(() => day(0));
+    tearDown(Carbon.setTestNow);
+
+    test('ends for one write while a newer one keeps waiting', () async {
+      final _Queue queue = make()..onSend = unanswered;
+      await hold(queue, 'a');
+      day(25);
+      await hold(queue, 'b');
+      day(30);
+      int told = 0;
+      queue.addListener(() => told++);
+
+      await queue.flush();
+
+      expect(queue.tries, <String>['b:meal-b']);
+      expect(_held(queue), <String>['b']);
+      expect(stored(), <String>['b']);
+      expect(told, 1);
+    });
+
+    test('is as long as ttl says', () async {
+      final _Queue queue = make()..term = const Duration(days: 1);
+      await hold(queue, 'a');
+      expect(cache.ttl, const Duration(days: 1));
+      day(1);
+
+      await queue.flush();
+
+      expect(queue.tries, isEmpty);
+      expect(queue.writes, isEmpty);
+      expect(payload(), isNull);
+    });
+
+    test('is kept when a held key is held again', () async {
+      final _Queue queue = make()..onSend = unanswered;
+      await hold(queue, 'a');
+      day(20);
+      await hold(queue, 'a', 'bread');
+      day(30);
+
+      await queue.flush();
+
+      expect(queue.tries, isEmpty);
+      expect(payload(), isNull);
+    });
+
+    test('starts again at a refusal', () async {
+      final _Queue queue = make();
+      queue.onSend = (_) async => throw _refused(422);
+      await hold(queue, 'a');
+      day(29);
+      await queue.flush();
+      day(40);
+
+      await queue.flush();
+
+      expect(_held(queue), <String>['a']);
+    });
+
+    test('starts again for a corrected input', () async {
+      final _Queue queue = make();
+      queue.onSend = (_) async => throw _refused(422);
+      await hold(queue, 'a');
+      await queue.flush();
+      day(29);
+      queue.onSend = unanswered;
+      await queue.replace('a', 'bread');
+      await pumpEventQueue();
+      day(40);
+
+      await queue.flush();
+
+      expect(queue.tries.last, 'a:bread');
+      expect(queue.tries.length, 3);
+      expect(queue.writes.single.heldAt.isAtSameMomentAs(start), isTrue);
+    });
+
+    test('over, a taken back write is neither sent nor undone', () async {
+      int undone = 0;
+      final _Queue queue = make(hook: (_, _) async => undone++)
+        ..onSend = unanswered;
+      await hold(queue, 'a');
+      await queue.takeBack('a');
+      await pumpEventQueue();
+      day(30);
+      queue.onSend = (_) async => 'stored';
+
+      await queue.flush();
+
+      expect(queue.tries.length, 1);
+      expect(undone, 0);
+      expect(payload(), isNull);
+    });
+
+    test('over, takeBack answers false', () async {
+      final _Queue queue = make(hook: (_, _) async {});
+      await hold(queue, 'a');
+      day(30);
+
+      expect(await queue.takeBack('a'), isFalse);
+      expect(queue.tries, isEmpty);
+      expect(payload(), isNull);
+    });
+  });
+
+  group('a disposed queue', () {
+    test('does not write what it was sealing', () async {
+      final _Queue old = make();
+      final Completer<String> answer = Completer<String>();
+      old.onSend = (_) => answer.future;
+      await hold(old, 'a');
+      await hold(old, 'c');
+      final Future<void> pass = old.flush();
+      await pumpEventQueue();
+      old.sealing = Completer<void>();
+      answer.complete('stored');
+      await pumpEventQueue();
+
+      old.dispose();
+      queues.remove(old);
+      await hold(make(), 'b');
+      old.sealing!.complete();
+      await pass;
+
+      expect(stored(), <String>['a', 'c', 'b']);
+    });
+
+    test('holds nothing, so sent rows stay gone', () async {
+      final _Queue old = make();
+      await hold(old, 'a');
+      await make().flush();
+      old.dispose();
+      queues.remove(old);
+
+      await expectLater(hold(old, 'b'), throwsStateError);
+
+      expect(payload(), isNull);
+    });
+
+    test('writes nothing when disposed while it seals', () async {
+      final _Queue queue = _Queue()..sealing = Completer<void>();
+      final Future<Object?> held = hold(queue, 'a');
+      final Future<void> thrown = expectLater(held, throwsStateError);
+      await pumpEventQueue();
+
+      queue.dispose();
+      queue.sealing!.complete();
+      await thrown;
+
+      expect(payload(), isNull);
+    });
+
+    test('leaves another identity\'s payload alone', () async {
+      final _Queue old = make();
+      await hold(old, 'a');
+      old.dispose();
+      queues.remove(old);
+      who = '8';
+      await hold(make(), 'b');
+
+      await expectLater(hold(old, 'c'), throwsStateError);
+
+      expect(stored(), <String>['b']);
+    });
+  });
+
+  group('onSent', () {
+    for (final String change in <String>['sign-out', 'account', 'forget']) {
+      test('does not run for a pass ended by a $change', () async {
+        final _Queue queue = make();
+        queue.onSend = (PendingWrite<String> write) async {
+          if (write.key == 'b') {
+            if (change == 'sign-out') who = null;
+            if (change == 'account') who = '8';
+            if (change == 'forget') unawaited(queue.forget());
+          }
+
+          return 'stored';
+        };
+        await hold(queue, 'a');
+        await hold(queue, 'b');
+
+        await queue.flush();
+
+        expect(queue.tries.length, 2);
+        expect(queue.passesThatStored, 0);
+      });
+    }
+
+    test('does not run when the account changes between two sends', () async {
+      final _Queue queue = make();
+      await hold(queue, 'a');
+      await hold(queue, 'b');
+      queue.addListener(() {
+        if (queue.tries.length == 1) who = '8';
+      });
+
+      await queue.flush();
+
+      expect(queue.tries.length, 1);
+      expect(queue.passesThatStored, 0);
+    });
+  });
+
+  group('the identity changing', () {
+    test('while hold seals writes nothing', () async {
+      final _Queue queue = make()..onSeal = () => who = '8';
+
+      expect(await hold(queue, 'a'), isNull);
+      expect(payload(), isNull);
+      who = '7';
+      expect(queue.writes, isEmpty);
+    });
+
+    test('while hold reads seals nothing', () async {
+      await hold(make(), 'a');
+      final Object? sealed = Cache.get(_store);
+      final _Queue queue = make()..onUnseal = () => who = null;
+
+      expect(await queue.hold('soup', key: 'b', identity: '7'), isNull);
+      expect(queue.seals, 0);
+      expect(Cache.get(_store), sealed);
+    });
+
+    test('while a sent row is removed writes nothing', () async {
+      final _Queue queue = make();
+      await hold(queue, 'a');
+      await hold(queue, 'b');
+      queue.onSeal = () => who = null;
+
+      await queue.flush();
+
+      expect(stored(), <String>['a', 'b']);
+    });
+  });
+
+  group('timers and reads', () {
+    testWidgets('retries every retryEvery', (tester) async {
+      final _Queue queue = make()..pace = const Duration(seconds: 5);
+      queue.onSend = (_) async => throw _refused(503);
+      await hold(queue, 'a');
+
+      await tester.pump(const Duration(seconds: 5));
+
+      expect(queue.tries.length, 1);
+      queue.dispose();
+      queues.remove(queue);
+    });
+
+    testWidgets('reads again after a locked read', (tester) async {
+      await hold(make(), 'a');
+      queues.removeLast().dispose();
+      final _Queue queue = make()..locked = StateError('keychain locked');
+      await expectLater(queue.resume(), throwsStateError);
+
+      queue.locked = null;
+      await tester.pump(const Duration(seconds: 20));
+
+      expect(queue.tries.length, 1);
+    });
+
+    test('takeBack reads the device first', () async {
+      await hold(make(), 'a');
+      final _Queue queue = make(hook: (_, _) async {});
+
+      expect(await queue.takeBack('a'), isTrue);
+    });
+
+    test('a corrected input goes in the running pass', () async {
+      final _Queue queue = make();
+      final Completer<String> second = Completer<String>();
+      queue.onSend = (PendingWrite<String> write) async {
+        if (write.input == 'long') throw _refused(422);
+        if (write.key == 'b') return second.future;
+
+        return 'stored';
+      };
+      await hold(queue, 'a', 'long');
+      await hold(queue, 'b');
+      final Future<void> pass = queue.flush();
+      await pumpEventQueue();
+
+      await queue.replace('a', 'short');
+      second.complete('stored');
+      await pass;
+
+      expect(queue.tries, <String>['a:long', 'b:meal-b', 'a:short']);
+    });
+
+    for (final String call in <String>['drop', 'takeBack']) {
+      test('$call on a failing store changes nothing', () async {
+        final _Queue queue = make(hook: (_, _) async {});
+        await hold(queue, 'a');
+        await hold(queue, 'b');
+        cache.failing = true;
+
+        await expectLater(
+          call == 'drop' ? queue.drop('a') : queue.takeBack('a'),
+          throwsStateError,
+        );
+
+        expect(_held(queue), <String>['a', 'b']);
+        cache.failing = false;
+        expect(stored(), <String>['a', 'b']);
+        expect(queue.tries, isEmpty);
+      });
+    }
   });
 
   group('replace and drop', () {

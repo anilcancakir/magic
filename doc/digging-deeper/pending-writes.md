@@ -76,7 +76,7 @@ An app with nothing to hide says so itself, with `seal` and `unseal` answering t
 |:---|:---|:---|
 | `retryEvery` | 20 seconds | How often a pass runs while something waits |
 | `holdFor` | zero | How long a new write is kept back while its undo is on offer |
-| `ttl` | 30 days | How long the payload stays on the device after its last change |
+| `ttl` | 30 days | How long each write is kept, see [Identity and Sealing](#identity-and-sealing) |
 | `undo` | `null` | Deletes what a taken back write stored |
 | `onSent()` | does nothing | Runs once after a pass that stored at least one write |
 | `judge(error)` | see [Sending](#sending) | What becomes of a write whose send or undo threw |
@@ -109,8 +109,15 @@ Future<void> log(Meal meal) async {
 Call `resume()` once the session is confirmed. It reads what an earlier run left and starts sending:
 
 ```dart
-await MealWrites.instance.resume();
+try {
+  await MealWrites.instance.resume();
+} catch (error) {
+  // The payload stays on the device and the timer reads it again.
+  Log.warning('Pending meals not read yet: ${error.runtimeType}');
+}
 ```
+
+`resume()` throws what `unseal` throws (a locked keychain), so an app that awaits it while it starts wraps it in a `try`, as above.
 
 It completes when the device is read, not when the writes are sent. A pass runs then, when [`Http.online`](../basics/http-client.md#the-connectivity-signal) turns true, and every `retryEvery` while something waits. `flush()` starts one now, and a second call during a pass answers the running one's future. One pass tries each write once, oldest first.
 
@@ -189,9 +196,9 @@ if (!taken) await MagicAction.resolve(DeleteMeal.new).handle(meal);
 
 `takeBack` removes the write from `writes` and ends its `holdFor`. Because the first try may have been stored, the queue still sends it under its key, then calls `undo` with the answer. A send or an undo that would be kept by the table above goes again, also after a restart; any other refusal of either forgets the write. A refused write stored nothing, so it is only forgotten.
 
-It answers `false` when the key is no longer held: delete the stored record yourself. It throws an `UnsupportedError` while `undo` is `null`. A write taken back before the app lost its hook waits, unsent, until the hook is back or the payload expires.
+It answers `false` when the key is no longer held, or is past its `ttl` and was not refused: delete the stored record yourself. It throws an `UnsupportedError` while `undo` is `null`. A write taken back before the app lost its hook waits, unsent, until the hook is back or its `ttl` ends.
 
-`holdFor` keeps a new write back while the undo is on offer, so the undo rarely meets a stored record. A pass skips it, `flush()` included.
+`holdFor` keeps a new write back while the undo is on offer, so the undo rarely meets a stored record. A pass skips it, `flush()` included. It does not survive a restart: what the last run held back goes with the first pass.
 
 <a name="identity-and-sealing"></a>
 ## Identity and Sealing
@@ -216,7 +223,10 @@ await MealWrites.instance.forget();
 await Auth.logout();
 ```
 
-`ttl` counts from the last change of the payload. Once it passes without one, the cache no longer answers the payload, waiting writes included. Every change restarts it for all that waits, so an old write can outlast `ttl` beside newer ones: keep keys on the server longer than any write can wait.
+`ttl` is per write. It counts from the first `hold` of a key, and starts again when the write is refused or corrected with `replace`, since a refusal stored nothing. Holding a held key again does not restart it, because an earlier try may have been stored. A pass removes a write past its `ttl`, from the device too, and neither sends nor undoes it. The cache also keeps the payload no longer than `ttl` after its last change.
+
+> [!WARNING]
+> The payload lives in the cache, so `Cache.flush()` deletes what waits.
 
 <a name="what-the-server-owes"></a>
 ## What the Server Owes
@@ -225,7 +235,7 @@ await Auth.logout();
 
 1. A key the server holds is answered with the stored record before any other check, validation included.
 2. A refusal stores nothing under the key.
-3. Keys live at least as long as `ttl`.
+3. Keys live longer than `ttl` by a margin of a day at least: the first try starts before `hold`, and a send can be under way at the limit.
 
 A server that answers 409 or 425 while the first try under a key is still in progress breaks the first point: the write would be marked refused although it may be stored. Keep those statuses with [`judge`](#sending).
 
@@ -257,6 +267,9 @@ expect(queue.writes.single.refused, isFalse);
 | Reading `refusal == null` as "still waiting" | Read `refused` |
 | Two instances over one `store` | Keep one: they would write over each other |
 | No `resume()` after a restart | What the last run left is not read until `resume()` or another change |
+| Server keys that live exactly `ttl` | Keep them a day longer at least |
+| `Cache.flush()` with writes waiting | It deletes them; `forget` the keys you mean instead |
+| Calling a disposed queue | `hold`, `replace`, `drop` and `takeBack` throw a `StateError` when they would write |
 
 <a name="related-documentation"></a>
 ## Related Documentation
