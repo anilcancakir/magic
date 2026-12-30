@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`pathParameterOf` and `queryParameterOf` no longer freeze the app for a page that leaves.** A layout that draws another frame around the next page (one `layoutId`, a card for some pages and a full screen for others) makes go_router's page registry anew while the page that leaves is still mounted under it, and `GoRouterState.of`, which both readers used, never returns for a page that registry does not know: the frame did not end and the process stayed at 100% CPU. Every page and layout now carries the state it was built with, and both readers answer from it, also while the page leaves. Code that calls `GoRouterState.of` itself in such a page can still freeze, so read through these two. (`lib/src/routing/page_state_scope.dart`, `lib/src/routing/magic_router.dart`, `doc/basics/routing.md`) (#514)
+
 ## [2.1.0] - 2026-12-30
 
 ### Added

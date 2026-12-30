@@ -502,6 +502,8 @@ MagicRoute.page('/posts/:id', (id) {
 // Inside a widget: ask the page the widget sits in. Call from
 // didChangeDependencies or build, never initState. Throws GoError when no
 // route page is above the context; there is no fallback to the static reader.
+// Not GoRouterState.of(context): it can freeze the app for a page that leaves
+// while its layout changes frame. These two answer there.
 final id = MagicRouter.instance.pathParameterOf(context, 'id');
 final query = MagicRouter.instance.queryParameterOf(context, 'q');
 

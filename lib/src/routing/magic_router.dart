@@ -21,6 +21,7 @@ import 'magic_platform_page.dart';
 import 'magic_shell.dart';
 import 'screen_orientation.dart';
 import 'not_found_route.dart';
+import 'page_state_scope.dart';
 import 'route_definition.dart';
 import 'title_manager.dart';
 import '../ui/magic_feedback.dart';
@@ -845,7 +846,7 @@ class MagicRouter {
         ...state.uri.queryParameters,
       },
       restorationId: state.pageKey.value,
-      child: shell,
+      child: PageStateScope(state: state, child: shell),
     );
   }
 
@@ -1065,7 +1066,10 @@ class MagicRouter {
           pageKey: state.pageKey,
         );
         return _buildPage(
-          wrapPage == null ? widget : wrapPage(widget, state),
+          PageStateScope(
+            state: state,
+            child: wrapPage == null ? widget : wrapPage(widget, state),
+          ),
           route,
           state,
           transparentPages: transparentPages,
@@ -3423,12 +3427,15 @@ class MagicRouter {
   /// subscribes [context] to the router, which a context that is still being
   /// created cannot do.
   ///
+  /// A page on its way out goes on answering with what it was opened with.
+  /// `GoRouterState.of` can freeze the app there, so prefer this one.
+  ///
   /// Throws a [GoError] when no router page sits above [context] (a widget
   /// pumped on its own). There is no fallback to [pathParameter]: that is the
   /// wrong page's value, and a caller that has no [BuildContext] should use
   /// [pathParameter] on purpose.
   String? pathParameterOf(BuildContext context, String key) {
-    return GoRouterState.of(context).pathParameters[key];
+    return _stateOf(context).pathParameters[key];
   }
 
   /// Get a query parameter from the route page that [context] sits in.
@@ -3437,8 +3444,13 @@ class MagicRouter {
   /// it from `didChangeDependencies` or `build`, and it throws a [GoError]
   /// outside a router page rather than reading [queryParameter].
   String? queryParameterOf(BuildContext context, String key) {
-    return GoRouterState.of(context).uri.queryParameters[key];
+    return _stateOf(context).uri.queryParameters[key];
   }
+
+  /// The state of the page [context] sits in. go_router's own lookup is left
+  /// for a context outside every page, which it answers with a [GoError].
+  GoRouterState _stateOf(BuildContext context) =>
+      PageStateScope.maybeOf(context) ?? GoRouterState.of(context);
 
   /// Get the current route location (path + query string).
   ///
