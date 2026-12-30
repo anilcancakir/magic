@@ -204,17 +204,22 @@ abstract class PendingWrites<T, O> extends ChangeNotifier
         await _claim();
         if (identity != SessionScope.identity()) return null;
 
-        final int at = _rows.indexWhere((_Row<T> row) => row.key == key);
+        // A row past its term is as good as gone: keeping its term would have
+        // the next pass remove what was just held.
+        final List<_Row<T>> next = <_Row<T>>[
+          for (final _Row<T> row in _rows)
+            if (row.key != key || !_expired(row)) row,
+        ];
+        final int at = next.indexWhere((_Row<T> row) => row.key == key);
         final DateTime now = _now();
         // A held key keeps its term: an earlier try may have been stored.
         final _Row<T> row = _Row<T>(
           key: key,
           input: input,
-          heldAt: at < 0 ? now : _rows[at].heldAt,
-          since: at < 0 ? now : _rows[at].since,
+          heldAt: at < 0 ? now : next[at].heldAt,
+          since: at < 0 ? now : next[at].since,
           version: Str.uuid(),
         );
-        final List<_Row<T>> next = List<_Row<T>>.of(_rows);
         at < 0 ? next.add(row) : next[at] = row;
         if (!await _change(next, identity)) return null;
 

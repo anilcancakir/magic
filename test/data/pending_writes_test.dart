@@ -777,6 +777,24 @@ void main() {
       expect(payload(), isNull);
     });
 
+    test('that is over does not end a key held anew', () async {
+      final _Queue queue = make();
+      queue.onSend = (_) async => throw _refused(422);
+      await hold(queue, 'a');
+      await hold(queue, 'b');
+      await queue.flush();
+      day(30);
+
+      final PendingWrite<String>? write = await hold(queue, 'a', 'bread');
+      queue.onSend = unanswered;
+      await queue.flush();
+
+      expect(queue.tries.last, 'a:bread');
+      expect(write!.heldAt.isAtSameMomentAs(start), isFalse);
+      // Oldest first, and b's term is over.
+      expect(_held(queue), <String>['a']);
+    });
+
     test('starts again at a refusal', () async {
       final _Queue queue = make();
       queue.onSend = (_) async => throw _refused(422);
