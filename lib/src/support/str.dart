@@ -135,6 +135,9 @@ abstract final class Str {
   /// built from [ascii] keeps a non-Latin word searchable by its own exact
   /// letters instead of collapsing it to `?` or a phonetic guess.
   static String ascii(String value) {
+    // Most text folded is plain already, and it is folded row by row in a search.
+    if (value.codeUnits.every((int unit) => unit < 0x80)) return value;
+
     final StringBuffer folded = StringBuffer();
 
     for (final int rune in value.runes) {
