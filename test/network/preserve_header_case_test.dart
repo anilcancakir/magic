@@ -37,7 +37,7 @@ void main() {
             'http://${InternetAddress.loopbackIPv4.address}:${server.port}',
       );
       final requestHeaders = <String, String>{}
-        ..['User-Agent'] = 'Watchools/1.0';
+        ..['User-Agent'] = 'ExampleTV/1.0';
       // 3. Fire the request; a malformed/short response is fine, only the
       //    outgoing bytes captured above matter for this assertion.
       unawaited(
@@ -49,7 +49,7 @@ void main() {
         const Duration(seconds: 5),
       );
       await server.close();
-      expect(requestText, contains('User-Agent: Watchools/1.0'));
+      expect(requestText, contains('User-Agent: ExampleTV/1.0'));
       expect(requestText, isNot(contains('user-agent:')));
     });
   });

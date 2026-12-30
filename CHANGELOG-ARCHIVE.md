@@ -356,7 +356,7 @@ Releases 0.0.29 and older (2026-10-14 and earlier). `CHANGELOG.md` keeps the new
 
   `onException` goes with it: it reported `Route not found` for every exception GoRouter handed it, including one thrown by the redirect callback. It names the underlying error when there is one.
 
-  Found by a consumer app, `watchools`, whose every `magic_starter` route was ungated between installing the package and registering the three aliases its installer does not write. Nothing failed, nothing logged, and the screens rendered.
+  Found by a consumer app, whose every `magic_starter` route was ungated between installing the package and registering the three aliases its installer does not write. Nothing failed, nothing logged, and the screens rendered.
 
   Breaking for an app that currently relies on an unregistered alias being ignored, which is the behaviour this removes on purpose; that app now fails to boot until it registers or removes the alias. `Kernel.resolve` is untouched and still answers null for a single entry. Permitted pre-1.0 and recorded here rather than left to be discovered at runtime. (`lib/src/http/kernel.dart`, `lib/src/routing/magic_router.dart`, `test/http/kernel_resolve_test.dart`, `test/routing/middleware_resolvable_at_build_test.dart`, `doc/basics/middleware.md`, `skills/magic-framework/SKILL.md`)
 
