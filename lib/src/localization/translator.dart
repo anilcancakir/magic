@@ -529,18 +529,38 @@ class Translator extends ChangeNotifier {
   /// is replaced when no longer key matches, which lets a catalogue abut a
   /// unit to its number.
   String _replace(String sentence, Map<String, dynamic>? replace) {
-    // An empty alternation would match every `:`.
     if (replace == null || replace.isEmpty) return sentence;
 
-    // A RegExp takes the first alternative that matches, so longest goes first.
-    final keys = replace.keys.toList()
-      ..sort((a, b) => b.length.compareTo(a.length));
-    final placeholder = RegExp(':(${keys.map(RegExp.escape).join('|')})');
+    int colon = sentence.indexOf(':');
+    if (colon == -1) return sentence;
 
-    return sentence.replaceAllMapped(
-      placeholder,
-      (match) => replace[match[1]].toString(),
-    );
+    final buffer = StringBuffer();
+    int copied = 0;
+
+    while (colon != -1) {
+      String? longest;
+      for (final key in replace.keys) {
+        if (key.length > (longest?.length ?? -1) &&
+            sentence.startsWith(key, colon + 1)) {
+          longest = key;
+        }
+      }
+
+      int next = colon + 1;
+      if (longest != null) {
+        next += longest.length;
+        buffer
+          ..write(sentence.substring(copied, colon))
+          ..write(replace[longest]);
+        copied = next;
+      }
+
+      colon = sentence.indexOf(':', next);
+    }
+
+    buffer.write(sentence.substring(copied));
+
+    return buffer.toString();
   }
 
   /// Get a translation by key, choosing the form that suits [number].
