@@ -89,7 +89,7 @@ jobs:
       # pubspec"; an unreachable homepage only warns.
       - name: Require full pub.dev points (pana)
         run: |
-          dart pub global activate pana 0.23.13
+          dart pub global activate pana 0.23.20
           dart pub global run pana --no-warning --exit-code-threshold 0 .
 
       # A pre-release carries a hyphen in the version proper (`1.2.0-rc.1`); a
