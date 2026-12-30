@@ -3427,8 +3427,8 @@ class MagicRouter {
   /// subscribes [context] to the router, which a context that is still being
   /// created cannot do.
   ///
-  /// A page on its way out goes on answering with what it was opened with.
-  /// `GoRouterState.of` can freeze the app there, so prefer this one.
+  /// A page on its way out goes on answering with the values it last had.
+  /// `GoRouterState.of` can freeze the app inside a layout, so prefer this one.
   ///
   /// Throws a [GoError] when no router page sits above [context] (a widget
   /// pumped on its own). There is no fallback to [pathParameter]: that is the
