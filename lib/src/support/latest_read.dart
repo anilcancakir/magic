@@ -2,7 +2,7 @@
 /// already started, in place of a hand-rolled read counter.
 ///
 /// Generalises the per-field counters `MonitorController` used to hand-roll
-/// one at a time (`_checksRead`/`_seriesRead`/`_uptimeRead`) and depools'
+/// one at a time (`_checksRead`/`_seriesRead`/`_uptimeRead`) and an app's
 /// `_requestId` guard: [begin] bumps [key]'s counter and hands back the new
 /// value as a token, and [isCurrent] answers whether that token is still the
 /// newest one issued for [key]. An async read calls [begin] before it starts

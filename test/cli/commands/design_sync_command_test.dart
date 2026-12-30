@@ -64,13 +64,13 @@ colors:
 ## Colors
 ''';
 
-/// The Watchools app's DESIGN.md front matter, verbatim: one font family, a
+/// An app's DESIGN.md front matter: one font family, a
 /// `DEFAULT` radius, a numeric-keyed radius scale and a `fontFeature` style.
-const String _watchoolsDesign = '''
+const String _exampleDesign = '''
 ---
 version: alpha
-name: Watchools
-description: "One client for the media a user already has, from their own servers, shares and IPTV providers. Direction Perde: the artwork sets the room, the interface is white type and glass over it, and desktop behaves like the 10-foot app."
+name: ExampleTV
+description: "One client for films, series and channels. Direction Stage: the artwork sets the room, the interface is type and glass over it, and desktop behaves like the 10-foot app."
 colors:
   surface:
     light: "#F7F7F5"
@@ -478,7 +478,7 @@ void main() {
     }
 
     test('emits the rounded scale as designBorderRadius', () async {
-      final generated = await run(_watchoolsDesign);
+      final generated = await run(_exampleDesign);
 
       expect(
         generated,
@@ -498,7 +498,7 @@ void main() {
     });
 
     test('maps a single font family to sans', () async {
-      final generated = await run(_watchoolsDesign);
+      final generated = await run(_exampleDesign);
 
       expect(
         generated,
@@ -511,7 +511,7 @@ void main() {
     });
 
     test('emits one type-<style> alias per typography style', () async {
-      final generated = await run(_watchoolsDesign);
+      final generated = await run(_exampleDesign);
 
       expect(
         generated,
@@ -541,7 +541,7 @@ void main() {
     });
 
     test('maps the tnum font feature to tabular-nums', () async {
-      final generated = await run(_watchoolsDesign);
+      final generated = await run(_exampleDesign);
 
       expect(
         generated,
@@ -554,7 +554,7 @@ void main() {
     test(
       'keeps the colour output of a DESIGN.md that has the new blocks',
       () async {
-        final generated = await run(_watchoolsDesign);
+        final generated = await run(_exampleDesign);
 
         expect(
           generated,
@@ -565,7 +565,7 @@ void main() {
     );
 
     test('wraps a map entry past 80 columns after its colon', () async {
-      final generated = await run(_watchoolsDesign);
+      final generated = await run(_exampleDesign);
 
       expect(
         generated,
@@ -577,7 +577,7 @@ void main() {
     });
 
     test('emits designColors in the shape dart format keeps', () async {
-      final generated = await run(_watchoolsDesign);
+      final generated = await run(_exampleDesign);
 
       expect(
         generated,
@@ -593,7 +593,7 @@ void main() {
 
     for (final (name, design) in <(String, String)>[
       ('a colour-only DESIGN.md', _design),
-      ('the Watchools DESIGN.md', _watchoolsDesign),
+      ('the example DESIGN.md', _exampleDesign),
       ('a multi-family DESIGN.md', _multiFamilyDesign),
       (
         'a DESIGN.md with colliding families',
@@ -717,8 +717,8 @@ void main() {
     });
 
     test('is idempotent with every token family', () async {
-      final first = await run(_watchoolsDesign);
-      final second = await run(_watchoolsDesign);
+      final first = await run(_exampleDesign);
+      final second = await run(_exampleDesign);
 
       expect(second, first);
     });

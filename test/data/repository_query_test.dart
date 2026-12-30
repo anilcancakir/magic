@@ -93,7 +93,7 @@ void main() {
     );
 
     test('a reload racing a loadMore does not strand isLoadingMore', () async {
-      // Mirrors depools' product_controller_test.dart:46-81: a reset landing
+      // Mirrors an app's paged product list: a reset landing
       // while a next page is in flight must not leave the footer's flag
       // stuck forever. MagicPaginator.fetcher already guards this; the test
       // proves the guard survives being wrapped by RepositoryQuery.
