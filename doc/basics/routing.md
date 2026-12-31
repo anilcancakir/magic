@@ -525,8 +525,8 @@ MagicRoute.group(
 );
 ```
 
-- `/history` then counts as a page of `/library` everywhere: `to()`, `replace()`, a link, `shell.open()`, titles and middleware. `push()` still opens it in the open branch, as it does any page.
-- Its path is one more path of that branch in the rule above, so the pages below it follow: `/history/7` is in `/library` too. A branch or a placed page with a longer path takes its own pages back, and a page that names its own branch goes there. A parameter matches a parameter of any name, so `/orders/:order/lines` follows `/orders/:id`; `/orders/new` does not.
+- `/history` then counts as a page of `/library`: for `to()`, a link, `shell.open()`, titles and middleware. `push()` still opens it in the open branch, as it does any page, and so does `replace()` over a pushed page; over the only page of the stack `replace()` opens it in `/library`.
+- Its path is one more path of that branch in the rule above, so the pages below it follow: `/history/7` is in `/library` too. A branch or a placed page with a longer path takes its own pages back, and a page that names its own branch goes there. A plain parameter matches one of any name, so `/orders/:order/lines` follows `/orders/:id`; `/orders/new` does not. One with a pattern (`:id(\d+)`) matches only the same text. When two pages share an address, the one registered first opens, and its branch counts.
 - Add `.stacked()` when Android's back button and the edge swipe must lead to the page beneath it. `to()` on a plain page replaces the pages of the tab, so the Android button leaves the app there; `MagicRoute.back()` returns to the page before, and choosing the tab again opens its first page.
 - `.branch('/')` puts a `.stacked()` page in `'/'`, where one no branch claims opens in the open branch.
 - The name is spelled as in `branches:`, the group `prefix` included. One that is not a branch of the layout throws a `StateError` when the router is built, and so does the first page of a branch placed in another one. On a page outside a layout with branches it fails an assertion. An overlay ignores it.

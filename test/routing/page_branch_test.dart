@@ -213,10 +213,10 @@ void main() {
       },
     );
 
-    testWidgets('push() leaves it in the open tab, replace() takes it home', (
-      tester,
-    ) async {
+    testWidgets('push() leaves it in the open tab, as replace() over a pushed '
+        'page does; over a first page it takes it home', (tester) async {
       register(() {
+        MagicRoute.page('/film', () => const _Rows('film')).stacked();
         MagicRoute.page(
           '/history',
           () => const _Rows('history'),
@@ -224,6 +224,12 @@ void main() {
       });
       await mount(tester, '/');
       MagicRoute.push('/history');
+      await tester.pumpAndSettle();
+      expectOpen('history', 0);
+      await back(tester);
+
+      await go(tester, '/film');
+      MagicRoute.replace('/history');
       await tester.pumpAndSettle();
       expectOpen('history', 0);
       await back(tester);
