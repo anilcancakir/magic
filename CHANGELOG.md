@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-31
+
 ### Added
 
 - **`.branch('/library')` keeps a page in a tab its address does not start with.** In a layout with `branches:` the path alone decided, so `/history` opened from `/library` moved the bar to another tab. `MagicRoute.page('/history', HistoryPage.new).branch('/library')` now belongs to `/library` for `to()`, links and `MagicShell.open`, and the pages below it (`/history/:id`) follow unless a longer path claims them. A name that is no branch of the layout, or the first page of another branch, stops the router build with a `StateError`. Pages without it stay where they were. (`lib/src/routing/route_definition.dart`, `lib/src/routing/branched_shell_route.dart`, `doc/basics/routing.md`)
