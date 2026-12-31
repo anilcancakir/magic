@@ -756,6 +756,18 @@ class MagicRouter {
 
     // Add layouts (ShellRoutes) - each layout wraps its children
     final mergedLayouts = _mergeLayouts();
+    for (final page in [
+      ..._routes,
+      for (final layout in mergedLayouts)
+        if (layout.branches.isEmpty) ...layout.children,
+    ]) {
+      assert(
+        page.declaredBranch == null || page.isOverlay,
+        'MagicRouter: ${page.fullPath} names the branch '
+        '${page.declaredBranch}, but is not in a layout with branches; '
+        'register it in the group that declares them, or join its layoutId.',
+      );
+    }
     for (var slot = 0; slot < mergedLayouts.length; slot++) {
       final layout = mergedLayouts[slot];
 
@@ -2765,10 +2777,10 @@ class MagicRouter {
   /// followed, or null for a page outside a layout with branches and when no
   /// such layout is in the stack.
   ///
-  /// The not-found page and one no branch claims have no branch of their own:
-  /// pushed, they open in the one that is open, so back returns to it. A
-  /// redirect that fails or never ends is null as well, since go_router finds
-  /// the same and reports it instead of navigating.
+  /// A page no branch claims, as the not-found page is unless it names one, has
+  /// no branch of its own: pushed, it opens in the one that is open, so back
+  /// returns to it. A redirect that fails or never ends is null as well, since
+  /// go_router finds the same and reports it instead of navigating.
   ShellRouteMatch? _branchedMatchOf(String location) {
     if (!_hasBranches) return null;
 
@@ -2799,10 +2811,10 @@ class MagicRouter {
       final ShellRouteMatch? shell = _branchedShellIn(stack);
       if (shell == null) return null;
       final branched = shell.route as BranchedShellRoute;
-      final bool hasBranch =
-          page.route is! NotFoundGoRoute && branched.claims(page.route);
 
-      return hasBranch ? shell : _branchedShellIn(current, branched);
+      return branched.claims(page.route)
+          ? shell
+          : _branchedShellIn(current, branched);
     }
 
     return null;

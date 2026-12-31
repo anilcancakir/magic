@@ -21,7 +21,8 @@ class BranchedShellRoute extends StatefulShellRoute {
   /// branches [layout] declares.
   ///
   /// Throws a [StateError] when a branch names no page of the layout that can
-  /// be opened by that path alone.
+  /// be opened by that path alone, and when a page names a branch it cannot be
+  /// in: one the layout has not, or another than the one it is the first of.
   factory BranchedShellRoute.of(
     LayoutDefinition layout, {
     required List<RouteDefinition> definitions,
@@ -54,11 +55,38 @@ class BranchedShellRoute extends StatefulShellRoute {
       }
     }
 
+    final Map<String, int> claims = {
+      for (final (int index, String path) in firstPages.indexed) path: index,
+    };
+    for (final definition in definitions) {
+      final String? name = definition.declaredBranch;
+      if (name == null) continue;
+
+      final int branch = firstPages.indexOf(
+        RouteConfiguration.normalizeUri(Uri.parse(name)).path,
+      );
+      if (branch < 0) {
+        throw StateError(
+          'The page ${definition.fullPath} names the branch $name, which its '
+          'layout does not have. A branch is named by the full path of its '
+          'first page, the prefix of its group included. The layout has: '
+          '${firstPages.join(', ')}.',
+        );
+      }
+      final int claimed = claims.putIfAbsent(definition.fullPath, () => branch);
+      if (claimed != branch && firstPages.contains(definition.fullPath)) {
+        throw StateError(
+          'The page ${definition.fullPath} names the branch $name, but it is '
+          'the first page of a branch of its own.',
+        );
+      }
+    }
+
     final int root = firstPages.indexOf('/');
     final List<List<GoRoute>> sorted = [for (final _ in firstPages) []];
     final Set<GoRoute> unclaimed = {};
     for (final (int index, RouteDefinition definition) in definitions.indexed) {
-      final int? branch = _claimantOf(definition.fullPath, firstPages);
+      final int? branch = _claimantOf(definition.fullPath, claims);
       if (branch == null) unclaimed.add(pages[index]);
       sorted[branch ?? (root < 0 ? 0 : root)].add(pages[index]);
     }
@@ -99,7 +127,8 @@ class BranchedShellRoute extends StatefulShellRoute {
   /// The state that holds the branches, or null while the shell is not mounted.
   StatefulNavigationShellState? get state => _state.currentState;
 
-  /// Whether the path of [page] starts with the path of a branch.
+  /// Whether [page] names its branch, or its path starts with one that belongs
+  /// to a branch.
   bool claims(GoRoute page) => !_unclaimed.contains(page);
 
   /// The index of the branch whose navigator is [key].
@@ -109,22 +138,25 @@ class BranchedShellRoute extends StatefulShellRoute {
   /// The path of the first page of the branch at [index].
   String firstPageOf(int index) => branches[index].initialLocation!;
 
-  /// The branch with the longest path that [path] starts with, by whole
-  /// segments, or null when there is none; `/` claims nothing but itself.
-  static int? _claimantOf(String path, List<String> firstPages) {
-    final int same = firstPages.indexOf(path);
-    if (same >= 0) return same;
+  /// The branch of the longest path in [claims] that [path] starts with, by
+  /// whole segments, or null when there is none; `/` claims nothing but itself.
+  ///
+  /// [claims] holds the paths of the first pages and of the pages that name
+  /// their branch.
+  static int? _claimantOf(String path, Map<String, int> claims) {
+    final int? same = claims[path];
+    if (same != null) return same;
 
     final List<String> segments = _segments(path);
     int? longest;
     int length = 0;
-    for (final (int index, String first) in firstPages.indexed) {
-      final List<String> claimed = _segments(first);
+    for (final MapEntry(key: claim, value: branch) in claims.entries) {
+      final List<String> claimed = _segments(claim);
       if (claimed.length <= length || claimed.length > segments.length) {
         continue;
       }
       if (claimed.indexed.every((entry) => segments[entry.$1] == entry.$2)) {
-        longest = index;
+        longest = branch;
         length = claimed.length;
       }
     }
@@ -132,9 +164,13 @@ class BranchedShellRoute extends StatefulShellRoute {
     return longest;
   }
 
+  static final RegExp _parameter = RegExp(r'^:\w+$');
+
+  /// The segments of [path], every plain parameter as `:`, so that
+  /// `/orders/:order/lines` lies below `/orders/:id`.
   static List<String> _segments(String path) => [
     for (final segment in path.split('/'))
-      if (segment.isNotEmpty) segment,
+      if (segment.isNotEmpty) _parameter.hasMatch(segment) ? ':' : segment,
   ];
 }
 

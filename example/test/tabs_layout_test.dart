@@ -57,6 +57,32 @@ void main() {
     expect(find.text(row), findsOneWidget);
   });
 
+  testWidgets('the history opens in the tab of the lists', (tester) async {
+    registerAppRoutes();
+    MagicRouter.instance.setInitialLocation('/lists/7');
+    await tester.pumpWidget(
+      WindTheme(
+        data: WindThemeData(),
+        child: MaterialApp.router(
+          routerConfig: MagicRouter.instance.routerConfig,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open the history'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lists'));
+    await tester.pumpAndSettle();
+    expect(find.text('Visit 0'), findsOneWidget);
+
+    MagicRoute.back();
+    await tester.pumpAndSettle();
+    expect(find.text('This is list 7'), findsOneWidget);
+  });
+
   testWidgets('a list stops its timer while the other tab covers it', (
     tester,
   ) async {

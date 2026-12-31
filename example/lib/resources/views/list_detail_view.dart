@@ -83,6 +83,14 @@ class _ListDetailViewState
         'On screen for ${controller.seconds} s',
         className: 'text-sm text-gray-500 dark:text-gray-400',
       ),
+      WButton(
+        onTap: () => MagicRoute.to('/history'),
+        className: 'px-4 py-2 rounded-lg',
+        child: WText(
+          'Open the history',
+          className: 'text-sm font-medium text-primary',
+        ),
+      ),
     ],
   );
 }

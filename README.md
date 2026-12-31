@@ -199,7 +199,7 @@ void registerKernel() {
 
 | Member | Does |
 |:---|:---|
-| `MagicRoute.page(path, handler)` | A route; `.name()`, `.title()`, `.middleware()`, `.transition()`, `.stacked()`, `.orientations()` chain on it |
+| `MagicRoute.page(path, handler)` | A route; `.name()`, `.title()`, `.middleware()`, `.transition()`, `.stacked()`, `.branch()`, `.orientations()` chain on it |
 | `GrowOrigin` with `RouteTransition.grow` | The tapped card grows into its page, and the page shrinks back into it |
 | `MagicRoute.group`, `layout`, `resource` | Prefixes and middleware, a persistent shell, the CRUD routes of a controller |
 | `MagicRoute.notFound((path) => ...)` | The page for a path no route matches |

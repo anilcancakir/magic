@@ -201,11 +201,12 @@ class MagicRoute {
   /// included, belongs to the branch with the longest path its own starts
   /// with, compared by whole segments. A page no branch claims belongs to
   /// `'/'`, or to the first branch without one; a stacked one opens in the
-  /// open branch with [to], so [back] returns there. Declare the list on one
-  /// group:
-  /// two different lists for one [layoutId], or a list with no [layout], fail
-  /// an assertion, and a branch that names no page of the shell stops the
-  /// router build with a [StateError].
+  /// open branch with [to], so [back] returns there. A page whose address says
+  /// otherwise names its branch with [RouteDefinition.branch], and the pages
+  /// below it follow. Declare the list on one group: two different lists for
+  /// one [layoutId], or a list with no [layout], fail an assertion, and a
+  /// branch that names no page of the shell stops the router build with a
+  /// [StateError].
   static void group({
     String? prefix,
     List<dynamic> middleware = const [],

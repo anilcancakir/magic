@@ -503,10 +503,33 @@ class AppLayout extends StatelessWidget {
 | `shell.open(1)` when it is open | the pages above its first page close |
 | `MagicRoute.to('/orders')` | the first page of the branch, whatever was open in it |
 | `MagicRoute.to('/orders/7')`, a `.stacked()` page | opened over the place the branch was left at, so `back()` returns there |
+| `MagicRoute.to('/history')`, a plain page of another branch | opened in its branch in place of the pages left there; `MagicRoute.back()` returns to the page before |
 | `MagicRoute.to('/help')`, a `.stacked()` page no branch claims | pushed in the branch that is open, so `back()` returns to where the person was |
 | `MagicRoute.push('/orders/7')` | pushed in the branch that is open, whichever that is |
 
 **Which branch a page belongs to.** Every page of the shell takes part, one another group registers under the same `layoutId` included. It belongs to the branch with the longest path its own starts with, compared by whole segments: `/orders/7` is in `/orders`, `/ordersheet` is not. A page no branch claims belongs to `'/'`, or to the first branch when there is no `'/'`; a link to it, or `to()` when it is not `.stacked()`, opens it there. A deep link opens the page in its branch and builds no other branch until it is opened. Declare the list on one group; two different lists for one `layoutId` fail an assertion.
+
+**A page whose address says otherwise.** Name the branch of a page people reach from a tab but whose path does not start with the tab's, and its address stays as it is:
+
+```dart
+MagicRoute.group(
+  layoutId: 'app',
+  layout: (child) => AppLayout(child: child),
+  branches: ['/', '/library'],
+  routes: () {
+    MagicRoute.page('/', HomePage.new);
+    MagicRoute.page('/library', LibraryPage.new);
+    MagicRoute.page('/history', HistoryPage.new).branch('/library').stacked();
+    MagicRoute.page('/history/:id', (id) => VisitPage(id: id)).stacked();
+  },
+);
+```
+
+- `/history` then counts as a page of `/library`: for `to()`, a link, `shell.open()`, titles and middleware. `push()` still opens it in the open branch, as it does any page, and so does `replace()` over a pushed page; over the only page of the stack `replace()` opens it in `/library`.
+- Its path is one more path of that branch in the rule above, so the pages below it follow: `/history/7` is in `/library` too. A branch or a placed page with a longer path takes its own pages back, and a page that names its own branch goes there. A plain parameter matches one of any name, so `/orders/:order/lines` follows `/orders/:id`; `/orders/new` does not. One with a pattern (`:id(\d+)`) matches only the same text. When two pages share an address, the one registered first opens, and its branch counts.
+- Add `.stacked()` when Android's back button and the edge swipe must lead to the page beneath it. `to()` on a plain page replaces the pages of the tab, so the Android button leaves the app there; `MagicRoute.back()` returns to the page before, and choosing the tab again opens its first page.
+- `.branch('/')` puts a `.stacked()` page in `'/'`, where one no branch claims opens in the open branch.
+- The name is spelled as in `branches:`, the group `prefix` included. One that is not a branch of the layout throws a `StateError` when the router is built, and so does the first page of a branch placed in another one. On a page outside a layout with branches it fails an assertion. An overlay ignores it.
 
 **What names a branch.** The full path of its first page, the `prefix` of its group included: inside `prefix: '/app'`, the page `'/orders'` is the branch `'/app/orders'`. The page is one of the shell, takes no path parameter and is not an overlay; anything else throws a `StateError` when the router is built.
 
@@ -1272,6 +1295,7 @@ Widget build(BuildContext context) {
 | A `grow` route that replaces the list page with `to()` | The card leaves with the page, so there is nothing to shrink back into; mark the route `.stacked()` |
 | Adding a `NavigatorObserver` after the router is built | `addObserver` throws a `StateError`; register observers in `boot()`, before `routerConfig` is read |
 | Giving two groups the same layout widget but no shared `layoutId` | Each group compiles to its own shell, so moving between them rebuilds the layout; give the groups one `layoutId` |
+| The bar jumps to another tab on a page opened from `/library`, whose address is `/history` | The path decides the tab; place the page with `.branch('/library')` |
 | A tab bar that calls `MagicRoute.to()` in a layout with `branches:` | It opens the tab's first page every time; call `MagicShell.of(context).open(index)` to return to where the tab was left |
 | Loading a tab's data in `initState()` or with `RefetchesOnMount` in a layout with `branches:` | The page stays mounted, so returning to the tab does not load again; refresh it from a listener or a pull to refresh |
 | Checking only `mounted` before `MagicRoute.back()` after an `await`, in a layout with `branches:` | A page in a hidden tab is mounted too, and `back()` closes the page on screen; compare `MagicRouter.instance.currentPath` with the one before the `await` |
