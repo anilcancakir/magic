@@ -56,6 +56,11 @@ void registerAppRoutes() {
           .stacked()
           .transition(RouteTransition.grow)
           .orientations(Orientations.any);
+      // Opened from a list, so it stays in that tab under its own address.
+      MagicRoute.page(
+        '/history',
+        () => const RowsView(label: 'Visit'),
+      ).title('History').branch('/lists').stacked();
       MagicRoute.page(
         '/notes',
         () => const RowsView(label: 'Note'),

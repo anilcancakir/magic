@@ -70,6 +70,7 @@ After calling `MagicRoute.page()`, chain these methods:
 | `.middleware(List<dynamic>)` | Attach middleware (aliases or factories) | `.middleware(['auth', 'admin'])` |
 | `.transition(RouteTransition)` | Set page transition animation | `.transition(RouteTransition.slideUp)` |
 | `.stacked([bool])` | Push instead of replacing the stack, so the route can be popped | `.stacked()` |
+| `.branch(String)` | Keep the page in this tab of a layout with `branches:`, whatever its path | `.branch('/library')` |
 | `.swipeBack(bool)` | Allow or refuse the platform back gesture on this route | `.swipeBack(false)` |
 | `.overlay(base:, canDismiss:)` | Open as a bottom sheet (or a dialog, per `MagicRoute.useOverlayPresentation`) over `base`, with its own URL | `.overlay(base: '/stock')` |
 
@@ -221,6 +222,7 @@ BottomNavigationBar(currentIndex: shell.branch, onTap: shell.open, items: items)
 ```
 
 - A page, a plugin's under the same `layoutId` included, belongs to the branch with the longest path its own starts with, by whole segments; one no branch claims goes to `'/'`, or to the first branch, but a `.stacked()` one opens with `to()` in the open tab, so `back()` returns there. A branch is the full path of its first page (the group's `prefix` included); one that is not a parameterless, non-overlay page of the shell throws a `StateError` at router build.
+- `MagicRoute.page('/history', HistoryPage.new).branch('/library').stacked()` keeps a page with its own address in the tab people reach it from. The argument is the branch as `branches:` spells it. Pages below it (`/history/:id`) follow, unless a longer path claims them or they name a branch themselves. Without `.stacked()` it replaces the tab's pages, so Android back leaves the app. An unknown branch, or the first page of another branch, throws a `StateError` at router build; outside a layout with branches it fails an assertion; an overlay ignores it.
 - `shell.open(i)` returns to where the tab was left; on the open tab it closes the pages above the first page. `MagicRoute.to('/orders')` always opens the first page, so a tab bar uses `open`. A `.stacked()` page of another tab opens over the place that tab was left at; `push()` stays in the open tab.
 - Kept pages do not remount: `initState` and `RefetchesOnMount` load once, so refresh from a listener. A `NavigatorObserver` hears nothing when a kept tab returns; listen to `MagicRouter.instance.routerConfig.routerDelegate`.
 - `mounted` does not mean visible, and `MagicRoute.back()` closes the page on screen, whoever calls it. After an `await`, go back only when `MagicRouter.instance.currentPath` is still what it was before; never close a hidden page with `Navigator.of(context).pop()`.
@@ -277,7 +279,7 @@ MagicRoute.group(
 - Shown for `to()`, a platform link while the app runs and a cold start, under the address asked for. It has no address of its own; web reload, Back and Forward work as on any page.
 - `back()` returns to the page before, a platform link included; after a cold start pass `fallback:`.
 - Tried after every other route wherever it is registered, sharing the shell of its `layoutId`. The group's `prefix` does not apply; the last registration wins. A catch-all of the app's own (`/:path(.*)`) matches first.
-- `.title()`, `.middleware()`, `.transition()` and `.stacked()` apply. A redirect to another unmatched path opens the page there.
+- `.title()`, `.middleware()`, `.transition()`, `.stacked()` and `.branch()` apply. A redirect to another unmatched path opens the page there.
 - A miss is logged as a warning by path only. A middleware that throws in `redirectTarget` is logged and does not show the page. With no registration a miss is only logged and the page showing stays.
 - With one registered, a missed path loses its repeated and trailing slashes and is matched again (`/a//b` opens `/a/b`); `//gone/x` opens `/gone/x`.
 - `/items/%FF` (an escape that is not UTF-8) matches no route, `/items/:id` included: it is a miss as any other, with or without this page. In a query it is read as text (`?q=%FF` is `%FF`) and the page opens. A half-written escape is a literal percent sign (`/items/a%2` opens the item).

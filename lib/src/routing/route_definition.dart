@@ -116,6 +116,9 @@ class RouteDefinition {
   /// route does; [stacked] sets it per route.
   bool? _stacked;
 
+  /// The branch [branch] named, or null to let the path decide.
+  String? _branch;
+
   /// Whether a back gesture may pop this route.
   ///
   /// Null means "whatever the transition implies", which is on for
@@ -243,6 +246,33 @@ class RouteDefinition {
     return this;
   }
 
+  /// Keep this page in the branch [firstPage] of its layout, whatever its own
+  /// path says.
+  ///
+  /// For a page people reach from a tab whose address does not start with the
+  /// tab's: it opens in that tab, which stays the open one in the bar and
+  /// returns to the page. [firstPage] is the branch as the layout's `branches:`
+  /// spells it, the full path of its first page, with no group prefix added.
+  ///
+  /// The path of the page then claims for the branch as the branch's own path
+  /// does, so the pages below it (`/history/:id`) follow, unless a longer path
+  /// claims them or they name a branch themselves.
+  ///
+  /// ```dart
+  /// MagicRoute.page('/library', LibraryPage.new);
+  /// MagicRoute.page('/history', HistoryPage.new)
+  ///     .branch('/library')
+  ///     .stacked();
+  /// ```
+  ///
+  /// The router build throws a [StateError] when [firstPage] is no branch of
+  /// the layout, or when this page is the first one of another branch. Outside
+  /// a layout with branches it fails an assertion. An overlay ignores it.
+  RouteDefinition branch(String firstPage) {
+    _branch = firstPage;
+    return this;
+  }
+
   /// Allow or refuse the platform back gesture on this route.
   ///
   /// Only the gesture. Use `PopScope` when the answer is "this route should
@@ -298,8 +328,8 @@ class RouteDefinition {
   /// `ModalBottomSheetRoute` on the root navigator, with no drag handle and
   /// no safe-area padding, so a layout never confines it. Whatever the route
   /// builds is the panel. It inherits the app-level themes, not a layout's
-  /// own `Theme` or `DefaultTextStyle`. `transition()`, `stacked()` and
-  /// `swipeBack()` do not apply to an overlay.
+  /// own `Theme` or `DefaultTextStyle`. `transition()`, `stacked()`,
+  /// `branch()` and `swipeBack()` do not apply to an overlay.
   ///
   /// A resolver installed with `MagicRoute.useOverlayPresentation` can open
   /// it as a centred dialog instead, decided each time it opens: a bare
@@ -361,6 +391,9 @@ class RouteDefinition {
 
   /// Whether [stacked] was set here, or null to take the router's default.
   bool? get isStacked => _stacked;
+
+  /// The branch [branch] named, or null when the path decides.
+  String? get declaredBranch => _branch;
 
   /// Whether [swipeBack] was set here, or null to take the transition's.
   bool? get isSwipeBackAllowed => _swipeBack;
