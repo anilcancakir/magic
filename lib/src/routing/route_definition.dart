@@ -185,6 +185,9 @@ class RouteDefinition {
 
   /// Set the page transition animation.
   ///
+  /// The first page of a layout opened from outside it opens the layout with
+  /// it. What `MagicRouter.defaultTransition` says does not reach a layout.
+  ///
   /// ```dart
   /// MagicRoute.page('/modal', () => ModalPage())
   ///     .transition(RouteTransition.slideUp);

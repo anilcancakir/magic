@@ -209,6 +209,9 @@ class MagicRouter {
   /// The concrete base location [_pendingOverlay] waits to land on.
   String? _pendingBase;
 
+  /// How each layout in the stack was opened, by the key of its page.
+  final Map<LocalKey, _LayoutOpening> _layoutOpenings = {};
+
   /// The go_router routes built for overlay definitions.
   final Set<GoRoute> _overlayGoRoutes = {};
 
@@ -849,18 +852,90 @@ class MagicRouter {
       ListenableBuilder(listenable: _stackRestores, builder: (_, _) => build());
 
   /// The page a [shell] sits in on the root navigator.
-  Page<void> _buildShellPage(Widget shell, GoRouterState state) {
-    return MaterialPage<void>(
+  ///
+  /// It opens the way the route that opens the layout declares, and as a
+  /// [MaterialPage] when that route declares nothing: `defaultTransition` is
+  /// for pages alone.
+  Page<dynamic> _buildShellPage(Widget shell, GoRouterState state) {
+    final RouteDefinition? first = _firstInLayout(state.pageKey);
+    final _LayoutOpening opening = _openingOf(state.pageKey, first);
+    final RouteDefinition? opener = opening.route;
+    final String? name = state.name ?? state.path;
+    final Map<String, String> arguments = {
+      ...state.pathParameters,
+      ...state.uri.queryParameters,
+    };
+    final Widget child = PageStateScope(
+      key: opening.scope,
+      state: state,
+      child: shell,
+    );
+
+    // A `MaterialPage` cannot refuse the gesture; the platform's page, which
+    // moves the same way, can.
+    final RouteTransition? transition =
+        opener?.declaredTransition ??
+        (opener?.isSwipeBackAllowed == false ? RouteTransition.platform : null);
+    if (transition == null) {
+      return MaterialPage<void>(
+        key: state.pageKey,
+        name: name,
+        arguments: arguments,
+        restorationId: state.pageKey.value,
+        child: child,
+      );
+    }
+
+    return _pageOf(
+      transition,
       key: state.pageKey,
-      name: state.name ?? state.path,
-      arguments: <String, String>{
-        ...state.pathParameters,
-        ...state.uri.queryParameters,
-      },
+      name: name,
+      arguments: arguments,
       restorationId: state.pageKey.value,
-      child: PageStateScope(state: state, child: shell),
+      swipeBack: first?.isSwipeBackAllowed ?? true,
+      motion: opener?.declaredGrowMotion ?? growMotion,
+      ground: _pageGround,
+      child: child,
     );
   }
+
+  /// How the layout whose page is keyed [key] was opened: by [first], unless
+  /// that page is open already.
+  ///
+  /// The page is built again on every navigation inside the layout, and the
+  /// Navigator replaces one that changes its type, with every state in it. So
+  /// the answer stays the same until the page is on its way out.
+  _LayoutOpening _openingOf(LocalKey key, RouteDefinition? first) {
+    _layoutOpenings.removeWhere(
+      (LocalKey page, _LayoutOpening opening) =>
+          page == key ? !opening.isOpen : _layoutInStack(page) == null,
+    );
+
+    return _layoutOpenings.putIfAbsent(key, () => _LayoutOpening(first));
+  }
+
+  /// The route of the first page in the layout whose page is keyed [key].
+  ///
+  /// Read from the stack: while the layout is built, [_currentRoute] is the
+  /// page that was left, and the top route may be a sheet over the layout.
+  RouteDefinition? _firstInLayout(LocalKey key) {
+    final RouteMatchBase? first = _layoutInStack(key)?.matches.first;
+
+    return first is RouteMatch ? _definitionOf(first.route) : null;
+  }
+
+  /// The layout in the stack whose page is keyed [key], or null.
+  ShellRouteMatch? _layoutInStack(LocalKey key) => _router
+      ?.routerDelegate
+      .currentConfiguration
+      .matches
+      .whereType<ShellRouteMatch>()
+      .where((ShellRouteMatch layout) => layout.pageKey == key)
+      .firstOrNull;
+
+  /// What an opaque page is painted on.
+  static Color _pageGround(BuildContext context) =>
+      Theme.of(context).scaffoldBackgroundColor;
 
   /// The shell of a [layout] that declares branches, around [pages].
   BranchedShellRoute _buildBranchedShell(
@@ -1201,47 +1276,70 @@ class MagicRouter {
     final Widget opaqueChild = transparentPages
         ? Material(type: MaterialType.transparency, child: child)
         : Builder(
-            builder: (context) => Material(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              child: child,
-            ),
+            builder: (context) =>
+                Material(color: _pageGround(context), child: child),
           );
 
     // Null means the route named nothing, which is the only case the default
     // covers. A route that explicitly asks for `none` is opting OUT of an
     // app-wide default rather than failing to have an opinion, and a sentinel
     // value cannot tell those two apart.
-    final RouteTransition transition =
-        route.declaredTransition ?? defaultTransition;
+    return _pageOf(
+      route.declaredTransition ?? defaultTransition,
+      key: state.pageKey,
+      name: pageName,
+      swipeBack: route.isSwipeBackAllowed ?? true,
+      motion: route.declaredGrowMotion ?? growMotion,
+      ground: transparentPages ? null : _pageGround,
+      child: opaqueChild,
+    );
+  }
 
+  /// The page that opens [child] with [transition].
+  ///
+  /// [swipeBack] means something for `platform` and `grow` alone, the only ones
+  /// that install a gesture; [motion] and [ground] for `grow`.
+  Page<dynamic> _pageOf(
+    RouteTransition transition, {
+    required LocalKey key,
+    required String? name,
+    Object? arguments,
+    String? restorationId,
+    required bool swipeBack,
+    required GrowMotion motion,
+    required Color? Function(BuildContext context)? ground,
+    required Widget child,
+  }) {
     switch (transition) {
       case RouteTransition.platform:
         return MagicPlatformPage<dynamic>(
-          key: state.pageKey,
-          name: pageName,
-          // Only this transition installs a gesture, so it is the only one
-          // where refusing it means anything.
-          swipeBack: route.isSwipeBackAllowed ?? true,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          swipeBack: swipeBack,
+          child: child,
         );
 
       case RouteTransition.grow:
         return MagicGrowPage<dynamic>(
-          key: state.pageKey,
-          name: pageName,
-          swipeBack: route.isSwipeBackAllowed ?? true,
-          motion: route.declaredGrowMotion ?? growMotion,
-          ground: transparentPages
-              ? null
-              : (context) => Theme.of(context).scaffoldBackgroundColor,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          swipeBack: swipeBack,
+          motion: motion,
+          ground: ground,
+          child: child,
         );
 
       case RouteTransition.fade:
         return CustomTransitionPage(
-          key: state.pageKey,
-          name: pageName,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          child: child,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(opacity: animation, child: child);
           },
@@ -1249,9 +1347,11 @@ class MagicRouter {
 
       case RouteTransition.slideRight:
         return CustomTransitionPage(
-          key: state.pageKey,
-          name: pageName,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          child: child,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             // Incoming page slides from right
             final slideIn =
@@ -1286,9 +1386,11 @@ class MagicRouter {
 
       case RouteTransition.slideUp:
         return CustomTransitionPage(
-          key: state.pageKey,
-          name: pageName,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          child: child,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return SlideTransition(
               position:
@@ -1308,9 +1410,11 @@ class MagicRouter {
 
       case RouteTransition.scale:
         return CustomTransitionPage(
-          key: state.pageKey,
-          name: pageName,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          child: child,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return ScaleTransition(
               scale: animation,
@@ -1322,9 +1426,11 @@ class MagicRouter {
       case RouteTransition.none:
         // No animation - instant page switch
         return NoTransitionPage(
-          key: state.pageKey,
-          name: pageName,
-          child: opaqueChild,
+          key: key,
+          name: name,
+          arguments: arguments,
+          restorationId: restorationId,
+          child: child,
         );
     }
   }
@@ -3947,6 +4053,25 @@ class MagicRouter {
 /// A page of the stack: its key and its matched location. go_router gives
 /// `/items/1` and `/items/2` the same key, and they are two pages.
 typedef _PageId = (LocalKey, String);
+
+/// How a layout on screen was opened.
+class _LayoutOpening {
+  _LayoutOpening(this.route);
+
+  /// The route of the page it was opened with.
+  final RouteDefinition? route;
+
+  /// Finds the page of the layout in the tree.
+  final GlobalKey scope = GlobalKey();
+
+  /// Whether that page is mounted and stays. One that is not mounted yet has
+  /// no state a new answer could cost.
+  bool get isOpen {
+    final BuildContext? mounted = scope.currentContext;
+
+    return mounted != null && !LayoutShellRoute.isLeaving(mounted);
+  }
+}
 
 /// A title and where it belongs.
 ///
