@@ -321,7 +321,9 @@ MagicRoute.page('/details', () => DetailsPage())
     .transition(RouteTransition.slideRight);
 ```
 
-Only `platform` carries a gesture. Flutter installs the iOS back-swipe detector inside `CupertinoPageTransition`, so a custom transition on a bare page route never reaches it; `platform` routes through `PageTransitionsTheme` instead and picks up the Cupertino slide plus its swipe on iOS and macOS, predictive back on Android, and the zoom on Windows and Linux.
+A layout opened from a page outside it opens as a whole with the `.transition()`, `.growMotion()` and `.swipeBack()` of the route it is opened with (`branches:` too), so a card grows into the layout with its page; no wrapper or route outside the group is needed. It keeps that transition until it closes; pages pushed inside move by their own. A route that declares no transition opens the layout with the platform's page transition, and `defaultTransition` never reaches a layout.
+
+Only `platform` and `grow` carry a gesture. Flutter installs the iOS back-swipe detector inside `CupertinoPageTransition`, so a custom transition on a bare page route never reaches it; `platform` routes through `PageTransitionsTheme` instead and picks up the Cupertino slide plus its swipe on iOS and macOS, predictive back on Android, and the zoom on Windows and Linux.
 
 Override what `platform` looks like on `MagicApplication`, not per route:
 

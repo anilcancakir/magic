@@ -888,6 +888,23 @@ The other values build a custom transition on a bare page route, which carries n
 | `platform` | the running platform's | yes |
 | `fade`, `slideRight`, `slideUp`, `scale` | as named, every platform | no |
 
+A [layout](#layouts-shell-routes) opened from a page outside it moves as a whole, and the page inside it does not move a second time. It opens with the `.transition()`, `.growMotion()` and `.swipeBack()` of the route it is opened with, in a layout with `branches:` too:
+
+```dart
+MagicRoute.group(
+  layoutId: 'fullscreen',
+  layout: (child) => FullScreenShell(child: child),
+  routes: () {
+    // From a page outside the group, the shell slides up with the page in it.
+    MagicRoute.page('/compose', () => ComposePage())
+        .stacked()
+        .transition(RouteTransition.slideUp);
+  },
+);
+```
+
+The layout keeps that transition until it closes, whichever pages open inside it meanwhile, and each of those still moves by its own. `.swipeBack()` follows the first page the layout holds now. A route that declares no transition opens its layout with the platform's page transition: `defaultTransition` is for pages, not for layouts. Such a layout has the back swipe unless the route it opens with declares `.swipeBack(false)`; a page that comes first later cannot refuse it.
+
 A side menu needs no arbitration with the swipe, even though both live on the left edge. Flutter refuses the gesture on a route with nothing under it, so the detector never enters the gesture arena on a drawer's own screen; on a pushed route both are armed and the deeper one wins.
 
 <a name="growing-a-card"></a>
@@ -908,6 +925,8 @@ GrowOrigin(
 ```
 
 A tap names the card for the next page only: the next touch anywhere, a navigation that opens another kind of page, or one second without a page forgets it, so an `onTap` that awaits longer than that before navigating gets the platform's transition. Without a card (a deep link, a cold start, an activation from the keyboard or a screen reader, or a card that has left the tree by the time the page closes) the route is `platform`. Under reduced motion a page opened from a card cross-fades, also once the card is gone.
+
+When the page is the first one in a [layout](#layouts-shell-routes) opened from outside it, the whole layout grows out of the card and shrinks back into it; see [Transitions](#transitions).
 
 The motion is yours: set `MagicRouter.instance.growMotion` once for the app, or `.growMotion()` on one route.
 

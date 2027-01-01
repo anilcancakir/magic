@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **`GrowMotion.reducedDuration` gives the cross-fade under reduced motion a duration of its own.** `RouteTransition.grow` cross-fades where reduced motion is asked for, and took the duration of the growth for it. The new value counts both ways and is read as the page opens; without it nothing changes. (`lib/src/routing/magic_grow_page.dart`, `doc/basics/routing.md`) [#519](https://github.com/anilcancakir/magic/issues/519)
 
+### Changed
+
+- **A layout opens with the transition of the route it is opened with.** A route in a layout, opened from a page outside it, slid in as the platform does whatever its `.transition()` said, because the page that moves is the layout's. That page now takes the route's own `.transition()`, `.growMotion()` and `.swipeBack()`, so a tapped card grows into a page that has a layout around it. A layout opened by a route that declares `fade`, `slideRight`, `slideUp`, `scale` or `none` now opens that way and has no back swipe, as the same route has outside a layout. A route that declares none of them opens its layout as before, also under `MagicRouter.defaultTransition`. (`lib/src/routing/magic_router.dart`, `doc/basics/routing.md`) [#518](https://github.com/anilcancakir/magic/issues/518)
+
 ## [2.2.0] - 2026-12-31
 
 ### Added
