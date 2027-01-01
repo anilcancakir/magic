@@ -79,12 +79,19 @@ void main() {
   Future<void> boot(
     WidgetTester tester, {
     RouteTransition transition = RouteTransition.grow,
+    Duration? reducedDuration,
   }) async {
     MagicRoute.page('/', home);
     MagicRoute.page('/item', () => const _Page())
         .stacked()
         .transition(transition)
-        .growMotion(const GrowMotion(duration: duration, curve: Curves.linear));
+        .growMotion(
+          GrowMotion(
+            duration: duration,
+            reducedDuration: reducedDuration,
+            curve: Curves.linear,
+          ),
+        );
     await tester.pumpWidget(
       MaterialApp.router(routerConfig: MagicRouter.instance.routerConfig),
     );
@@ -332,6 +339,99 @@ void main() {
         .map((Opacity widget) => widget.opacity);
     expect(opacities, contains(closeTo(0.5, 0.01)));
     await tester.pumpAndSettle();
+  });
+
+  group('the cross-fade under reduced motion', () {
+    const Duration reduced = Duration(milliseconds: 200);
+
+    double opacity(WidgetTester tester) => tester
+        .widget<Opacity>(
+          find
+              .ancestor(
+                of: find.byKey(const Key('page')),
+                matching: find.byType(Opacity),
+              )
+              .first,
+        )
+        .opacity;
+
+    /// Opens the page from its card and closes it, and says how visible it was
+    /// 100 ms into each, and whether it was all there, or gone, at 200 ms.
+    Future<List<Object>> run(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('card')));
+      await tester.pump();
+      await tester.pump(reduced ~/ 2);
+      final double opening = opacity(tester);
+      await tester.pump(reduced ~/ 2);
+      final bool isOpen = opacity(tester) == 1;
+      await tester.pumpAndSettle();
+
+      MagicRoute.back();
+      await tester.pump();
+      await tester.pump(reduced ~/ 2);
+      final double closing = opacity(tester);
+      await tester.pump(reduced ~/ 2);
+      final bool isClosed = opacity(tester) == 0;
+      await tester.pumpAndSettle();
+      expect(find.byType(_Page), findsNothing);
+
+      return [opening, isOpen, closing, isClosed];
+    }
+
+    for (final (String setting, FakeAccessibilityFeatures features) in const [
+      ('disableAnimations', FakeAccessibilityFeatures(disableAnimations: true)),
+      ('reduceMotion', FakeAccessibilityFeatures(reduceMotion: true)),
+    ]) {
+      testWidgets('takes its own duration both ways ($setting)', (
+        tester,
+      ) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue = features;
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await boot(tester, reducedDuration: reduced);
+
+        expect(await run(tester), [
+          closeTo(0.5, 0.01),
+          true,
+          closeTo(0.5, 0.01),
+          true,
+        ]);
+      });
+
+      testWidgets('takes the duration of the growth without one ($setting)', (
+        tester,
+      ) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue = features;
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await boot(tester);
+
+        expect(await run(tester), [
+          closeTo(0.25, 0.01),
+          false,
+          closeTo(0.75, 0.01),
+          false,
+        ]);
+      });
+    }
+
+    testWidgets('leaves the growth as it is without reduced motion', (
+      tester,
+    ) async {
+      await boot(tester, reducedDuration: reduced);
+
+      await openHalfWay(tester, find.byKey(const Key('card')));
+
+      expectBetween(pageRect(tester), card, screen);
+      await tester.pumpAndSettle();
+      MagicRoute.back();
+      await tester.pump();
+      await tester.pump(duration ~/ 2);
+      expectBetween(pageRect(tester), card, screen);
+      await tester.pumpAndSettle();
+    });
   });
 
   testWidgets('the iOS edge swipe drags it back into the card and pops it', (

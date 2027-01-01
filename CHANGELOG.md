@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`GrowMotion.reducedDuration` gives the cross-fade under reduced motion a duration of its own.** `RouteTransition.grow` cross-fades where reduced motion is asked for, and took the duration of the growth for it. The new value counts both ways and is read as the page opens; without it nothing changes. (`lib/src/routing/magic_grow_page.dart`, `doc/basics/routing.md`) [#519](https://github.com/anilcancakir/magic/issues/519)
+
 ## [2.2.0] - 2026-12-31
 
 ### Added

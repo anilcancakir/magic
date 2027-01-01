@@ -28,6 +28,12 @@ class RouteServiceProvider extends ServiceProvider {
           : MagicOverlayPresentation.sheet,
     );
 
+    // A tapped row grows into its page; under reduced motion the page fades
+    // in instead, and quicker.
+    MagicRouter.instance.growMotion = const GrowMotion(
+      reducedDuration: Duration(milliseconds: 200),
+    );
+
     // Register application route definitions.
     registerAppRoutes();
   }

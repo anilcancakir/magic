@@ -19,6 +19,7 @@ class GrowMotion {
   const GrowMotion({
     this.duration = const Duration(milliseconds: 350),
     this.reverseDuration,
+    this.reducedDuration,
     this.curve = Curves.easeInOutCubicEmphasized,
     this.reverseCurve,
     this.contentCurve = const Interval(0.3, 1),
@@ -29,6 +30,12 @@ class GrowMotion {
 
   /// How long it takes to close; [duration] when null.
   final Duration? reverseDuration;
+
+  /// How long the cross-fade that stands in for the growth under reduced
+  /// motion takes, each way; null keeps [duration] and [reverseDuration].
+  ///
+  /// Read once, as the page opens.
+  final Duration? reducedDuration;
 
   /// The curve the card grows along.
   final Curve curve;
@@ -70,16 +77,36 @@ class MagicGrowPage<T> extends Page<T> {
   final bool swipeBack;
 
   @override
-  Route<T> createRoute(BuildContext context) =>
-      _MagicGrowPageRoute<T>(this, GrowOriginState.take());
+  Route<T> createRoute(BuildContext context) => _MagicGrowPageRoute<T>(
+    this,
+    GrowOriginState.take(),
+    reducedDuration: _asksForLessMotion(context)
+        ? motion.reducedDuration
+        : null,
+  );
+}
+
+bool _asksForLessMotion(BuildContext context) {
+  final AccessibilityFeatures features = View.of(context)
+      .platformDispatcher
+      .accessibilityFeatures;
+
+  return MediaQuery.disableAnimationsOf(context) || features.reduceMotion;
 }
 
 class _MagicGrowPageRoute<T> extends PageRoute<T>
     with MaterialRouteTransitionMixin<T>, PopsInFront<T> {
-  _MagicGrowPageRoute(MagicGrowPage<T> page, this._origin)
-    : super(settings: page);
+  _MagicGrowPageRoute(
+    MagicGrowPage<T> page,
+    this._origin, {
+    required this._reducedDuration,
+  }) : super(settings: page);
 
   final GrowOriginState? _origin;
+
+  /// The duration of a page that opened as a cross-fade, or null for the one
+  /// of the growth.
+  final Duration? _reducedDuration;
 
   /// Whether the page moves towards its card, and not as the platform's does.
   late bool _isGrown = _origin != null;
@@ -99,13 +126,16 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
   bool get allowsSwipeBack => _page.swipeBack;
 
   @override
-  Duration get transitionDuration =>
-      _origin == null ? super.transitionDuration : _page.motion.duration;
+  Duration get transitionDuration => _origin == null
+      ? super.transitionDuration
+      : _reducedDuration ?? _page.motion.duration;
 
   @override
   Duration get reverseTransitionDuration => _origin == null
       ? super.reverseTransitionDuration
-      : _page.motion.reverseDuration ?? _page.motion.duration;
+      : _reducedDuration ??
+            _page.motion.reverseDuration ??
+            _page.motion.duration;
 
   /// The page beneath a growing card stays where it is.
   @override
@@ -193,14 +223,6 @@ class _MagicGrowPageRoute<T> extends PageRoute<T>
       TargetPlatform.android => _PredictiveBack(route: this, child: grown),
       _ => grown,
     };
-  }
-
-  static bool _asksForLessMotion(BuildContext context) {
-    final AccessibilityFeatures features = View.of(context)
-        .platformDispatcher
-        .accessibilityFeatures;
-
-    return MediaQuery.disableAnimationsOf(context) || features.reduceMotion;
   }
 
   /// [child] clipped to the card on its way between [origin] and the page, and

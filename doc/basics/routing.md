@@ -914,9 +914,12 @@ The motion is yours: set `MagicRouter.instance.growMotion` once for the app, or 
 ```dart
 MagicRouter.instance.growMotion = const GrowMotion(
   duration: Duration(milliseconds: 450),
+  reducedDuration: Duration(milliseconds: 200),
   curve: Curves.easeOutCubic,
 );
 ```
+
+`reducedDuration` is how long the cross-fade under reduced motion takes, both ways. Without it the cross-fade takes `duration` and `reverseDuration`.
 
 <a name="turning-the-gesture-off"></a>
 ### Turning the Gesture Off
