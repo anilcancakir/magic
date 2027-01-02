@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -19,9 +20,8 @@ final class MagicImageWire {
   /// How long the answer, headers or body, may stay silent.
   static const Duration defaultIdle = Duration(seconds: 15);
 
-  /// Connections open to one host at a time on the client the wire builds: a
-  /// grid that stops scrolling queues its posters instead of opening a socket
-  /// for each.
+  /// Requests one wire runs against one host at a time: a grid that stops
+  /// scrolling queues its posters instead of opening a socket for each.
   static const int maxConnectionsPerHost = 6;
 
   /// The largest image accepted. A poster is under a megabyte; a body past
@@ -32,9 +32,17 @@ final class MagicImageWire {
 
   /// Created on the first request, not at construction: an [HttpClient] takes
   /// the process-wide overrides in force when it is built.
-  HttpClient get _http => _client ??= HttpClient()
-    ..connectionTimeout = connectTimeout
-    ..maxConnectionsPerHost = maxConnectionsPerHost;
+  HttpClient get _http =>
+      _client ??= HttpClient()..connectionTimeout = connectTimeout;
+
+  /// Requests under way per origin, and the ones waiting for one to end.
+  ///
+  /// Counted here and not by `HttpClient.maxConnectionsPerHost`: through a
+  /// proxy that queues an https request under the proxy and frees connections
+  /// under the host, so the queue is never drained.
+  final Map<String, int> _running = <String, int>{};
+  final Map<String, Queue<Completer<void>>> _waiting =
+      <String, Queue<Completer<void>>>{};
 
   /// The bytes of the image at [url].
   ///
@@ -56,6 +64,9 @@ final class MagicImageWire {
     }
 
     HttpClientRequest? request;
+    final String origin = url.origin;
+
+    await _takeSlot(origin);
 
     try {
       request = await _http.getUrl(url);
@@ -113,6 +124,44 @@ final class MagicImageWire {
       // http address under a policy that allows only https. Its message names
       // the address, so it is not passed on.
       throw const MagicImageException('The request is not allowed.');
+    } finally {
+      _freeSlot(origin);
+    }
+  }
+
+  Future<void> _takeSlot(String origin) async {
+    final int running = _running[origin] ?? 0;
+
+    if (running < maxConnectionsPerHost) {
+      _running[origin] = running + 1;
+
+      return;
+    }
+
+    final Completer<void> turn = Completer<void>();
+    (_waiting[origin] ??= Queue<Completer<void>>()).add(turn);
+
+    await turn.future;
+  }
+
+  void _freeSlot(String origin) {
+    final Queue<Completer<void>>? queue = _waiting[origin];
+
+    // Handed straight to the next in line, so the count stays.
+    if (queue != null) {
+      queue.removeFirst().complete();
+
+      if (queue.isEmpty) _waiting.remove(origin);
+
+      return;
+    }
+
+    final int left = _running[origin]! - 1;
+
+    if (left == 0) {
+      _running.remove(origin);
+    } else {
+      _running[origin] = left;
     }
   }
 

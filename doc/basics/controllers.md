@@ -402,7 +402,7 @@ A `--resource` controller imports `lib/app/models/<model>.dart` and `lib/app/rep
 | Calling `notifyListeners()` directly | Call `refreshUI()`: it guards against a disposed controller and feeds the perf hooks |
 | Caching per-user rows on a controller with no session hook | Implement `SessionScoped` so a login or team switch clears them, see [Session Scope](../digging-deeper/session-scope.md) |
 | A view built on a controller nobody registered | `MagicView.controller` is `Magic.find<T>()`, so reach the controller through the `Magic.findOrPut(Controller.new)` accessor (or `Magic.put`) first |
-| Registering two controllers under a shared base type | `T` comes from the call site, so the second `Magic.put` replaces and disposes the first: put each under its own type, see [Replacing a Controller](../architecture/service-container.md#replacing-a-controller) |
+| Registering two controllers under a shared base type | `T` comes from the call site, so the second `Magic.put` replaces the first, which is not disposed: put each under its own type, see [Replacing a Controller](../architecture/service-container.md#replacing-a-controller) |
 | Calling `own(...)` on a controller that is already disposed | It throws a `StateError`; register timers in `onInit` or while the controller is alive |
 
 <a name="related-documentation"></a>

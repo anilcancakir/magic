@@ -179,9 +179,9 @@ Magic.delete<UserController>();
 <a name="replacing-a-controller"></a>
 #### Replacing a Controller
 
-`Magic.put` over a type already registered disposes the instance it replaces, by the same rule as `delete`. It keeps the instance when it is the one put again, or is still registered under another type. A `MagicController` that something still listens to, such as a mounted `MagicStatefulView`, is disposed after its last listener leaves, so one that listens to itself is never disposed this way.
+`Magic.put` over a type already registered drops the instance it replaces without disposing it. Dispose it yourself: `Magic.delete<T>()` before the put does. A debug build warns when a different `ChangeNotifier` is replaced while it is neither disposed nor registered under another type.
 
-`T` is inferred from the call site, so `Magic.put(isFilm ? MoviesController() : SeriesController())` registers under their common base. A debug build warns when an instance is replaced under a type that is not the new one's own.
+`T` is inferred from the call site, so `Magic.put(isFilm ? MoviesController() : SeriesController())` registers under their common base, and the second such call replaces the first.
 
 ### Controller Lifecycle
 

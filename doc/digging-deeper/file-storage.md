@@ -191,13 +191,13 @@ An item often has two pictures: one a third party sent with a listing, and a bet
 MagicImage.of(item.catalogueUrl, fallback: item.listedUrl);
 ```
 
-The fallback draws at once when it is already on the device and the address is not; the address replaces it when it lands. When the address cannot be fetched, the fallback is fetched instead and stays, and the next resolve after `retryAfter` (five minutes) asks the address again. A temporary failure uses the shorter pause below, and a picture still on screen loads again by itself.
+The fallback draws at once when it is already on the device and the address is not; the address replaces it when it lands. When the address cannot be fetched, the fallback is fetched instead and stays, and the next resolve after `retryAfter` (five minutes) asks the address again. A temporary failure uses the shorter pause below, and a picture still on screen loads again by itself. Under reduced motion `Image` stops listening after its first frame, so there the stand-in stays until the picture is next resolved.
 
 ### Size, Failures and Cleaning Up
 
 - **Size.** The folder is capped at 300 MiB. It is trimmed, least recently used first, on the first use of each launch and again after a quarter of the cap has been written. Pass `maxBytes` to a `MagicImageCache` of your own to change the cap.
 - **Failures.** A URL that failed is left alone for a while, so a grid scrolled past a dead picture does not hit the host on every frame. A failure about the picture (404, 410, bytes that do not decode), and any other one not listed as temporary below, keeps `retryAfter`.
-- **Temporary failures.** A timeout, a connection that failed, a 408, 429 or 5xx, and a raw `TimeoutException` or `IOException` from your own `fetch`, keep 2 s, doubling with each one in a row up to 60 s and never past `retryAfter`; a success forgets the count. `MagicImageException.retryIn` is set for these. An `Image` still listening is given the picture when a later try lands, without a new resolve.
+- **Temporary failures.** A timeout, a connection that failed, a 408, 429 or 5xx, and a raw `TimeoutException` or `IOException` from your own `fetch`, keep 2 s, doubling with each one in a row up to 60 s and never past `retryAfter`; a success forgets the count. `MagicImageException.retryIn` is set for these. An `Image` still listening is given the picture when a later try lands, without a new resolve. A failed picture on a covered route still listens, so it may go on retrying, at most once a minute.
 - **Connections.** At most six are open to one host; the rest queue.
 - **What is refused.** A body that is not a JPEG, PNG, GIF or WebP, or is larger than 8 MiB, is refused. An error message never carries the address.
 - **Decoding.** `cacheWidth` decodes no wider than that many pixels and never scales up. Only the first frame of an animated GIF is drawn.

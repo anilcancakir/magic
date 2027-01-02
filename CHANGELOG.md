@@ -4,9 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### BREAKING
+### Added
 
-- **`Magic.put` disposes the instance it replaces.** A `ChangeNotifier` put over another under the same type was dropped without `dispose()`, so a timer it held kept running. It is now disposed as `Magic.delete` does, unless it is the same instance or still registered under another type; a `MagicController` something still listens to is disposed after its last listener leaves. Code that disposes a replaced plain `ChangeNotifier` itself must stop. A debug build warns when an instance is replaced under a type that is not the new one's own. (`lib/src/foundation/magic.dart`, `lib/src/http/magic_controller.dart`, `doc/architecture/service-container.md`) [#528](https://github.com/anilcancakir/magic/issues/528)
+- **A debug build warns when `Magic.put` replaces a live instance.** A `ChangeNotifier` put over another under the same type is dropped without `dispose()`, so a timer it holds keeps running. The warning names the type and the replaced class; `put` still disposes nothing, the caller does (`Magic.delete` before the put). It stays quiet for the same instance, a disposed one and one still registered under another type, and release builds are unchanged. (`lib/src/foundation/magic.dart`, `doc/architecture/service-container.md`) [#528](https://github.com/anilcancakir/magic/issues/528)
 
 ### Fixed
 

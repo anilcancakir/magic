@@ -592,6 +592,17 @@ void main() {
       }
     }
 
+    /// [until], with a frame pumped between the looks.
+    Future<void> pumpUntil(WidgetTester tester, bool Function() done) async {
+      for (int i = 0; i < 160; i++) {
+        await tester.pump();
+
+        if (done()) return;
+
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
+
     /// A cache on the real clock whose short pauses are cut to [pause].
     void shortPauses([Duration pause = const Duration(milliseconds: 100)]) {
       MagicImageCache.instance = MagicImageCache(
@@ -647,19 +658,49 @@ void main() {
             ),
           ),
         );
-        await until(() => asked.isNotEmpty);
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        await tester.pump();
+        await pumpUntil(
+          tester,
+          () => find.text('broken').evaluate().isNotEmpty,
+        );
         expect(find.text('broken'), findsOneWidget);
 
         hosts[_catalogue] = () async => big;
-        await until(() => asked.length > 1);
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        await tester.pump();
+        await pumpUntil(tester, () => find.text('broken').evaluate().isEmpty);
       });
 
       expect(find.text('broken'), findsNothing);
       expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 3);
+    });
+
+    testWidgets('an Image given another address drops the retry it was '
+        'waiting for', (WidgetTester tester) async {
+      await sizes(tester);
+      shortPauses(const Duration(milliseconds: 300));
+      hosts[_catalogue] = timedOut;
+      hosts[_panel] = () async => small;
+
+      Widget showing(String url) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Image(
+          image: MagicImage.of(url)!,
+          errorBuilder: (_, _, _) => const Text('broken'),
+        ),
+      );
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(showing(_catalogue));
+        await pumpUntil(
+          tester,
+          () => find.text('broken').evaluate().isNotEmpty,
+        );
+
+        await tester.pumpWidget(showing(_panel));
+        await pumpUntil(tester, () => find.text('broken').evaluate().isEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      });
+
+      expect(asked, <String>[_catalogue, _panel]);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 1);
     });
 
     testWidgets('a listener that joins later is not given the old error', (

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -25,6 +26,63 @@ class _Refusing implements HttpClient {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Sends every request of a client built under it through the proxy on [port],
+/// and takes the test server's own certificate.
+class _Proxied extends HttpOverrides {
+  _Proxied(this.port);
+
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..findProxy = ((Uri _) => 'PROXY 127.0.0.1:$port')
+      ..badCertificateCallback = (_, _, _) => true;
+  }
+}
+
+/// A proxy that answers a CONNECT with a tunnel to the server on [target].
+Future<ServerSocket> _connectProxy(int target) async {
+  final ServerSocket proxy = await ServerSocket.bind(
+    InternetAddress.loopbackIPv4,
+    0,
+  );
+
+  proxy.listen((Socket client) {
+    final List<int> head = <int>[];
+    Socket? server;
+    late final StreamSubscription<Uint8List> fromClient;
+
+    fromClient = client.listen(
+      (Uint8List data) async {
+        if (server != null) {
+          server!.add(data);
+
+          return;
+        }
+
+        head.addAll(data);
+
+        if (!String.fromCharCodes(head).contains('\r\n\r\n')) return;
+
+        fromClient.pause();
+        server = await Socket.connect(InternetAddress.loopbackIPv4, target);
+        server!.listen(
+          client.add,
+          onError: (Object _) => client.destroy(),
+          onDone: client.destroy,
+        );
+        client.write('HTTP/1.1 200 Connection established\r\n\r\n');
+        fromClient.resume();
+      },
+      onError: (Object _) => server?.destroy(),
+      onDone: () => server?.destroy(),
+    );
+  });
+
+  return proxy;
 }
 
 void main() {
@@ -249,6 +307,25 @@ void main() {
       expect(mostOpen, MagicImageWire.maxConnectionsPerHost);
     });
 
+    test('one full host does not hold back another', () async {
+      final List<Future<void>> held = <Future<void>>[
+        for (int i = 0; i < MagicImageWire.maxConnectionsPerHost; i++)
+          expectLater(
+            wire.get(
+              base.resolve('/silent.jpg?i=$i'),
+              idle: const Duration(seconds: 2),
+            ),
+            throwsA(isA<MagicImageException>()),
+          ),
+      ];
+      final Stopwatch waited = Stopwatch()..start();
+
+      await wire.get(Uri.parse('http://localhost:${server.port}/poster.jpg'));
+
+      expect(waited.elapsed, lessThan(const Duration(seconds: 2)));
+      await Future.wait(held);
+    });
+
     test('a failed request gives its connection back', () async {
       // More failures than there are connections, of each kind that ends a
       // request early.
@@ -266,6 +343,60 @@ void main() {
       ]);
 
       expect(await wire.get(base.resolve('/poster.jpg')), _jpeg);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+  });
+
+  group('behind a proxy', () {
+    late Directory folder;
+    late HttpServer secure;
+    late ServerSocket proxy;
+
+    setUp(() async {
+      // A throwaway certificate, made here so no private key is committed.
+      folder = Directory.systemTemp.createTempSync('magic_image_wire');
+      final String key = '${folder.path}/key.pem';
+      final String certificate = '${folder.path}/cert.pem';
+      final ProcessResult made = await Process.run('openssl', <String>[
+        'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', //
+        '-subj', '/CN=localhost', '-keyout', key, '-out', certificate,
+      ]);
+      expect(made.exitCode, 0, reason: '${made.stderr}');
+
+      secure = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        SecurityContext()
+          ..useCertificateChain(certificate)
+          ..usePrivateKey(key),
+      );
+      secure.listen((HttpRequest request) async {
+        open++;
+        mostOpen = math.max(mostOpen, open);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        open--;
+        request.response.add(_jpeg);
+        await request.response.close();
+      });
+      proxy = await _connectProxy(secure.port);
+    });
+
+    tearDown(() async {
+      await proxy.close();
+      await secure.close(force: true);
+      folder.deleteSync(recursive: true);
+    });
+
+    test('a burst over https all finishes, six at a time', () async {
+      final List<Uint8List> answered = await HttpOverrides.runWithHttpOverrides(
+        () => Future.wait(<Future<Uint8List>>[
+          for (int i = 0; i < 20; i++)
+            wire.get(Uri.parse('https://localhost:${secure.port}/$i.jpg')),
+        ]),
+        _Proxied(proxy.port),
+      );
+
+      expect(answered, hasLength(20));
+      expect(mostOpen, MagicImageWire.maxConnectionsPerHost);
     }, timeout: const Timeout(Duration(seconds: 30)));
   });
 
