@@ -19,6 +19,11 @@ final class MagicImageWire {
   /// How long the answer, headers or body, may stay silent.
   static const Duration defaultIdle = Duration(seconds: 15);
 
+  /// Connections open to one host at a time on the client the wire builds: a
+  /// grid that stops scrolling queues its posters instead of opening a socket
+  /// for each.
+  static const int maxConnectionsPerHost = 6;
+
   /// The largest image accepted. A poster is under a megabyte; a body past
   /// this is not artwork, and holding it in memory would cost a scrolling grid.
   static const int defaultMaxBytes = 8 * 1024 * 1024;
@@ -27,8 +32,9 @@ final class MagicImageWire {
 
   /// Created on the first request, not at construction: an [HttpClient] takes
   /// the process-wide overrides in force when it is built.
-  HttpClient get _http =>
-      _client ??= HttpClient()..connectionTimeout = connectTimeout;
+  HttpClient get _http => _client ??= HttpClient()
+    ..connectionTimeout = connectTimeout
+    ..maxConnectionsPerHost = maxConnectionsPerHost;
 
   /// The bytes of the image at [url].
   ///
@@ -36,6 +42,8 @@ final class MagicImageWire {
   /// like a JPEG, PNG, GIF or WebP and fits [maxBytes]. A host answers a
   /// blocked or expired address with a 200 page, which is why the body is
   /// checked and not only the status. [idle] bounds each wait for the answer.
+  /// The exception of a timeout, a failed connection, a 408, 429 or 5xx is
+  /// marked temporary (see [MagicImageException.retryIn]).
   Future<Uint8List> get(
     Uri url, {
     int maxBytes = defaultMaxBytes,
@@ -59,7 +67,16 @@ final class MagicImageWire {
         // closed rather than read to its end.
         response.listen(null).cancel().ignore();
 
-        throw MagicImageException('The host answered ${response.statusCode}.');
+        final int status = response.statusCode;
+        final bool temporary =
+            status == HttpStatus.requestTimeout ||
+            status == HttpStatus.tooManyRequests ||
+            (status >= 500 && status < 600);
+
+        throw MagicImageException(
+          'The host answered $status.',
+          retryIn: temporary ? Duration.zero : null,
+        );
       }
 
       final BytesBuilder body = BytesBuilder(copy: false);
@@ -82,9 +99,15 @@ final class MagicImageWire {
     } on TimeoutException {
       request?.abort();
 
-      throw const MagicImageException('The host stopped answering.');
+      throw const MagicImageException(
+        'The host stopped answering.',
+        retryIn: Duration.zero,
+      );
     } on IOException catch (error) {
-      throw MagicImageException('The request failed (${error.runtimeType}).');
+      throw MagicImageException(
+        'The request failed (${error.runtimeType}).',
+        retryIn: Duration.zero,
+      );
     } on UnsupportedError {
       // The platform refused the request before it left, for instance a plain
       // http address under a policy that allows only https. Its message names

@@ -582,6 +582,190 @@ void main() {
     });
   });
 
+  group('after a temporary failure', () {
+    Future<Uint8List> timedOut() async => throw TimeoutException('slow');
+
+    /// Waits in real time, which the completer's timer runs on.
+    Future<void> until(bool Function() done) async {
+      for (int i = 0; i < 160 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
+
+    /// A cache on the real clock whose short pauses are cut to [pause].
+    void shortPauses([Duration pause = const Duration(milliseconds: 100)]) {
+      MagicImageCache.instance = MagicImageCache(
+        store: store,
+        retryAfter: pause,
+        fetch: (Uri url) {
+          asked.add(url.toString());
+
+          return hosts[url.toString()]!();
+        },
+      );
+    }
+
+    testWidgets('the picture arrives on the listener that saw the error', (
+      WidgetTester tester,
+    ) async {
+      await sizes(tester);
+      hosts[_catalogue] = timedOut;
+
+      final _Drawn drawn = (await tester.runAsync(() async {
+        final _Drawn result = await _draw(
+          MagicImage.of(_catalogue)!,
+          frames: 0,
+          errors: 1,
+        );
+
+        hosts[_catalogue] = () async => big;
+        now = now.add(const Duration(seconds: 2));
+        await until(() => result.frames.isNotEmpty);
+
+        return result;
+      }))!;
+
+      expect(drawn.errors, hasLength(1));
+      expect(drawn.frames, <(int, int)>[(3, 2)]);
+      expect(asked, hasLength(2));
+    });
+
+    testWidgets('an Image showing its error shows the picture', (
+      WidgetTester tester,
+    ) async {
+      await sizes(tester);
+      shortPauses();
+      hosts[_catalogue] = timedOut;
+
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Image(
+              image: MagicImage.of(_catalogue)!,
+              errorBuilder: (_, _, _) => const Text('broken'),
+            ),
+          ),
+        );
+        await until(() => asked.isNotEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        expect(find.text('broken'), findsOneWidget);
+
+        hosts[_catalogue] = () async => big;
+        await until(() => asked.length > 1);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await tester.pump();
+      });
+
+      expect(find.text('broken'), findsNothing);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 3);
+    });
+
+    testWidgets('a listener that joins later is not given the old error', (
+      WidgetTester tester,
+    ) async {
+      await sizes(tester);
+      shortPauses();
+      hosts[_catalogue] = timedOut;
+
+      final List<String> joined = <String>[];
+
+      await tester.runAsync(() async {
+        final MagicImage provider = MagicImage.of(_catalogue)! as MagicImage;
+        final ImageStreamCompleter completer = provider.loadImage(
+          provider,
+          PaintingBinding.instance.instantiateImageCodecWithSize,
+        );
+        int frames = 0;
+        completer.addListener(
+          ImageStreamListener((_, _) => frames++, onError: (_, _) {}),
+        );
+
+        await until(() => asked.isNotEmpty);
+        hosts[_catalogue] = () async => big;
+        await until(() => frames > 0);
+
+        completer.addListener(
+          ImageStreamListener(
+            (_, _) => joined.add('picture'),
+            onError: (_, _) => joined.add('error'),
+          ),
+        );
+      });
+
+      expect(joined.last, 'picture');
+    });
+
+    testWidgets('nothing is asked once the last listener has left', (
+      WidgetTester tester,
+    ) async {
+      shortPauses();
+      hosts[_catalogue] = timedOut;
+
+      await tester.runAsync(() async {
+        final MagicImage provider = MagicImage.of(_catalogue)! as MagicImage;
+        final ImageStreamCompleter completer = provider.loadImage(
+          provider,
+          PaintingBinding.instance.instantiateImageCodecWithSize,
+        );
+        final ImageStreamListener listener = ImageStreamListener(
+          (_, _) {},
+          onError: (_, _) {},
+        );
+        completer.addListener(listener);
+
+        await until(() => asked.length > 1);
+        completer.removeListener(listener);
+        final int requests = asked.length;
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+
+        expect(asked, hasLength(requests));
+      });
+    });
+
+    testWidgets('a stand-in on screen is replaced, and is due after the short '
+        'pause', (WidgetTester tester) async {
+      await sizes(tester);
+      hosts[_catalogue] = timedOut;
+      final ImageProvider provider = MagicImage.of(
+        _catalogue,
+        fallback: _panel,
+      )!;
+
+      final _Drawn drawn = (await tester.runAsync(() async {
+        await store.write(_panel, small);
+        final _Drawn result = await _draw(provider);
+
+        expect(MagicImageCache.instance.standInDue(provider), isFalse);
+
+        hosts[_catalogue] = () async => big;
+        now = now.add(const Duration(seconds: 2));
+        expect(MagicImageCache.instance.standInDue(provider), isTrue);
+        await until(() => result.frames.last == (3, 2));
+
+        return result;
+      }))!;
+
+      expect(drawn.errors, isEmpty);
+      expect(drawn.frames.first, (1, 1));
+      expect(drawn.frames.last, (3, 2));
+    });
+
+    testWidgets('a 404 is not loaded again', (WidgetTester tester) async {
+      shortPauses(const Duration(seconds: 30));
+      hosts[_catalogue] = () async =>
+          throw const MagicImageException('The host answered 404.');
+
+      await tester.runAsync(() async {
+        await _draw(MagicImage.of(_catalogue)!, frames: 0, errors: 1);
+        await Future<void>.delayed(const Duration(milliseconds: 2500));
+      });
+
+      expect(asked, hasLength(1));
+    });
+  });
+
   group('a completer nobody listens to', () {
     testWidgets('still leaves the picture on the device for the next draw', (
       WidgetTester tester,

@@ -243,9 +243,10 @@ void main() {
       // replacement went before a controller registered after the original.
       Magic.put<MagicController>(_ProbeController('a'));
       Magic.put<_ProbeController>(_ProbeController('b'));
+      // The replaced one is disposed by put, the rest by the tearDown.
       Magic.put<MagicController>(_ProbeController('a2'));
 
-      expected = ['a2', 'b'];
+      expected = ['a', 'a2', 'b'];
     });
 
     test('a controller under two types is disposed once, as the newest', () {

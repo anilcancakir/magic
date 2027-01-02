@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart' show internal;
 import 'package:wind_kit/wind_kit.dart';
@@ -35,6 +37,7 @@ abstract class MagicController extends ChangeNotifier {
   /// Records the controller as one whose release [dispose] reports; a class
   /// that implements the interface never runs this.
   MagicController() {
+    _extending[this] = true;
     assert(() {
       _releasedNotifiers[this] = false;
       return true;
@@ -46,6 +49,9 @@ abstract class MagicController extends ChangeNotifier {
 
   /// Whether [dispose] has started, so a second call returns at once.
   bool _disposing = false;
+
+  /// Set on a controller `Magic.put` replaced while something listened to it.
+  bool _releaseWhenUnwatched = false;
 
   /// Whether the controller has been initialized.
   bool get initialized => _initialized;
@@ -93,6 +99,25 @@ abstract class MagicController extends ChangeNotifier {
         return true;
       }());
     }
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+
+    // Asked a microtask later: a removal from inside a notification is
+    // counted only when it ends, and `dispose()` is not allowed within it.
+    if (_releaseWhenUnwatched && !_disposing) {
+      scheduleMicrotask(_releaseIfUnwatched);
+    }
+  }
+
+  void _releaseIfUnwatched() {
+    // The flag is off when the controller was registered again meanwhile.
+    if (!_releaseWhenUnwatched || hasListeners) return;
+    if (_disposing || magicControllerNotifierReleased(this)) return;
+
+    dispose();
   }
 
   /// Refresh the UI by notifying listeners.
@@ -469,3 +494,32 @@ bool magicControllerTracksRelease(MagicController controller) =>
 @internal
 bool magicControllerNotifierReleased(MagicController controller) =>
     _releasedNotifiers[controller] ?? false;
+
+/// Set by the [MagicController] constructor, in every build mode: only such an
+/// instance has the private members [releaseReplacedMagicController] needs.
+final Expando<bool> _extending = Expando<bool>();
+
+/// Disposes [controller], which `Magic.put` replaced: at once when nothing
+/// listens to it, else after its last listener leaves, so a mounted view never
+/// holds a disposed controller.
+///
+/// A class that implements [MagicController] instead of extending it cannot be
+/// asked about its listeners and is disposed at once, as `Magic.delete` does.
+@internal
+void releaseReplacedMagicController(MagicController controller) {
+  if (_extending[controller] == null) {
+    controller.dispose();
+    return;
+  }
+
+  controller
+    .._releaseWhenUnwatched = true
+    .._releaseIfUnwatched();
+}
+
+/// Calls off a disposal [releaseReplacedMagicController] put off, for a
+/// [controller] that was registered again.
+@internal
+void keepMagicController(MagicController controller) {
+  if (_extending[controller] != null) controller._releaseWhenUnwatched = false;
+}

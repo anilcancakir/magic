@@ -5,6 +5,8 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 
 import '../facades/config.dart';
 import '../facades/log.dart';
+import '../http/magic_controller.dart'
+    show MagicController, keepMagicController, releaseReplacedMagicController;
 import '../logging/log_manager.dart';
 import '../network/connectivity_signal.dart';
 import '../routing/magic_router.dart';
@@ -217,15 +219,54 @@ class Magic {
 
   /// Register a controller instance.
   ///
+  /// The instance it replaces under [T] is disposed when it is a
+  /// [ChangeNotifier], as [delete] does, unless it is [controller] itself or
+  /// still registered under another type. A [MagicController] something still
+  /// listens to (a mounted view) is disposed after its last listener leaves.
+  ///
+  /// [T] is inferred from the call site: a ternary or a variable typed as a
+  /// base class registers under the base, which a debug build warns about when
+  /// it replaces another instance.
+  ///
   /// ```dart
   /// Magic.put(UserController());
   /// ```
   static T put<T>(T controller) {
     // Removed first, so a type registered again moves to the end and
     // [controllers] stays in registration order (newest last).
-    _controllers.remove(T);
+    final Object? replaced = _controllers.remove(T);
     _controllers[T] = controller;
+
+    // Registered again while it waited for its listeners to leave: it stays.
+    if (controller case final MagicController kept) keepMagicController(kept);
+
+    if (replaced == null || identical(replaced, controller)) return controller;
+
+    assert(() {
+      if (T != controller.runtimeType && bound('log')) {
+        Log.warning(
+          'Magic.put<$T> replaced a ${replaced.runtimeType} with a '
+          '${controller.runtimeType}. To keep both, register each under its '
+          'own type.',
+        );
+      }
+
+      return true;
+    }());
+
+    _release(replaced);
+
     return controller;
+  }
+
+  static void _release(Object replaced) {
+    if (_controllers.values.any((other) => identical(other, replaced))) return;
+
+    if (replaced is MagicController) {
+      releaseReplacedMagicController(replaced);
+    } else if (replaced is ChangeNotifier) {
+      replaced.dispose();
+    }
   }
 
   /// Find a controller by type.

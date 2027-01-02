@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic/magic.dart';
 import 'package:magic/src/http/magic_controller.dart'
@@ -56,10 +56,136 @@ bool _notifierDisposed(ChangeNotifier notifier) {
   return false;
 }
 
+class _View extends MagicStatefulView<_CountingController> {
+  const _View();
+
+  @override
+  State<_View> createState() => _ViewState();
+}
+
+class _ViewState extends MagicStatefulViewState<_CountingController, _View> {
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+
 void main() {
   setUp(() {
     MagicApp.reset();
     Magic.flush();
+  });
+
+  group('Magic.put over a registered type', () {
+    test('disposes the controller it replaces, once', () {
+      final first = Magic.put(_CountingController());
+      final second = Magic.put(_CountingController());
+
+      expect(first.closeCount, 1);
+      expect(_notifierDisposed(first), isTrue);
+      expect(second.isDisposed, isFalse);
+    });
+
+    test('never disposes the instance put again', () {
+      final controller = Magic.put(_CountingController());
+
+      Magic.put(controller);
+
+      expect(controller.isDisposed, isFalse);
+    });
+
+    test('disposes a plain ChangeNotifier', () {
+      final notifier = Magic.put(_PlainNotifier());
+
+      Magic.put(_PlainNotifier());
+
+      expect(_notifierDisposed(notifier), isTrue);
+    });
+
+    test('keeps an instance still registered under another type', () {
+      final controller = Magic.put(_CountingController());
+      Magic.put<MagicController>(controller);
+
+      Magic.put<MagicController>(_CountingController());
+
+      expect(controller.isDisposed, isFalse);
+    });
+
+    test('a listened controller is disposed after its last listener', () async {
+      final first = Magic.put(_CountingController());
+      void one() {}
+      void two() {}
+      first
+        ..addListener(one)
+        ..addListener(two);
+
+      Magic.put(_CountingController());
+      first.removeListener(one);
+      await pumpEventQueue();
+      expect(first.isDisposed, isFalse);
+
+      first.removeListener(two);
+      await pumpEventQueue();
+      expect(first.closeCount, 1);
+      expect(_notifierDisposed(first), isTrue);
+    });
+
+    test('a listener leaving inside a notification is safe', () async {
+      final first = Magic.put(_CountingController());
+      late final VoidCallback once;
+      once = () => first.removeListener(once);
+      first.addListener(once);
+
+      Magic.put(_CountingController());
+      first.refreshUI();
+      await pumpEventQueue();
+
+      expect(first.closeCount, 1);
+    });
+
+    test('a controller registered again is not disposed later', () async {
+      final first = Magic.put(_CountingController());
+      void listener() {}
+      first.addListener(listener);
+
+      Magic.put(_CountingController());
+      Magic.put(first);
+      first.removeListener(listener);
+      await pumpEventQueue();
+
+      expect(first.isDisposed, isFalse);
+    });
+
+    testWidgets('a mounted view keeps its controller until it leaves', (
+      tester,
+    ) async {
+      final first = Magic.put(_CountingController());
+      await tester.pumpWidget(const _View());
+
+      Magic.put(_CountingController());
+      await tester.pump();
+      expect(first.isDisposed, isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(first.closeCount, 1);
+    });
+
+    test('warns when the type is not the runtime type', () {
+      final log = Log.fake();
+
+      Magic.put<MagicController>(_CountingController());
+      Magic.put<MagicController>(_CountingController());
+
+      log.assertLoggedCount(1);
+    });
+
+    test('does not warn for the concrete type', () {
+      final log = Log.fake();
+
+      Magic.put(_CountingController());
+      Magic.put(_CountingController());
+
+      log.assertNothingLogged();
+    });
   });
 
   group('Magic.delete', () {

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`Magic.put` disposes the instance it replaces.** A `ChangeNotifier` put over another under the same type was dropped without `dispose()`, so a timer it held kept running. It is now disposed as `Magic.delete` does, unless it is the same instance or still registered under another type; a `MagicController` something still listens to is disposed after its last listener leaves. Code that disposes a replaced plain `ChangeNotifier` itself must stop. A debug build warns when an instance is replaced under a type that is not the new one's own. (`lib/src/foundation/magic.dart`, `lib/src/http/magic_controller.dart`, `doc/architecture/service-container.md`) [#528](https://github.com/anilcancakir/magic/issues/528)
+
+### Fixed
+
+- **A short failure no longer leaves a `MagicImage` blank for five minutes.** A timeout, a socket error, 408, 429 and 5xx now leave the URL alone for 2 s, doubling up to 60 s, and an image still on screen loads again by itself; the other failures keep `retryAfter`. The wire opens at most six connections per host. `MagicImageException.retryIn` marks a temporary failure. (`lib/src/storage/images/`, `doc/digging-deeper/file-storage.md`) [#525](https://github.com/anilcancakir/magic/issues/525)
+
 ## [2.3.0] - 2027-01-02
 
 ### Added

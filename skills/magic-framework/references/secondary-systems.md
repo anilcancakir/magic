@@ -614,7 +614,8 @@ A local disk lives under the app's documents directory (`MagicPaths.appData()`, 
 final ImageProvider? poster = MagicImage.of(item.catalogueUrl, fallback: item.listedUrl, cacheWidth: 300);
 ```
 
-- `fallback` is the stand-in: drawn at once when held, replaced by the address's picture when it lands, fetched and kept when the address fails. The address is asked again after `retryAfter` (5 minutes, constructor argument).
+- `fallback` is the stand-in: drawn at once when held, replaced by the address's picture when it lands, fetched and kept when the address fails. The address is asked again after `retryAfter` (5 minutes, constructor argument), sooner after a temporary failure.
+- Failures: 404, 410, undecodable bytes, 401, 403, too large and not an image keep `retryAfter`. A timeout, socket error, 408, 429 or 5xx (also a raw `TimeoutException`/`IOException` from a custom `fetch`) keeps 2 s doubling to 60 s, sets `MagicImageException.retryIn`, and a still-listening `Image` loads again by itself. At most six connections per host.
 - `cacheWidth` is part of the provider's identity and never upscales.
 - The folder is capped at 300 MiB and trimmed LRU on the first use of a launch and after every quarter-cap of writes. `MagicImageCache.instance.clear()` empties it and keeps the root (sign-out; a no-op on the web).
 - A fetched image the disk will not keep is drawn from memory (`MagicImageNotStored` carries the bytes) and is not remembered as a host failure; bytes that do not decode are refused for `retryAfter`.

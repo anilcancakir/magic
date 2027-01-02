@@ -1,5 +1,5 @@
-import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -32,39 +32,51 @@ void main() {
   late Uri base;
   late MagicImageWire wire;
   final List<String> paths = <String>[];
+  int open = 0;
+  int mostOpen = 0;
 
   setUp(() async {
     wire = MagicImageWire();
     paths.clear();
+    open = 0;
+    mostOpen = 0;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = Uri.parse('http://127.0.0.1:${server.port}');
-    unawaited(
-      server.forEach((HttpRequest request) async {
-        paths.add(request.uri.toString());
+    server.listen((HttpRequest request) async {
+      paths.add(request.uri.toString());
 
-        switch (request.uri.path) {
-          case '/poster.jpg':
-            request.response.add(_jpeg);
-          case '/missing.jpg':
-            request.response.statusCode = HttpStatus.notFound;
-          case '/page.html':
-            request.response
-              ..headers.contentType = ContentType.html
-              ..write('<html>blocked</html>');
-          case '/huge.jpg':
-            request.response.add(<int>[..._jpeg, ...List<int>.filled(100, 1)]);
-          case '/moved.jpg':
-            request.response
-              ..statusCode = HttpStatus.found
-              ..headers.set(HttpHeaders.locationHeader, '/poster.jpg');
-          case '/silent.jpg':
-            // Never answers: the client has to give up on its own.
-            return;
-        }
+      switch (request.uri.path) {
+        case '/poster.jpg':
+          request.response.add(_jpeg);
+        case '/missing.jpg':
+          request.response.statusCode = HttpStatus.notFound;
+        case '/page.html':
+          request.response
+            ..headers.contentType = ContentType.html
+            ..write('<html>blocked</html>');
+        case '/huge.jpg':
+          request.response.add(<int>[..._jpeg, ...List<int>.filled(100, 1)]);
+        case '/moved.jpg':
+          request.response
+            ..statusCode = HttpStatus.found
+            ..headers.set(HttpHeaders.locationHeader, '/poster.jpg');
+        case '/busy.jpg':
+          request.response.statusCode = int.parse(
+            request.uri.queryParameters['status']!,
+          );
+        case '/slow.jpg':
+          open++;
+          mostOpen = math.max(mostOpen, open);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          open--;
+          request.response.add(_jpeg);
+        case '/silent.jpg':
+          // Never answers: the client has to give up on its own.
+          return;
+      }
 
-        await request.response.close();
-      }),
-    );
+      await request.response.close();
+    });
   });
 
   tearDown(() async {
@@ -169,6 +181,92 @@ void main() {
       expect(failure.toString(), isNot(contains('hunter2')));
       expect(failure.toString(), isNot(contains('127.0.0.1')));
     });
+  });
+
+  group('temporary failures', () {
+    Future<Duration?> retryInOf(Future<Uint8List> asked) async {
+      try {
+        await asked;
+      } on MagicImageException catch (error) {
+        return error.retryIn;
+      }
+
+      fail('Expected a MagicImageException.');
+    }
+
+    test('408, 429 and 5xx are temporary', () async {
+      for (final int status in <int>[408, 429, 500, 503, 599]) {
+        expect(
+          await retryInOf(wire.get(base.resolve('/busy.jpg?status=$status'))),
+          Duration.zero,
+          reason: '$status',
+        );
+      }
+    });
+
+    test('a status about the picture or the caller is not', () async {
+      for (final int status in <int>[401, 403, 404, 410]) {
+        expect(
+          await retryInOf(wire.get(base.resolve('/busy.jpg?status=$status'))),
+          isNull,
+          reason: '$status',
+        );
+      }
+      expect(await retryInOf(wire.get(base.resolve('/page.html'))), isNull);
+    });
+
+    test('a server that never answers and a refused connection are', () async {
+      expect(
+        await retryInOf(
+          wire.get(
+            base.resolve('/silent.jpg'),
+            idle: const Duration(milliseconds: 100),
+          ),
+        ),
+        Duration.zero,
+      );
+
+      final ServerSocket closed = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final int port = closed.port;
+      await closed.close();
+
+      expect(
+        await retryInOf(wire.get(Uri.parse('http://127.0.0.1:$port/a.jpg'))),
+        Duration.zero,
+      );
+    });
+  });
+
+  group('connections', () {
+    test('a burst to one host opens no more than six at once', () async {
+      await Future.wait(<Future<Uint8List>>[
+        for (int i = 0; i < 20; i++) wire.get(base.resolve('/slow.jpg?i=$i')),
+      ]);
+
+      expect(mostOpen, MagicImageWire.maxConnectionsPerHost);
+    });
+
+    test('a failed request gives its connection back', () async {
+      // More failures than there are connections, of each kind that ends a
+      // request early.
+      await Future.wait(<Future<void>>[
+        for (int i = 0; i < 8; i++)
+          for (final Future<Uint8List> asked in <Future<Uint8List>>[
+            wire.get(base.resolve('/missing.jpg?i=$i')),
+            wire.get(base.resolve('/huge.jpg?i=$i'), maxBytes: 10),
+            wire.get(
+              base.resolve('/silent.jpg?i=$i'),
+              idle: const Duration(milliseconds: 100),
+            ),
+          ])
+            expectLater(asked, throwsA(isA<MagicImageException>())),
+      ]);
+
+      expect(await wire.get(base.resolve('/poster.jpg')), _jpeg);
+    }, timeout: const Timeout(Duration(seconds: 30)));
   });
 
   group('isImage', () {

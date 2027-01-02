@@ -9,6 +9,7 @@ The Magic service container is a string-keyed IoC container for registering fact
 - [Resolving Services](#resolving-services)
 - [Automatic Resolution](#automatic-resolution)
 - [Using Controllers](#using-controllers)
+    - [Replacing a Controller](#replacing-a-controller)
 - [Related Documentation](#related-documentation)
 
 <a name="introduction"></a>
@@ -174,6 +175,13 @@ Magic.delete<UserController>();
 ```
 
 `Magic.delete` disposes what it removes when it is a `ChangeNotifier`: every `MagicController`, and a plain `ChangeNotifier` or `ValueNotifier` registered with `Magic.put` too. Do not dispose such a notifier yourself as well; a second `dispose()` throws in a debug build. `Magic.flush()` clears the registry without disposing.
+
+<a name="replacing-a-controller"></a>
+#### Replacing a Controller
+
+`Magic.put` over a type already registered disposes the instance it replaces, by the same rule as `delete`. It keeps the instance when it is the one put again, or is still registered under another type. A `MagicController` that something still listens to, such as a mounted `MagicStatefulView`, is disposed after its last listener leaves, so one that listens to itself is never disposed this way.
+
+`T` is inferred from the call site, so `Magic.put(isFilm ? MoviesController() : SeriesController())` registers under their common base. A debug build warns when an instance is replaced under a type that is not the new one's own.
 
 ### Controller Lifecycle
 
