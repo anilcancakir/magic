@@ -8,5 +8,9 @@ abstract final class VaultInstall {
 
   bool get hasRunBefore;
 
-  void markPrepared();
+  void markPrepared({required bool keepsItems});
+
+  bool mayHoldEarlier(String key);
+
+  void markMoved(String key);
 }

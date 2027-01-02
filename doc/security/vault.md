@@ -26,11 +26,11 @@ An app run with `flutter run -d flutter-tester` is the exception: it has no secu
 <a name="ios-one-install-one-vault"></a>
 ## iOS: One Install, One Vault
 
-iOS keeps an app's keychain items when the app is deleted. The vault belongs to one install: its first operation after a new install removes what an earlier install left, so nobody starts inside the session of the person who deleted the app. That covers every item `flutter_secure_storage` holds for the app under its default service, also one you stored without the vault.
+iOS keeps an app's keychain items when the app is deleted. The vault belongs to one install: its first operation after a new install removes what an earlier install left, so nobody starts inside the session of the person who deleted the app. That covers every item `flutter_secure_storage` holds for the app under its default service, also one you stored without the vault. Apps that share a keychain access group share those items too, so a new install of one can sign the other out: set `keep_across_installs` there. Items synchronised through iCloud stay.
 
 An update is no new install. A marker file in Application Support says the vault was made ready, and an app that ran before the marker existed is known by its older files: it keeps its items.
 
-Items are stored with `first_unlock_this_device`: readable in the background once the phone was unlocked after its start, and never restored onto another phone from a backup or a transfer. Someone who changes phones signs in again, and data encrypted with the device key cannot be read there. Items an earlier version stored are written again once, at the first operation after the update.
+Items are stored with `first_unlock_this_device`: readable in the background once the phone was unlocked after its start, and never restored onto another phone from a backup or a transfer. Someone who changes phones signs in again, and data encrypted with the device key cannot be read there. An item an earlier version stored moves over when the vault next reads or writes it. Items you store without the vault keep the options you gave them.
 
 To let a new install read the items of the one before it:
 
@@ -42,7 +42,7 @@ To let a new install read the items of the one before it:
 },
 ```
 
-Or `MagicVaultService(keepsItemsAcrossInstalls: true)` when you construct the service yourself. An Apple TV app always keeps them, because the system may purge the files that would tell one install from the next.
+Or `MagicVaultService(keepsItemsAcrossInstalls: true)` when you construct the service yourself. An Apple TV app always keeps them, because the system may purge the files that would tell one install from the next, and stores them with `first_unlock`.
 
 <a name="macos-which-keychain"></a>
 ## macOS: Which Keychain

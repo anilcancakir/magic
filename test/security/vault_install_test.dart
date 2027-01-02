@@ -10,43 +10,67 @@ const MethodChannel _channel = MethodChannel(
   'plugins.it_nomads.com/flutter_secure_storage',
 );
 
-/// The keychain of a phone: it outlives the app, and every item keeps the
-/// accessibility it was written with.
+const String _earlier = 'first_unlock';
+const String _current = 'first_unlock_this_device';
+
+typedef _Item = ({String value, String accessibility, bool isEnveloped});
+
+/// The keychain of a phone as the plugin shows it: it outlives the app, every
+/// item keeps the accessibility it was written with, and a key is unique.
 final class _Keychain {
-  final Map<String, ({String value, String accessibility})> items =
-      <String, ({String value, String accessibility})>{};
+  final Map<String, _Item> items = <String, _Item>{};
 
   final List<String> calls = <String>[];
 
-  /// Fails the next `deleteAll`, as a phone not unlocked since its start does.
+  /// Fails a read, as a phone not unlocked since its start does.
   bool isLocked = false;
 
-  void leave(String key, String value) =>
-      items[key] = (value: value, accessibility: 'first_unlock');
+  /// Leaves an item of an earlier version. One plugin release wrote it inside
+  /// an access control envelope, which is found only under the accessibility
+  /// it was written with.
+  void leave(
+    String key,
+    String value, {
+    String accessibility = _earlier,
+    bool isEnveloped = false,
+  }) => items[key] = (
+    value: value,
+    accessibility: accessibility,
+    isEnveloped: isEnveloped,
+  );
 
   Future<Object?> handle(MethodCall call) async {
     final args = call.arguments as Map<Object?, Object?>;
     final options = args['options'] as Map<Object?, Object?>;
+    final String accessibility = options['accessibility']! as String;
     final String key = (args['key'] as String?) ?? '';
     calls.add(call.method);
 
+    bool isFound(_Item item) =>
+        !item.isEnveloped || item.accessibility == accessibility;
+
     switch (call.method) {
       case 'write':
-        items[key] = (
-          value: args['value']! as String,
-          accessibility: options['accessibility']! as String,
-        );
+        if (items[key] case final _Item old when !isFound(old)) {
+          throw PlatformException(code: 'duplicate', details: -25299);
+        }
+        leave(key, args['value']! as String, accessibility: accessibility);
+      case 'read' || 'readAll' when isLocked:
+        throw PlatformException(code: 'locked', details: -25308);
       case 'read':
-        return items[key]?.value;
+        return switch (items[key]) {
+          final _Item item when isFound(item) => item.value,
+          _ => null,
+        };
       case 'readAll':
-        return items.map((key, item) => MapEntry(key, item.value));
+        return <String, String>{
+          for (final MapEntry(:key, value: item) in items.entries)
+            if (isFound(item)) key: item.value,
+        };
       case 'delete':
         items.remove(key);
       case 'deleteAll':
-        if (isLocked) {
-          throw PlatformException(code: 'locked', details: -25308);
-        }
-        items.clear();
+        fail('deleteAll reaches the items an app shares through iCloud');
     }
 
     return null;
@@ -102,25 +126,110 @@ void main() {
     expect(marker().existsSync(), isTrue);
   });
 
-  test('files the launch wrote itself leave the install new', () async {
+  test('a new install also removes what this version stored', () async {
+    keychain
+      ..leave('api_token', 'of the person before', accessibility: _current)
+      ..leave('device_key', 'of the person before', isEnveloped: true);
+
+    expect(await MagicVaultService().get('api_token'), isNull);
+    expect(keychain.items, isEmpty);
+  });
+
+  test('a new install starts empty with the macOS keychain named', () async {
+    keychain.leave('api_token', 'of the person before');
+    final vault = MagicVaultService(macOsUsesDataProtectionKeychain: true);
+
+    expect(await vault.get('api_token'), isNull);
+  });
+
+  test('files from before the first launch leave the install new', () async {
     keychain.leave('api_token', 'of the person before');
     writeFile('Library/Preferences/app.plist', age: Duration.zero);
+    writeFile(
+      'Library/SplashBoard/Snapshots/app/launch.ktx',
+      age: const Duration(hours: 1),
+    );
 
     expect(await MagicVaultService().get('api_token'), isNull);
   });
 
-  test('an update keeps the items and takes them out of backups', () async {
-    keychain
-      ..leave('api_token', 'mine')
-      ..leave('device_key', 'key');
-    writeFile('Library/Preferences/app.plist', age: const Duration(hours: 1));
+  test('a clock set back leaves an app that ran before its items', () async {
+    keychain.leave('api_token', 'mine');
+    writeFile('Library/Preferences/app.plist', age: const Duration(days: -1));
 
     expect(await MagicVaultService().get('api_token'), 'mine');
-    expect(keychain.items.values.map((item) => item.accessibility), <String>[
-      'first_unlock_this_device',
-      'first_unlock_this_device',
-    ]);
-    expect(marker().existsSync(), isTrue);
+  });
+
+  group('after an update', () {
+    setUp(() {
+      writeFile('Library/Preferences/app.plist', age: const Duration(hours: 1));
+    });
+
+    test('an item leaves the backups when it is read', () async {
+      keychain.leave('api_token', 'mine');
+
+      expect(await MagicVaultService().get('api_token'), 'mine');
+      expect(keychain.items['api_token']?.accessibility, _current);
+    });
+
+    test('an item is moved once', () async {
+      keychain.leave('api_token', 'mine');
+      await MagicVaultService().get('api_token');
+
+      VaultInstall.debugOverride = install();
+      keychain.calls.clear();
+
+      expect(await MagicVaultService().get('api_token'), 'mine');
+      expect(keychain.calls, <String>['read']);
+    });
+
+    test('an item in an access control envelope is read and moved', () async {
+      keychain.leave('device_key', 'key', isEnveloped: true);
+      final vault = MagicVaultService();
+
+      expect(await vault.get('device_key'), 'key');
+      expect(await vault.get('device_key'), 'key');
+      expect(keychain.items['device_key']?.accessibility, _current);
+    });
+
+    test('an item in an access control envelope can be replaced', () async {
+      keychain.leave('api_token', 'old', isEnveloped: true);
+      final vault = MagicVaultService();
+
+      await vault.put('api_token', 'new');
+
+      expect(await vault.get('api_token'), 'new');
+    });
+
+    test('an item the vault is not asked for stays as it is', () async {
+      keychain
+        ..leave('api_token', 'mine')
+        ..leave('widget_token', 'of the app', accessibility: 'unlocked');
+
+      await MagicVaultService().get('api_token');
+
+      expect(keychain.items['widget_token']?.accessibility, 'unlocked');
+    });
+
+    test('a marker cut short moves the items again', () async {
+      keychain.leave('api_token', 'mine');
+      await MagicVaultService().get('api_token');
+      marker().writeAsStringSync('');
+      VaultInstall.debugOverride = install();
+
+      expect(await MagicVaultService().get('api_token'), 'mine');
+    });
+  });
+
+  test('an Apple TV stores and reads as it did', () async {
+    MagicPlatform.debugTvOSOverride = true;
+    addTearDown(() => MagicPlatform.debugTvOSOverride = null);
+    VaultInstall.debugOverride = null;
+    final vault = MagicVaultService();
+
+    await vault.put('api_token', 'mine');
+
+    expect(keychain.items['api_token']?.accessibility, _earlier);
   });
 
   test('an install made ready is left alone', () async {
@@ -149,6 +258,8 @@ void main() {
     );
     expect(marker().existsSync(), isFalse);
 
+    // The launch's own files have grown old by the time it is unlocked.
+    writeFile('Library/Preferences/app.plist', age: const Duration(hours: 1));
     keychain.isLocked = false;
     expect(await vault.get('api_token'), isNull);
     expect(marker().existsSync(), isTrue);

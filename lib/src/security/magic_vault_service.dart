@@ -65,6 +65,18 @@ class MagicVaultService {
   /// Whether a new install of an iOS app reads what an earlier one stored.
   final bool keepsItemsAcrossInstalls;
 
+  /// How earlier versions stored on iOS. An Apple TV still does: its plugin
+  /// finds an item only under the accessibility it was written with.
+  static const KeychainAccessibility _earlierAccessibility =
+      KeychainAccessibility.first_unlock;
+
+  /// The store as earlier versions opened it, to find what they left.
+  late final FlutterSecureStorage _earlier = _build(
+    dataProtection: true,
+    accessibility: _earlierAccessibility,
+  );
+
+  VaultInstall? _install;
   FlutterSecureStorage? _storage;
   Future<FlutterSecureStorage>? _resolving;
   bool? _usesDataProtection;
@@ -133,14 +145,14 @@ class MagicVaultService {
   /// Store a value in the vault.
   Future<void> put(String key, String value) => _run(
     'Failed to write to vault',
-    (storage) => storage.write(key: key, value: value),
+    (storage) => _write(storage, key, value),
     onTester: (file) => file.write(key, value),
   );
 
   /// Retrieve a value from the vault.
   Future<String?> get(String key) => _run(
     'Failed to read from vault',
-    (storage) => storage.read(key: key),
+    (storage) => _read(storage, key),
     onTester: (file) => file.read(key),
   );
 
@@ -157,6 +169,51 @@ class MagicVaultService {
     (storage) => storage.deleteAll(),
     onTester: (file) => file.clear(),
   );
+
+  Future<void> _write(
+    FlutterSecureStorage storage,
+    String key,
+    String value,
+  ) async {
+    if (!(_install?.mayHoldEarlier(key) ?? false)) {
+      return storage.write(key: key, value: value);
+    }
+
+    // The keychain allows one item per key whatever its accessibility, and a
+    // write does not find every old one, so the old one goes first.
+    await storage.delete(key: key);
+    await storage.write(key: key, value: value);
+    _note((install) => install.markMoved(key));
+  }
+
+  /// Reads [key]. An item keeps the accessibility it was written with, so one
+  /// of an earlier version is written again here to stay out of backups. Only
+  /// what the vault is asked for moves: an app may keep items of its own beside
+  /// the vault's, with an accessibility or an access group it chose itself.
+  Future<String?> _read(FlutterSecureStorage storage, String key) async {
+    if (!(_install?.mayHoldEarlier(key) ?? false)) {
+      return storage.read(key: key);
+    }
+
+    final String? value = await _earlier.read(key: key);
+    if (value != null) {
+      await _write(storage, key, value);
+    }
+
+    return value;
+  }
+
+  /// Writes to the install's marker. A full disk must not take the vault with
+  /// it: what is not written down is done again at the next launch.
+  void _note(void Function(VaultInstall install) write) {
+    try {
+      write(_install!);
+    } on Exception catch (e) {
+      if (Magic.bound('log')) {
+        Log.warning('Vault: the marker of this install was not written: $e');
+      }
+    }
+  }
 
   /// Runs [operation] once every operation issued before it has finished, or
   /// [onTester] in its place on the Flutter tester.
@@ -248,7 +305,7 @@ class MagicVaultService {
     if (explicit != null) {
       _usesDataProtection = explicit;
 
-      return _build(dataProtection: explicit);
+      return _prepare(_build(dataProtection: explicit));
     }
 
     // 2. Only macOS has two keychains to choose between.
@@ -285,30 +342,25 @@ class MagicVaultService {
   /// Makes [storage] the store of this install, once: a keychain that fails
   /// here leaves no marker, and the next operation tries again.
   Future<FlutterSecureStorage> _prepare(FlutterSecureStorage storage) async {
-    final VaultInstall? install = await VaultInstall.ofApp();
+    final VaultInstall? install = _install ??= await VaultInstall.ofApp();
     if (install == null || install.isPrepared) {
       return storage;
     }
 
-    if (install.hasRunBefore || keepsItemsAcrossInstalls) {
-      // An item keeps the accessibility it was written with, so what an
-      // earlier version stored is written again to stay out of backups.
-      for (final MapEntry(:key, :value) in (await storage.readAll()).entries) {
-        await storage.write(key: key, value: value);
-      }
-    } else {
-      await storage.deleteAll();
-    }
-
-    try {
-      install.markPrepared();
-    } on Exception catch (e) {
-      // A full disk must not take the vault with it. The next launch finds an
-      // app that ran before, so it keeps the items and tries the marker again.
-      if (Magic.bound('log')) {
-        Log.warning('Vault: this install could not be marked as ready: $e');
+    final bool keepsItems = keepsItemsAcrossInstalls || install.hasRunBefore;
+    if (!keepsItems) {
+      // Key by key, since a `deleteAll` also takes the items an app shares
+      // through iCloud off the person's other devices. Each store reports a
+      // locked phone only for the accessibility it asks for itself.
+      final Set<String> left = <String>{
+        ...(await storage.readAll()).keys,
+        ...(await _earlier.readAll()).keys,
+      };
+      for (final String key in left) {
+        await storage.delete(key: key);
       }
     }
+    _note((install) => install.markPrepared(keepsItems: keepsItems));
 
     return storage;
   }
@@ -342,13 +394,20 @@ class MagicVaultService {
     return true;
   }
 
-  FlutterSecureStorage _build({required bool dataProtection}) {
+  FlutterSecureStorage _build({
+    required bool dataProtection,
+    KeychainAccessibility? accessibility,
+  }) {
     return FlutterSecureStorage(
       aOptions: const AndroidOptions(
         // encryptedSharedPreferences: true, // Deprecated in v10
       ),
-      iOptions: const IOSOptions(
-        accessibility: KeychainAccessibility.first_unlock_this_device,
+      iOptions: IOSOptions(
+        accessibility:
+            accessibility ??
+            (MagicPlatform.isTvOS
+                ? _earlierAccessibility
+                : KeychainAccessibility.first_unlock_this_device),
       ),
       // `first_unlock_this_device` rather than the package default
       // `unlocked` (`apple_options.dart:72`), here and
