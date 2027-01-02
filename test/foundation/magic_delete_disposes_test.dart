@@ -36,6 +36,12 @@ class _CountingController extends MagicController {
 
 class _PlainService {}
 
+/// A controller that implements the class, as a hand-written fake does.
+class _ImplementingController implements MagicController {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// A bare [ChangeNotifier], not a [MagicController]: its dispose is NOT
 /// idempotent, so pinning [Magic.delete]'s behaviour on it also pins that a
 /// caller must not dispose it again.
@@ -60,6 +66,90 @@ void main() {
   setUp(() {
     MagicApp.reset();
     Magic.flush();
+  });
+
+  group('Magic.put over a registered type', () {
+    late FakeLogManager log;
+
+    setUp(() {
+      log = Log.fake();
+    });
+
+    test('warns about a replaced instance and leaves it alive', () {
+      final first = Magic.put(_CountingController());
+
+      Magic.put(_CountingController());
+
+      log.assertLoggedCount(1);
+      log.assertLogged(
+        'warning',
+        'Magic.put<_CountingController> replaced a _CountingController that '
+            'is not disposed. Magic.put does not dispose it: the caller does, '
+            'with Magic.delete<_CountingController>() before the put.',
+      );
+      expect(first.isDisposed, isFalse);
+      expect(_notifierDisposed(first), isFalse);
+      first.dispose();
+    });
+
+    test('warns about a replaced plain ChangeNotifier', () {
+      final notifier = Magic.put(_PlainNotifier());
+
+      Magic.put(_PlainNotifier());
+
+      log.assertLoggedCount(1);
+      notifier.dispose();
+    });
+
+    test('says nothing for the same instance put again', () {
+      final controller = Magic.put(_CountingController());
+
+      Magic.put(controller);
+
+      log.assertNothingLogged();
+    });
+
+    test('says nothing after Magic.delete', () {
+      Magic.put(_CountingController());
+      Magic.delete<_CountingController>();
+
+      Magic.put(_CountingController());
+
+      log.assertNothingLogged();
+    });
+
+    test('says nothing when the caller disposed it first', () {
+      Magic.put(_CountingController()).dispose();
+      Magic.put(_CountingController());
+      Magic.put(_PlainNotifier()).dispose();
+      Magic.put(_PlainNotifier());
+
+      log.assertNothingLogged();
+    });
+
+    test('says nothing for one still registered under another type', () {
+      final controller = Magic.put(_CountingController());
+      Magic.put<MagicController>(controller);
+
+      Magic.put<MagicController>(_CountingController());
+
+      log.assertNothingLogged();
+    });
+
+    test('warns about a class that implements the controller', () {
+      Magic.put<MagicController>(_ImplementingController());
+
+      Magic.put<MagicController>(_CountingController());
+
+      log.assertLoggedCount(1);
+    });
+
+    test('says nothing for an instance with nothing to dispose', () {
+      Magic.put(_PlainService());
+      Magic.put(_PlainService());
+
+      log.assertNothingLogged();
+    });
   });
 
   group('Magic.delete', () {

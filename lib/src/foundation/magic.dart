@@ -217,15 +217,66 @@ class Magic {
 
   /// Register a controller instance.
   ///
+  /// An instance it replaces under [T] is not disposed: the caller does that,
+  /// with [delete] before this call. A debug build warns when a different
+  /// [ChangeNotifier] that is neither disposed nor registered under another
+  /// type is replaced.
+  ///
+  /// [T] is inferred from the call site: a ternary or a variable typed as a
+  /// base class registers under the base.
+  ///
   /// ```dart
   /// Magic.put(UserController());
   /// ```
   static T put<T>(T controller) {
     // Removed first, so a type registered again moves to the end and
     // [controllers] stays in registration order (newest last).
-    _controllers.remove(T);
+    final Object? replaced = _controllers.remove(T);
     _controllers[T] = controller;
+
+    assert(() {
+      _warnIfLeftAlive(T, replaced, controller);
+
+      return true;
+    }());
+
     return controller;
+  }
+
+  /// Debug only: says that [replaced], registered under [type] until
+  /// [controller] took its place, is still to be disposed.
+  static void _warnIfLeftAlive(
+    Type type,
+    Object? replaced,
+    Object? controller,
+  ) {
+    if (replaced is! ChangeNotifier || identical(replaced, controller)) return;
+    if (_controllers.values.any((other) => identical(other, replaced))) return;
+    if (!bound('log') || _debugDisposed(replaced)) return;
+
+    Log.warning(
+      'Magic.put<$type> replaced a ${replaced.runtimeType} that is not '
+      'disposed. Magic.put does not dispose it: the caller does, with '
+      'Magic.delete<$type>() before the put.',
+    );
+  }
+
+  /// Whether [notifier] is disposed. Only the debug assertion tells, so the
+  /// answer is false in release.
+  static bool _debugDisposed(ChangeNotifier notifier) {
+    try {
+      ChangeNotifier.debugAssertNotDisposed(notifier);
+    } on FlutterError {
+      return true;
+    } on StateError {
+      // Without a binding the assertion is not wrapped in a FlutterError.
+      return true;
+    } on NoSuchMethodError {
+      // A class that implements ChangeNotifier has no state to ask.
+      return false;
+    }
+
+    return false;
   }
 
   /// Find a controller by type.

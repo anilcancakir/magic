@@ -7,6 +7,7 @@ import '../../foundation/magic.dart';
 import 'image_exception.dart';
 import 'image_store_io.dart';
 import 'image_wire_io.dart';
+import 'magic_image_io.dart';
 
 /// Reads the bytes behind an image address.
 typedef MagicImageFetch = Future<Uint8List> Function(Uri url);
@@ -31,8 +32,11 @@ final class MagicImageNotStored implements Exception {
 /// [MagicImageStore] and the network [MagicImageWire] behind one call.
 ///
 /// An image is fetched once. Two draws of one URL at the same moment share the
-/// request, and a URL that failed is not asked again for [retryAfter], so a
-/// grid scrolled past a dead picture does not hit the host on every frame.
+/// request, and a URL that failed is left alone for a while, so a grid scrolled
+/// past a dead picture does not hit the host on every frame. A failure about
+/// the picture keeps [retryAfter]; a temporary one (see
+/// [MagicImageException.retryIn]) keeps 2 s, doubling with each one in a row up
+/// to 60 s and never past [retryAfter], and a success forgets the count.
 ///
 /// The folder is trimmed to its size cap on the first use of each launch, and
 /// again whenever a quarter of the cap has been written since, so a long
@@ -61,7 +65,8 @@ final class MagicImageCache {
   /// The storage disk the images live on, from `filesystems.disks`.
   final String disk;
 
-  /// How long a failed URL is left alone.
+  /// How long a URL is left alone after a failure about the picture: a status
+  /// such as 404 or 410, or a body that is not an image.
   final Duration retryAfter;
 
   final int _maxBytes;
@@ -84,9 +89,14 @@ final class MagicImageCache {
   int _written = 0;
 
   final Map<String, Future<File>> _running = <String, Future<File>>{};
-  final Map<String, DateTime> _failed = <String, DateTime>{};
 
-  /// The keys whose picture on screen is a stand-in, with when it settled.
+  /// Per URL: until when it is left alone, whether that failure was temporary,
+  /// and how many temporary ones came in a row. Kept past `until`, so the next
+  /// temporary failure waits longer.
+  final Map<String, ({DateTime until, bool temporary, int inARow})> _failed =
+      <String, ({DateTime until, bool temporary, int inARow})>{};
+
+  /// The keys whose picture on screen is a stand-in, with when each is due.
   /// Insertion ordered, so the oldest note is the first.
   final Map<Object, DateTime> _standIns = <Object, DateTime>{};
 
@@ -152,8 +162,10 @@ final class MagicImageCache {
   ///
   /// Throws a [MagicImageException] when the address is not a URL or the host
   /// does not give an image, and repeats that failure without a request while
-  /// [retryAfter] has not passed. When the host answered and the disk would
-  /// not keep the bytes, it throws a [MagicImageNotStored] holding them.
+  /// the URL is left alone. A [TimeoutException] or [IOException] from the
+  /// fetch arrives as a temporary [MagicImageException]. When the host
+  /// answered and the disk would not keep the bytes, it throws a
+  /// [MagicImageNotStored] holding them.
   Future<File> file(String url) {
     final Future<File>? running = _running[url];
 
@@ -177,18 +189,23 @@ final class MagicImageCache {
       _standIns.remove(_standIns.keys.first);
     }
 
+    // A `MagicImage` is due when its address is asked again, which is sooner
+    // after a temporary failure. Any other key waits the retry window.
+    final DateTime? asked = key is MagicImage ? _failed[key.url]?.until : null;
+
     // Removed first, so the entry moves to the end of the insertion order.
     _standIns.remove(key);
-    _standIns[key] = _now();
+    _standIns[key] = asked ?? _now().add(retryAfter);
   }
 
-  /// Whether the stand-in noted for [key] has stood for [retryAfter]. Answers
-  /// true once: the note is dropped, so one resolve replaces the stand-in and
-  /// the ones after it find the load already under way.
+  /// Whether the stand-in noted for [key] has stood long enough: until its
+  /// address is asked again for a `MagicImage`, for [retryAfter] otherwise.
+  /// Answers true once: the note is dropped, so one resolve replaces the
+  /// stand-in and the ones after it find the load already under way.
   bool standInDue(Object key) {
-    final DateTime? since = _standIns[key];
+    final DateTime? due = _standIns[key];
 
-    if (since == null || _now().difference(since) < retryAfter) return false;
+    if (due == null || _now().isBefore(due)) return false;
 
     _standIns.remove(key);
 
@@ -227,23 +244,40 @@ final class MagicImageCache {
     if (held != null) return held;
 
     // 2. A URL that just failed is not worth another request.
-    final DateTime? failedAt = _failed[url];
+    final ({DateTime until, bool temporary, int inARow})? failed = _failed[url];
+    final Duration left = failed?.until.difference(_now()) ?? Duration.zero;
 
-    if (failedAt != null && _now().difference(failedAt) < retryAfter) {
-      throw const MagicImageException('This image failed a moment ago.');
+    if (left > Duration.zero) {
+      throw MagicImageException(
+        'This image failed a moment ago.',
+        retryIn: failed!.temporary ? left : null,
+      );
     }
 
     final Uri? address = Uri.tryParse(url);
 
     if (address == null) throw const MagicImageException('Not an address.');
 
-    // 3. Fetch it, and remember a failure of the host for the retry window.
+    // 3. Fetch it, and remember a failure: briefly when it is temporary, for
+    //    the retry window otherwise.
     final Uint8List bytes;
 
     try {
       final MagicImageFetch fetch = _fetch ??= MagicImageWire().get;
 
       bytes = await fetch(address);
+    } on MagicImageException catch (error, stack) {
+      if (error.retryIn == null) {
+        _remember(url);
+
+        rethrow;
+      }
+
+      _throwTemporary(url, error.message, stack);
+    } on TimeoutException catch (_, stack) {
+      _throwTemporary(url, 'The host stopped answering.', stack);
+    } on IOException catch (error, stack) {
+      _throwTemporary(url, 'The request failed (${error.runtimeType}).', stack);
     } on Exception {
       _remember(url);
 
@@ -278,15 +312,37 @@ final class MagicImageCache {
     unawaited(_trim(store));
   }
 
-  void _remember(String url) {
+  Never _throwTemporary(String url, String message, StackTrace stack) {
+    final Duration pause = _remember(url, temporary: true);
+
+    Error.throwWithStackTrace(
+      MagicImageException(message, retryIn: pause),
+      stack,
+    );
+  }
+
+  /// Notes a failure of [url] and answers how long it is left alone.
+  Duration _remember(String url, {bool temporary = false}) {
     final DateTime at = _now();
+    final int inARow = temporary ? (_failed[url]?.inARow ?? 0) + 1 : 0;
+    final Duration pause = temporary ? _shortPause(inARow) : retryAfter;
 
     if (_failed.length >= _failuresKept) {
       _failed.removeWhere(
-        (String _, DateTime when) => at.difference(when) >= retryAfter,
+        (String _, ({DateTime until, bool temporary, int inARow}) failed) =>
+            !failed.until.isAfter(at),
       );
     }
 
-    _failed[url] = at;
+    _failed[url] = (until: at.add(pause), temporary: temporary, inARow: inARow);
+
+    return pause;
+  }
+
+  /// 2, 4, 8, 16, 32 and then 60 seconds, never past [retryAfter].
+  Duration _shortPause(int inARow) {
+    final Duration pause = Duration(seconds: inARow < 6 ? 1 << inARow : 60);
+
+    return pause < retryAfter ? pause : retryAfter;
   }
 }
