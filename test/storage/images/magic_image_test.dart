@@ -752,6 +752,27 @@ void main() {
       expect(drawn.frames.last, (3, 2));
     });
 
+    testWidgets('a picture that replaced its stand-in on screen is not '
+        'evicted later', (WidgetTester tester) async {
+      await sizes(tester);
+      hosts[_catalogue] = timedOut;
+      final ImageProvider provider = MagicImage.of(
+        _catalogue,
+        fallback: _panel,
+      )!;
+
+      await tester.runAsync(() async {
+        await store.write(_panel, small);
+        final _Drawn result = await _draw(provider);
+
+        hosts[_catalogue] = () async => big;
+        now = now.add(const Duration(seconds: 2));
+        await until(() => result.frames.last == (3, 2));
+      });
+
+      expect(MagicImageCache.instance.standInDue(provider), isFalse);
+    });
+
     testWidgets('a 404 is not loaded again', (WidgetTester tester) async {
       shortPauses(const Duration(seconds: 30));
       hosts[_catalogue] = () async =>

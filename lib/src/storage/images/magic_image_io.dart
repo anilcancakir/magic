@@ -114,6 +114,10 @@ final class MagicImage extends ImageProvider<MagicImage> {
     final ui.Image? kept = await _held(cache, key.url, key.cacheWidth, decode);
 
     if (kept != null) {
+      // A stand-in this picture replaces must not evict it later: asking
+      // takes the note, which is due by the time a later load finds it.
+      cache.standInDue(key);
+
       yield kept;
 
       return;
@@ -140,7 +144,16 @@ final class MagicImage extends ImageProvider<MagicImage> {
     // 3. Ours is fetched. The stand-in is not, unless this fails: a request
     //    for both would double the traffic of every first look at a grid.
     try {
-      yield await _fetched(cache, key.url, key.cacheWidth, decode);
+      final ui.Image picture = await _fetched(
+        cache,
+        key.url,
+        key.cacheWidth,
+        decode,
+      );
+
+      cache.standInDue(key);
+
+      yield picture;
     } on Exception catch (error, stack) {
       // A temporary failure is thrown on, also with a picture up, so the
       // completer loads again.
