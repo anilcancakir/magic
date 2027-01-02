@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
-- **iOS: a new install starts with an empty vault.** iOS keeps keychain items when an app is deleted, so the first launch after a new install restored the session of the install before it. The vault's first operation in a new install now removes them; an update keeps them. That covers every item `flutter_secure_storage` holds under its default service, one you stored without the vault or in a shared access group included; `security.vault.keep_across_installs: true` keeps the earlier behaviour. (`lib/src/security/magic_vault_service.dart`, `doc/security/vault.md`)
+- **iOS: a new install starts with an empty vault.** iOS keeps keychain items when an app is deleted, so the first launch after a new install restored the session of the install before it. The vault's first operation in a new install now removes them; an update keeps them. That covers every item `flutter_secure_storage` holds on the phone under its default service, one you stored without the vault or in a shared access group included, but none that only iCloud keeps; `security.vault.keep_across_installs: true` keeps the earlier behaviour. (`lib/src/security/magic_vault_service.dart`, `doc/security/vault.md`)
 - **iOS: vault items stay on the device they were stored on.** They were stored with `first_unlock` and could travel in an encrypted backup; they are now stored with `first_unlock_this_device`, and one that is already there moves when the vault next reads or writes it. Someone who changes phones signs in again. An Apple TV app stores as before. (`lib/src/security/magic_vault_service.dart`)
 
 ## [2.3.0] - 2027-01-02

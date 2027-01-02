@@ -197,7 +197,13 @@ class MagicVaultService {
 
     final String? value = await _earlier.read(key: key);
     if (value != null) {
-      await _write(storage, key, value);
+      try {
+        await _write(storage, key, value);
+      } on PlatformException catch (e) {
+        // What was read stays good: an item that will not move must not keep
+        // the person out. The next read tries again.
+        _warn('an item could not be moved to this device only: $e');
+      }
     }
 
     return value;
@@ -209,9 +215,15 @@ class MagicVaultService {
     try {
       write(_install!);
     } on Exception catch (e) {
-      if (Magic.bound('log')) {
-        Log.warning('Vault: the marker of this install was not written: $e');
-      }
+      _warn('the marker of this install was not written: $e');
+    }
+  }
+
+  /// `Log` throws for an unbound `log`, which a service used before
+  /// `Magic.init` has booted would otherwise let escape.
+  void _warn(String message) {
+    if (Magic.bound('log')) {
+      Log.warning('Vault: $message');
     }
   }
 

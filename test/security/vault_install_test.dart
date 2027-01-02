@@ -25,6 +25,9 @@ final class _Keychain {
   /// Fails a read, as a phone not unlocked since its start does.
   bool isLocked = false;
 
+  /// Whether a delete leaves an enveloped item behind and still succeeds.
+  bool keepsEnveloped = false;
+
   /// Leaves an item of an earlier version. One plugin release wrote it inside
   /// an access control envelope, which is found only under the accessibility
   /// it was written with.
@@ -68,7 +71,9 @@ final class _Keychain {
             if (isFound(item)) key: item.value,
         };
       case 'delete':
-        items.remove(key);
+        if (!keepsEnveloped || !(items[key]?.isEnveloped ?? false)) {
+          items.remove(key);
+        }
       case 'deleteAll':
         fail('deleteAll reaches the items an app shares through iCloud');
     }
@@ -190,6 +195,16 @@ void main() {
       expect(await vault.get('device_key'), 'key');
       expect(await vault.get('device_key'), 'key');
       expect(keychain.items['device_key']?.accessibility, _current);
+    });
+
+    test('an item that will not move is still read, at every launch', () async {
+      keychain
+        ..leave('device_key', 'key', isEnveloped: true)
+        ..keepsEnveloped = true;
+
+      expect(await MagicVaultService().get('device_key'), 'key');
+      VaultInstall.debugOverride = install();
+      expect(await MagicVaultService().get('device_key'), 'key');
     });
 
     test('an item in an access control envelope can be replaced', () async {
