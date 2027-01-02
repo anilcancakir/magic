@@ -165,6 +165,15 @@ void main() {
     expect(await MagicVaultService().get('api_token'), 'mine');
   });
 
+  test('files that cannot be read leave the app its items', () async {
+    keychain.leave('api_token', 'mine');
+    final Directory closed = folder('Documents/closed')..createSync();
+    Process.runSync('chmod', <String>['000', closed.path]);
+    addTearDown(() => Process.runSync('chmod', <String>['700', closed.path]));
+
+    expect(await MagicVaultService().get('api_token'), 'mine');
+  });
+
   group('after an update', () {
     setUp(() {
       writeFile('Library/Preferences/app.plist', age: const Duration(hours: 1));
