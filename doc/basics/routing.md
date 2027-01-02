@@ -880,13 +880,14 @@ MagicRouter.instance.defaultTransition = RouteTransition.platform;
 
 `RouteTransition.platform` is the one that carries gestures. It routes through Flutter's `PageTransitionsTheme`, so iOS and macOS get the Cupertino slide plus the edge swipe, Android gets predictive back, and Windows and Linux get the zoom.
 
-The other values build a custom transition on a bare page route, which carries no gesture at all: Flutter installs the back-swipe detector inside the Cupertino transition rather than beside it. `RouteTransition.none`, the default, is an instant switch with no animation.
+`none`, `fade`, `slideRight`, `slideUp` and `scale` build a custom transition on a bare page route, which carries no gesture at all: Flutter installs the back-swipe detector inside the Cupertino transition rather than beside it. `RouteTransition.none`, the default, is an instant switch with no animation. [`grow`](#growing-a-card) keeps a back gesture of its own.
 
 | Value | Animation | Back gesture |
 |:---|:---|:---|
 | `none` (default) | none | no |
 | `platform` | the running platform's | yes |
 | `fade`, `slideRight`, `slideUp`, `scale` | as named, every platform | no |
+| `grow` | the tapped card [grows into the page](#growing-a-card); without a card, the running platform's | yes |
 
 A [layout](#layouts-shell-routes) opened from a page outside it moves as a whole, and the page inside it does not move a second time. It opens with the `.transition()`, `.growMotion()` and `.swipeBack()` of the route it is opened with, in a layout with `branches:` too:
 

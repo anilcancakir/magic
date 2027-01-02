@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import 'image_cache_io.dart';
+import 'image_exception.dart';
 
 /// A network image drawn from the device's own copy, with a second address as
 /// the stand-in until the first is there.
@@ -20,6 +21,10 @@ import 'image_cache_io.dart';
 /// draws at once and [url]'s replaces it when it lands. When [url]'s host
 /// cannot be reached or has no image yet, the fallback's is fetched and stays;
 /// the next resolve after `MagicImageCache.retryAfter` asks [url] again.
+///
+/// A temporary failure (see [MagicImageException.retryIn]) is not left to the
+/// next resolve: while something listens, the picture is loaded again after
+/// the pause, so an `Image` showing its error or the stand-in gets it.
 ///
 /// ```dart
 /// WImage(image: MagicImage.of(item.poster, fallback: item.listedPoster)!)
@@ -71,8 +76,8 @@ final class MagicImage extends ImageProvider<MagicImage> {
   static String? _filled(String? address) =>
       address == null || address.isEmpty ? null : address;
 
-  /// Drops the stand-in the memory cache holds for this key once the retry
-  /// window has passed, so this resolve asks [url] again. Without it the
+  /// Drops the stand-in the memory cache holds for this key once [url] may be
+  /// asked again, so this resolve asks it. Without it the
   /// stand-in would stay cached under this key for the whole session.
   @override
   Future<MagicImage> obtainKey(ImageConfiguration configuration) {
@@ -86,7 +91,7 @@ final class MagicImage extends ImageProvider<MagicImage> {
   @override
   ImageStreamCompleter loadImage(MagicImage key, ImageDecoderCallback decode) {
     return _MagicImageCompleter(
-      _pictures(key, decode),
+      () => _pictures(key, decode),
       // A failed key left in the memory cache is served as the same failure
       // for the rest of the session, as `NetworkImage` knows.
       onFailed: () => scheduleMicrotask(() {
@@ -109,6 +114,10 @@ final class MagicImage extends ImageProvider<MagicImage> {
     final ui.Image? kept = await _held(cache, key.url, key.cacheWidth, decode);
 
     if (kept != null) {
+      // A stand-in this picture replaces must not evict it later: asking
+      // takes the note, which is due by the time a later load finds it.
+      cache.standInDue(key);
+
       yield kept;
 
       return;
@@ -135,12 +144,27 @@ final class MagicImage extends ImageProvider<MagicImage> {
     // 3. Ours is fetched. The stand-in is not, unless this fails: a request
     //    for both would double the traffic of every first look at a grid.
     try {
-      yield await _fetched(cache, key.url, key.cacheWidth, decode);
-    } on Exception {
+      final ui.Image picture = await _fetched(
+        cache,
+        key.url,
+        key.cacheWidth,
+        decode,
+      );
+
+      cache.standInDue(key);
+
+      yield picture;
+    } on Exception catch (error, stack) {
+      // A temporary failure is thrown on, also with a picture up, so the
+      // completer loads again.
+      final bool temporary = _temporary(error);
+
       // The picture already up stays: the cache has noted the failure, and
       // there is nothing better to show.
       if (shown) {
         cache.noteStandIn(key);
+
+        if (temporary) rethrow;
 
         return;
       }
@@ -148,18 +172,26 @@ final class MagicImage extends ImageProvider<MagicImage> {
       if (other == null) rethrow;
 
       // 4. Nothing up and ours cannot be had: the stand-in.
-      final ui.Image fetched = await _fetched(
-        cache,
-        other,
-        key.cacheWidth,
-        decode,
-      );
+      final ui.Image fetched;
+
+      try {
+        fetched = await _fetched(cache, other, key.cacheWidth, decode);
+      } on Exception {
+        if (temporary) Error.throwWithStackTrace(error, stack);
+
+        rethrow;
+      }
 
       cache.noteStandIn(key);
 
       yield fetched;
+
+      if (temporary) rethrow;
     }
   }
+
+  static bool _temporary(Object error) =>
+      error is MagicImageException && error.retryIn != null;
 
   /// [url]'s first frame decoded from the disk, or null when it is not held or
   /// the file cannot be decoded, in which case it is removed.
@@ -264,12 +296,18 @@ final class MagicImage extends ImageProvider<MagicImage> {
 /// A stream completer that can show more than one picture: the stand-in and
 /// then the real one, where the framework's own completers take a single
 /// codec.
+///
+/// An `Image` never resolves the same provider again after an error, but it
+/// keeps listening, so after a temporary failure the completer loads again
+/// itself, for as long as something listens.
 final class _MagicImageCompleter extends ImageStreamCompleter {
-  _MagicImageCompleter(Stream<ui.Image> pictures, {required this.onFailed}) {
-    unawaited(_draw(pictures));
+  _MagicImageCompleter(this._load, {required this.onFailed}) {
+    unawaited(_draw());
   }
 
-  /// Called once when no picture could be had at all.
+  final Stream<ui.Image> Function() _load;
+
+  /// Called once when no picture could be had at the first try.
   final void Function() onFailed;
 
   /// Set when nothing listens any more and the cache let go: a picture that
@@ -277,18 +315,67 @@ final class _MagicImageCompleter extends ImageStreamCompleter {
   /// refuses a disposed completer.
   bool _gone = false;
 
+  bool _drawn = false;
+  bool _reported = false;
+
+  /// The pause owed before the next load, null when none is.
+  Duration? _pause;
+  Timer? _retry;
+
+  /// The picture drawn after an error was reported, sent again to whoever
+  /// joins: the framework keeps that error and hands it to each new listener.
+  ImageInfo? _recovered;
+
+  @override
+  void addListener(ImageStreamListener listener) {
+    super.addListener(listener);
+
+    final ImageInfo? recovered = _recovered;
+
+    if (recovered != null) listener.onImage(recovered.clone(), true);
+
+    _arm();
+  }
+
+  @override
+  void removeListener(ImageStreamListener listener) {
+    super.removeListener(listener);
+
+    if (!hasListeners) _disarm();
+  }
+
   @override
   void onDisposed() {
     _gone = true;
+    _disarm();
+    _recovered?.dispose();
+    _recovered = null;
 
     super.onDisposed();
   }
 
-  Future<void> _draw(Stream<ui.Image> pictures) async {
-    bool drawn = false;
+  void _arm() {
+    final Duration? pause = _pause;
 
+    // A zero pause (a `retryAfter` of zero) would load in a tight loop.
+    if (_gone || _retry != null || !hasListeners) return;
+    if (pause == null || pause == Duration.zero) return;
+
+    _retry = Timer(pause, () {
+      _retry = null;
+      _pause = null;
+      unawaited(_draw());
+    });
+  }
+
+  void _disarm() {
+    _retry?.cancel();
+    _retry = null;
+  }
+
+  Future<void> _draw() async {
     try {
-      await for (final ui.Image picture in pictures) {
+      await for (final ui.Image picture in _load()) {
         // Gone: the picture is released, and the stream is read on, so the
         // fetch under way still lands on the device for the next draw. A
         // cancelled stream would drop the picture it was about to yield
@@ -299,14 +386,28 @@ final class _MagicImageCompleter extends ImageStreamCompleter {
           continue;
         }
 
-        setImage(ImageInfo(image: picture));
-        drawn = true;
+        final ImageInfo info = ImageInfo(image: picture);
+
+        if (_reported) {
+          _recovered?.dispose();
+          _recovered = info.clone();
+        }
+
+        setImage(info);
+        _drawn = true;
       }
     } catch (error, stack) {
-      // A failure after a picture is up is a better picture that did not
-      // arrive; the one on screen stays.
-      if (drawn || _gone) return;
+      if (_gone) return;
 
+      _pause = error is MagicImageException ? error.retryIn : null;
+      _arm();
+
+      // A failure after a picture is up is a better picture that did not
+      // arrive; the one on screen stays. A later failure of the same load is
+      // not news.
+      if (_drawn || _reported) return;
+
+      _reported = true;
       onFailed();
 
       reportError(

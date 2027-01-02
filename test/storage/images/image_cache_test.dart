@@ -179,6 +179,92 @@ void main() {
     });
   });
 
+  group('a temporary failure', () {
+    Future<void> failing(Duration pause) => expectLater(
+      cache.file(_url),
+      throwsA(
+        isA<MagicImageException>().having(
+          (MagicImageException error) => error.retryIn,
+          'retryIn',
+          pause,
+        ),
+      ),
+    );
+
+    test('is over after a short pause, a 404 is not', () async {
+      answer = (Uri url) async => throw TimeoutException('slow');
+      await failing(const Duration(seconds: 2));
+
+      now = now.add(const Duration(seconds: 2));
+      answer = (Uri url) async => Uint8List.fromList(<int>[1]);
+      expect(await (await cache.file(_url)).readAsBytes(), <int>[1]);
+
+      await cache.forget(_url);
+      answer = (Uri url) async =>
+          throw const MagicImageException('The host answered 404.');
+      await expectLater(cache.file(_url), throwsA(isA<MagicImageException>()));
+
+      now = now.add(const Duration(minutes: 4));
+      answer = (Uri url) async => Uint8List.fromList(<int>[1]);
+      await expectLater(cache.file(_url), throwsA(isA<MagicImageException>()));
+
+      expect(asked, hasLength(3));
+    });
+
+    test(
+      'is not asked again inside its pause, and says what is left',
+      () async {
+        answer = (Uri url) async => throw const SocketException('down');
+        await failing(const Duration(seconds: 2));
+
+        now = now.add(const Duration(milliseconds: 500));
+        await failing(const Duration(milliseconds: 1500));
+
+        expect(asked, hasLength(1));
+      },
+    );
+
+    test('waits twice as long each time, up to a minute', () async {
+      answer = (Uri url) async => throw const MagicImageException(
+        'The host answered 503.',
+        retryIn: Duration.zero,
+      );
+
+      for (final int seconds in <int>[2, 4, 8, 16, 32, 60, 60]) {
+        await failing(Duration(seconds: seconds));
+        now = now.add(Duration(seconds: seconds));
+      }
+
+      expect(asked, hasLength(7));
+    });
+
+    test('starts short again after a success', () async {
+      answer = (Uri url) async => throw TimeoutException('slow');
+      await failing(const Duration(seconds: 2));
+      now = now.add(const Duration(seconds: 2));
+      await failing(const Duration(seconds: 4));
+
+      now = now.add(const Duration(seconds: 4));
+      answer = (Uri url) async => Uint8List.fromList(<int>[1]);
+      await cache.file(_url);
+      await cache.forget(_url);
+      answer = (Uri url) async => throw TimeoutException('slow');
+
+      await failing(const Duration(seconds: 2));
+    });
+
+    test('never waits longer than the retry window', () async {
+      cache = MagicImageCache(
+        store: store,
+        retryAfter: const Duration(seconds: 1),
+        fetch: (Uri url) async => throw TimeoutException('slow'),
+        now: () => now,
+      );
+
+      await failing(const Duration(seconds: 1));
+    });
+  });
+
   group('stand-ins', () {
     test('a key that was never noted is not due', () {
       expect(cache.standInDue('key'), isFalse);
