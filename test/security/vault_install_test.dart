@@ -28,6 +28,10 @@ final class _Keychain {
   /// Whether a delete leaves an enveloped item behind and still succeeds.
   bool keepsEnveloped = false;
 
+  /// Refuses an item of this version, as an add that fails once the old item
+  /// is gone does.
+  bool refusesCurrent = false;
+
   /// Leaves an item of an earlier version. One plugin release wrote it inside
   /// an access control envelope, which is found only under the accessibility
   /// it was written with.
@@ -53,6 +57,8 @@ final class _Keychain {
         !item.isEnveloped || item.accessibility == accessibility;
 
     switch (call.method) {
+      case 'write' when refusesCurrent && accessibility == _current:
+        throw PlatformException(code: 'refused', details: -34018);
       case 'write':
         if (items[key] case final _Item old when !isFound(old)) {
           throw PlatformException(code: 'duplicate', details: -25299);
@@ -214,6 +220,31 @@ void main() {
       expect(await MagicVaultService().get('device_key'), 'key');
       VaultInstall.debugOverride = install();
       expect(await MagicVaultService().get('device_key'), 'key');
+    });
+
+    test('an item stays when its move fails after the delete', () async {
+      keychain
+        ..leave('device_key', 'key')
+        ..refusesCurrent = true;
+
+      expect(await MagicVaultService().get('device_key'), 'key');
+      VaultInstall.debugOverride = install();
+      expect(await MagicVaultService().get('device_key'), 'key');
+    });
+
+    test('a put that fails leaves the item it was to replace', () async {
+      keychain
+        ..leave('api_token', 'old')
+        ..refusesCurrent = true;
+      final vault = MagicVaultService();
+
+      await expectLater(
+        vault.put('api_token', 'new'),
+        throwsA(isA<MagicVaultException>()),
+      );
+
+      keychain.refusesCurrent = false;
+      expect(await vault.get('api_token'), 'old');
     });
 
     test('an item in an access control envelope can be replaced', () async {

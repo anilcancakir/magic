@@ -179,10 +179,30 @@ class MagicVaultService {
       return storage.write(key: key, value: value);
     }
 
-    // The keychain allows one item per key whatever its accessibility, and a
-    // write does not find every old one, so the old one goes first.
+    await _replace(storage, key, value, old: await _earlier.read(key: key));
+  }
+
+  /// Stores [value] in place of [old], what an earlier version may have left
+  /// under [key].
+  ///
+  /// The keychain allows one item per key whatever its accessibility, and a
+  /// write does not find every old one, so the old one goes first. It comes
+  /// back when the write fails.
+  Future<void> _replace(
+    FlutterSecureStorage storage,
+    String key,
+    String value, {
+    required String? old,
+  }) async {
     await storage.delete(key: key);
-    await storage.write(key: key, value: value);
+    try {
+      await storage.write(key: key, value: value);
+    } on PlatformException {
+      if (old != null) {
+        await _earlier.write(key: key, value: old);
+      }
+      rethrow;
+    }
     _note((install) => install.markMoved(key));
   }
 
@@ -198,7 +218,7 @@ class MagicVaultService {
     final String? value = await _earlier.read(key: key);
     if (value != null) {
       try {
-        await _write(storage, key, value);
+        await _replace(storage, key, value, old: value);
       } on PlatformException catch (e) {
         // What was read stays good: an item that will not move must not keep
         // the person out. The next read tries again.
