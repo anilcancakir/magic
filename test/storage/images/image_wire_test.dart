@@ -43,14 +43,22 @@ class _Proxied extends HttpOverrides {
   }
 }
 
-/// A proxy that answers a CONNECT with a tunnel to the server on [target].
-Future<ServerSocket> _connectProxy(int target) async {
+/// A proxy that answers a CONNECT with a tunnel to the server on [target], and
+/// never answers the first [silent] of them.
+Future<ServerSocket> _connectProxy(int target, {int silent = 0}) async {
   final ServerSocket proxy = await ServerSocket.bind(
     InternetAddress.loopbackIPv4,
     0,
   );
+  int taken = 0;
 
   proxy.listen((Socket client) {
+    if (taken++ < silent) {
+      client.listen(null, onError: (Object _) => client.destroy());
+
+      return;
+    }
+
     final List<int> head = <int>[];
     Socket? server;
     late final StreamSubscription<Uint8List> fromClient;
@@ -398,6 +406,40 @@ void main() {
       expect(answered, hasLength(20));
       expect(mostOpen, MagicImageWire.maxConnectionsPerHost);
     }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('one that never opens the tunnel gives the connection back', () async {
+      final ServerSocket stalls = await _connectProxy(
+        secure.port,
+        silent: MagicImageWire.maxConnectionsPerHost,
+      );
+      addTearDown(stalls.close);
+
+      await HttpOverrides.runWithHttpOverrides(() async {
+        await Future.wait(<Future<void>>[
+          for (int i = 0; i < MagicImageWire.maxConnectionsPerHost; i++)
+            expectLater(
+              wire.get(
+                Uri.parse('https://localhost:${secure.port}/$i.jpg'),
+                opening: const Duration(milliseconds: 300),
+              ),
+              throwsA(
+                isA<MagicImageException>().having(
+                  (MagicImageException error) => error.retryIn,
+                  'retryIn',
+                  Duration.zero,
+                ),
+              ),
+            ),
+        ]);
+
+        expect(
+          await wire.get(
+            Uri.parse('https://localhost:${secure.port}/next.jpg'),
+          ),
+          _jpeg,
+        );
+      }, _Proxied(stalls.port));
+    }, timeout: const Timeout(Duration(seconds: 10)));
   });
 
   group('isImage', () {

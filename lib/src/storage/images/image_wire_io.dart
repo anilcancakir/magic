@@ -20,6 +20,10 @@ final class MagicImageWire {
   /// How long the answer, headers or body, may stay silent.
   static const Duration defaultIdle = Duration(seconds: 15);
 
+  /// How long a request may take to open, a proxy's tunnel and the TLS
+  /// handshake in it included: [connectTimeout] bounds the socket alone.
+  static const Duration defaultOpening = Duration(seconds: 25);
+
   /// Requests one wire runs against one host at a time: a grid that stops
   /// scrolling queues its posters instead of opening a socket for each.
   static const int maxConnectionsPerHost = 6;
@@ -49,13 +53,15 @@ final class MagicImageWire {
   /// Throws a [MagicImageException] for anything but a 200 whose body starts
   /// like a JPEG, PNG, GIF or WebP and fits [maxBytes]. A host answers a
   /// blocked or expired address with a 200 page, which is why the body is
-  /// checked and not only the status. [idle] bounds each wait for the answer.
+  /// checked and not only the status. [opening] bounds the wait for the
+  /// connection once the request has its turn, [idle] each wait for the answer.
   /// The exception of a timeout, a failed connection, a 408, 429 or 5xx is
   /// marked temporary (see [MagicImageException.retryIn]).
   Future<Uint8List> get(
     Uri url, {
     int maxBytes = defaultMaxBytes,
     Duration idle = defaultIdle,
+    Duration opening = defaultOpening,
   }) async {
     if ((url.scheme != 'http' && url.scheme != 'https') || url.host.isEmpty) {
       throw const MagicImageException(
@@ -69,7 +75,7 @@ final class MagicImageWire {
     await _takeSlot(origin);
 
     try {
-      request = await _http.getUrl(url);
+      request = await _open(url, opening);
 
       final HttpClientResponse response = await request.close().timeout(idle);
 
@@ -127,6 +133,20 @@ final class MagicImageWire {
     } finally {
       _freeSlot(origin);
     }
+  }
+
+  Future<HttpClientRequest> _open(Uri url, Duration opening) {
+    final Future<HttpClientRequest> request = _http.getUrl(url);
+
+    return request.timeout(
+      opening,
+      onTimeout: () {
+        // One that opens after all is closed, not left holding a connection.
+        request.then((HttpClientRequest late) => late.abort()).ignore();
+
+        throw TimeoutException(null, opening);
+      },
+    );
   }
 
   Future<void> _takeSlot(String origin) async {
