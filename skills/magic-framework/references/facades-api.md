@@ -520,7 +520,7 @@ await Storage.disk('public').put('uploads/file.pdf', bytes);
 
 ## Vault
 
-Resolves `Magic.make<MagicVaultService>('vault')`. Backed by `flutter_secure_storage`.
+Resolves `Magic.make<MagicVaultService>('vault')`. Backed by `flutter_secure_storage`. On iOS a new install starts empty and an update keeps its items; `security.vault.keep_across_installs: true` lets a new install read the earlier one's items. Items never move to another device through a backup.
 
 | Signature | Return Type | Notes |
 |-----------|-------------|-------|

@@ -7,6 +7,7 @@ import '../foundation/magic.dart';
 import '../support/magic_platform.dart';
 import 'tester_vault_file.dart'
     if (dart.library.io) 'tester_vault_file_io.dart';
+import 'vault_install.dart' if (dart.library.io) 'vault_install_io.dart';
 
 /// Exception thrown when a Vault operation fails.
 class MagicVaultException implements Exception {
@@ -61,6 +62,9 @@ class MagicVaultService {
   /// choose on first use (see the constructor).
   final bool? macOsUsesDataProtectionKeychain;
 
+  /// Whether a new install of an iOS app reads what an earlier one stored.
+  final bool keepsItemsAcrossInstalls;
+
   FlutterSecureStorage? _storage;
   Future<FlutterSecureStorage>? _resolving;
   bool? _usesDataProtection;
@@ -100,13 +104,22 @@ class MagicVaultService {
   /// `FlutterSecureStorage.swift:227-231`, guarded by
   /// `params.usesDataProtectionKeychain`), which lands the item in the
   /// legacy login keychain, and that one needs no entitlement.
-  MagicVaultService({this.macOsUsesDataProtectionKeychain});
+  ///
+  /// iOS keeps an app's items when the app is deleted. The first operation of
+  /// a new install removes them, so nobody starts inside the session of the
+  /// person who deleted it; [keepsItemsAcrossInstalls] leaves them.
+  MagicVaultService({
+    this.macOsUsesDataProtectionKeychain,
+    this.keepsItemsAcrossInstalls = false,
+  });
 
   /// Named constructor for testing: skips [FlutterSecureStorage] initialisation.
   ///
   /// Use this as the `super` constructor in [FakeVaultService] so that the
   /// `_storage` field is never assigned and therefore never accessed.
-  MagicVaultService.forTesting() : macOsUsesDataProtectionKeychain = null;
+  MagicVaultService.forTesting()
+    : macOsUsesDataProtectionKeychain = null,
+      keepsItemsAcrossInstalls = false;
 
   /// The macOS keychain in use: the constructor's value when one was given,
   /// otherwise what the probe found.
@@ -174,10 +187,8 @@ class MagicVaultService {
     String failure,
     Future<T> Function(FlutterSecureStorage storage) operation,
   ) async {
-    final storage = await _ready();
-
     try {
-      return await operation(storage);
+      return await operation(await _ready());
     } on PlatformException catch (e) {
       throw MagicVaultException(_explain(failure, e), e);
     }
@@ -242,7 +253,7 @@ class MagicVaultService {
 
     // 2. Only macOS has two keychains to choose between.
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
-      return _build(dataProtection: true);
+      return _prepare(_build(dataProtection: true));
     }
 
     // 3. Prefer the data protection keychain when this build may use it.
@@ -269,6 +280,37 @@ class MagicVaultService {
     _usesDataProtection = false;
 
     return _build(dataProtection: false);
+  }
+
+  /// Makes [storage] the store of this install, once: a keychain that fails
+  /// here leaves no marker, and the next operation tries again.
+  Future<FlutterSecureStorage> _prepare(FlutterSecureStorage storage) async {
+    final VaultInstall? install = await VaultInstall.ofApp();
+    if (install == null || install.isPrepared) {
+      return storage;
+    }
+
+    if (install.hasRunBefore || keepsItemsAcrossInstalls) {
+      // An item keeps the accessibility it was written with, so what an
+      // earlier version stored is written again to stay out of backups.
+      for (final MapEntry(:key, :value) in (await storage.readAll()).entries) {
+        await storage.write(key: key, value: value);
+      }
+    } else {
+      await storage.deleteAll();
+    }
+
+    try {
+      install.markPrepared();
+    } on Exception catch (e) {
+      // A full disk must not take the vault with it. The next launch finds an
+      // app that ran before, so it keeps the items and tries the marker again.
+      if (Magic.bound('log')) {
+        Log.warning('Vault: this install could not be marked as ready: $e');
+      }
+    }
+
+    return storage;
   }
 
   /// Whether [storage] can hold an item, tried with one write and delete.
@@ -306,18 +348,18 @@ class MagicVaultService {
         // encryptedSharedPreferences: true, // Deprecated in v10
       ),
       iOptions: const IOSOptions(
-        accessibility: KeychainAccessibility.first_unlock,
+        accessibility: KeychainAccessibility.first_unlock_this_device,
       ),
       // `first_unlock_this_device` rather than the package default
-      // `unlocked` (`apple_options.dart:72`), for the same reason iOS
-      // passes `first_unlock`: a read that happens while the screen is
+      // `unlocked` (`apple_options.dart:72`), here and
+      // on iOS: a read that happens while the screen is
       // locked, such as a refresh on launch before anyone has touched the
       // machine, succeeds under `first_unlock` and fails under `unlocked`.
       // The `ThisDeviceOnly` half means the item does not come back from a
-      // backup on a new Mac, which is the right trade for a secret the user
+      // backup on another device, which is the right trade for a secret the user
       // can re-enter.
       //
-      // It only bites on the data protection path. `kSecAttrAccessible` is
+      // On macOS it only bites on the data protection path. `kSecAttrAccessible` is
       // a data protection keychain attribute, so once the key above is
       // omitted the class is close to inert; iCloud Keychain roaming is
       // governed by `kSecAttrSynchronizable`, which is a separate option
