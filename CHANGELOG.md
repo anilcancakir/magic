@@ -12,6 +12,11 @@ All notable changes to this project will be documented in this file.
 
 - **A short failure no longer leaves a `MagicImage` blank for five minutes.** A timeout, a socket error, 408, 429 and 5xx now leave the URL alone for 2 s, doubling up to 60 s, and an image still on screen loads again by itself; the other failures keep `retryAfter`. The wire opens at most six connections per host. `MagicImageException.retryIn` marks a temporary failure. (`lib/src/storage/images/`, `doc/digging-deeper/file-storage.md`) [#525](https://github.com/anilcancakir/magic/issues/525)
 
+### Security
+
+- **iOS: a new install starts with an empty vault.** iOS keeps keychain items when an app is deleted, so the first launch after a new install restored the session of the install before it. The vault's first operation in a new install now removes them; an update keeps them. That covers every item `flutter_secure_storage` holds on the phone under its default service, one you stored without the vault or in a shared access group included, but none that only iCloud keeps; `security.vault.keep_across_installs: true` keeps the earlier behaviour. (`lib/src/security/magic_vault_service.dart`, `doc/security/vault.md`)
+- **iOS: vault items stay on the device they were stored on.** They were stored with `first_unlock` and could travel in an encrypted backup; they are now stored with `first_unlock_this_device`, and one that is already there moves when the vault next reads or writes it. Someone who changes phones signs in again. An Apple TV app stores as before. (`lib/src/security/magic_vault_service.dart`)
+
 ## [2.3.0] - 2027-01-02
 
 ### Added

@@ -23,6 +23,10 @@ class VaultServiceProvider extends ServiceProvider {
         macOsUsesDataProtectionKeychain: Config.get<bool>(
           'security.vault.macos_data_protection_keychain',
         ),
+        keepsItemsAcrossInstalls: Config.get<bool>(
+          'security.vault.keep_across_installs',
+          false,
+        )!,
       ),
     );
   }
